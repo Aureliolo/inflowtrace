@@ -1,8 +1,9 @@
+import { U64_MAX } from '../cctp.ts';
+
 // Circle's hook format: 24 zero bytes, u32 BE version 0, u32 BE length L, L bytes of strkey, then the payload.
 const HEADER = 32;
 const MAGIC = 24;
 const ID_BYTES = 8;
-const MAX_U64 = (1n << 64n) - 1n;
 
 export interface Hook {
   recipient: string;
@@ -12,7 +13,7 @@ export interface Hook {
 export type HookParse = { ok: true; hook: Hook } | { ok: false; reason: string };
 
 function assertU64(id: bigint): void {
-  if (id < 0n || id > MAX_U64) throw new RangeError('customerId must fit in an unsigned 64-bit integer');
+  if (id < 0n || id > U64_MAX) throw new RangeError('customerId must fit in an unsigned 64-bit integer');
 }
 
 export function buildCustomerHook(id: bigint): Uint8Array {

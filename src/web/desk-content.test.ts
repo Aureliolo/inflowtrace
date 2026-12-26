@@ -70,7 +70,7 @@ describe('the statement and the search key hint', () => {
   it('shows the slash key only where there is a pointer to hover, and not while focused or filled', () => {
     expect(css).toMatch(/\.search kbd \{\s*display: none;/);
     expect(css).toMatch(/@media \(hover: hover\) \{\s*\.search:not\(:focus-within\) input:placeholder-shown \+ kbd/);
-    expect(readFileSync(new URL('./desk.ts', import.meta.url), 'utf8')).toContain(
+    expect(readFileSync(new URL('./desk-shell.ts', import.meta.url), 'utf8')).toContain(
       '<kbd aria-hidden="true">/</kbd></label>',
     );
   });
@@ -80,7 +80,9 @@ describe('a re-read on the desk', () => {
   const desk = readFileSync(new URL('./desk.ts', import.meta.url), 'utf8');
 
   it('says that the search box finds invoices', () => {
-    expect(desk).toContain('placeholder="Search customers, invoices, transactions"');
+    expect(readFileSync(new URL('./desk-shell.ts', import.meta.url), 'utf8')).toContain(
+      'placeholder="Search customers, invoices, transactions"',
+    );
   });
 
   it('moves the Updated line also when nothing changed', () => {

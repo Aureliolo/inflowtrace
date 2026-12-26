@@ -501,19 +501,33 @@ function tryItHtml(done: readonly TryStep[]): string {
   );
 }
 
-export function homeHtml(
-  rows: readonly PaymentRow[],
-  transit: Transit | undefined,
-  now: number,
-  period: Period,
+interface HomeInput {
+  rows: readonly PaymentRow[];
+  transit: Transit | undefined;
+  now: number;
+  period: Period;
+  offline?: boolean;
+  chain?: readonly ChainBalance[] | undefined;
+  saved?: number | undefined;
+  guide?: readonly TryStep[] | undefined;
+  mine?: Mine | undefined;
+  fresh?: ReadonlyMap<string, number>;
+  unread?: boolean | undefined;
+}
+
+export function homeHtml({
+  rows,
+  transit,
+  now,
+  period,
   offline = false,
-  chain?: readonly ChainBalance[],
-  saved?: number,
-  guide?: readonly TryStep[],
-  mine?: Mine,
-  fresh: ReadonlyMap<string, number> = new Map(),
+  chain,
+  saved,
+  guide,
+  mine,
+  fresh = new Map(),
   unread = false,
-): string {
+}: HomeInput): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;

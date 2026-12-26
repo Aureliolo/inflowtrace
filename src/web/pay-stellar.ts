@@ -2,6 +2,7 @@ import { Address, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { invoke, RejectedError, type StellarAccess } from '../relayer/stellar.ts';
 import type { Freighter } from './freighter.ts';
 import { signerOf } from './freighter.ts';
+import { LEDGER_LAG_SECONDS } from './pay-model.ts';
 
 export const NO_FREIGHTER = 'Varial was not found in this browser.';
 
@@ -59,8 +60,6 @@ export class UnconfirmedError extends Error {
     this.signed = signed;
   }
 }
-
-const LEDGER_LAG_SECONDS = 30;
 
 export async function sentOutcome(
   server: Pick<rpc.Server, 'getTransaction'>,

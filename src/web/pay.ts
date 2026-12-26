@@ -11,6 +11,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
+import { answerWithin, dropOldRefusal, redrawKeepingFocus, refusal, STUCK_MS } from './pay-page.ts';
 import { pollOnce, readsOf, walletBalance, walletNonce, type Want } from './pay-follow.ts';
 import {
   burnFailureShown,
@@ -44,16 +45,14 @@ import {
 } from './pay-stellar.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
 import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { announce, byId, initCopy, initTheme, redraw, rpcFetch } from './shared.ts';
+import { announce, byId, initCopy, initTheme, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
-const STUCK_MS = 60_000;
 const FEE_WAIT_MS = 5000;
 const CHECK_WAIT_MS = 2000;
-const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const SPOKEN = '.sh h2, .sh p, .stat > p.muted, .res:not(.o-warn) > span, .how .active > div';
 const config = parseConfig(deploymentsJson, customersJson);
 const link = withInvoiceAmount(parsePayLink(location.search, location.hostname), config);
@@ -156,56 +155,18 @@ function start(customerId: string, amount: string): void {
     }
     const wasFolded = shown.includes('<details class="netd">');
     shown = html;
-    const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
-    const act = held?.['act'];
-    const netFocus = held?.['net'] ?? (act === 'anyway' ? network : undefined);
-    const focus = netFocus ?? held?.['method'];
-    const onSummary = held !== undefined && document.activeElement === document.querySelector('.netd summary');
-    const netsOpen =
-      wasFolded && document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
-    const selector =
-      act && act !== 'anyway'
-        ? act === 'check' || act === 'change'
-          ? `[data-act="${act}"]`
-          : '.pay'
-        : onSummary || (phoneQuery.matches && netFocus && !netsOpen)
-          ? '.netd summary'
-          : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
-    const logo = document.querySelector('.logo');
-    redraw(app, `${ICONS}<div class="co">${html}</div>`);
-    if (logo) document.querySelector('.logo')?.replaceWith(logo);
-    const nets = phoneQuery.matches ? document.querySelector<HTMLDetailsElement>('.netd') : null;
-    if (nets) nets.open = netsOpen;
-    if (selector)
-      (
-        document.querySelector<HTMLElement>(selector) ??
-        (act && act !== 'anyway' ? document.querySelector<HTMLElement>('[data-act]') : null)
-      )?.focus();
+    redrawKeepingFocus(app, html, { wasFolded, network, phone: phoneQuery.matches });
     speak();
     fillEta();
   };
 
-  const refusal = (): { tx?: unknown; at?: unknown; error?: unknown } | undefined => {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem(refusedKey) ?? 'null');
-      return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-
-  const refusedAt = refusal()?.at;
-  if (
-    localStorage.getItem(refusedKey) !== null &&
-    (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)
-  )
-    localStorage.removeItem(refusedKey);
+  dropOldRefusal(refusedKey);
 
   const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string =>
     error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry);
 
   const adopt = (): boolean => {
-    const refused = refusal();
+    const refused = refusal(refusedKey);
     if (sent && refused?.tx === sent.tx) {
       sent = undefined;
       lost = undefined;
@@ -465,18 +426,6 @@ function start(customerId: string, amount: string): void {
         fail(error, 'Pay');
       }
     }
-  };
-
-  const answerWithin = <T>(request: Promise<T>): Promise<T> => {
-    let timeout: number | undefined;
-    const silence = new Promise<never>((_, reject) => {
-      timeout = window.setTimeout(() => {
-        reject(new Error('Your wallet did not answer'));
-      }, STUCK_MS);
-    });
-    return Promise.race([request, silence]).finally(() => {
-      window.clearTimeout(timeout);
-    });
   };
 
   const loadBalance = async (account: string): Promise<void> => {

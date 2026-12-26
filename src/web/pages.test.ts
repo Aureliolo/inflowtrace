@@ -52,7 +52,7 @@ it('offers a light, dark and system theme switch', () => {
 
 it('has one main landmark on the desk and on the pay page', () => {
   for (const page of ['./index.html', './pay.html']) expect(read(page)).not.toContain('<main');
-  expect(read('./desk.ts').match(/<main\b/g)).toHaveLength(1);
+  expect(read('./desk-shell.ts').match(/<main\b/g)).toHaveLength(1);
   expect(read('./pay.ts')).not.toContain('<main');
 });
 
@@ -81,7 +81,7 @@ it('draws the saved-data chip in the text colour that passes contrast on its gre
 });
 
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
-  for (const file of ['./pay.ts', './pay-view.ts']) {
+  for (const file of ['./pay.ts', './pay-page.ts', './pay-view.ts']) {
     expect(read(file)).not.toContain('style=');
     expect(read(file)).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   }
@@ -95,7 +95,7 @@ it('shortens Send test payment on a phone and keeps the top bar buttons square',
 });
 
 it('offers one Send test payment button on Test mode, in the top bar', () => {
-  const desk = read('./desk.ts');
+  const desk = read('./desk-shell.ts');
   expect(desk).not.toContain('data-send-test');
   expect(desk.match(/Send test<span class="tx"> payment<\/span>/g)).toHaveLength(1);
 });
