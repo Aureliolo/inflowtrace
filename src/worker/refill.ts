@@ -28,7 +28,7 @@ export interface BurnDeps {
   visitorBurns: (from: bigint, to: bigint) => Promise<bigint[]>;
   feeBps: () => Promise<number>;
   balance: () => Promise<bigint>;
-  send: (call: BurnCall) => Promise<Hex>;
+  send: (call: BurnCall, sent?: () => Promise<void>) => Promise<Hex>;
 }
 
 export interface RefillDeps extends BurnDeps {
@@ -123,6 +123,7 @@ export function liveRefill(
         functionName: 'balanceOf',
         args: [account.address],
       }),
-    send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs, approveAmount: APPROVAL_UNITS }),
+    send: (call, sent) =>
+      submitBurn(call, account, { transport, receiptTimeoutMs, approveAmount: APPROVAL_UNITS, sent }),
   };
 }

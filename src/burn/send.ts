@@ -29,6 +29,15 @@ export class BurnSentError extends Error {
   override name = 'BurnSentError';
 }
 
+export const receiptUnread =
+  (what: string, hash: Hex) =>
+  (cause: unknown): never => {
+    throw new BurnSentError(
+      `The ${what} transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`,
+      { cause },
+    );
+  };
+
 export interface SendOptions {
   env?: Record<string, string | undefined>;
   rpcUrl?: string | undefined;
@@ -43,6 +52,7 @@ export interface SubmitOptions {
   approveAmount?: bigint | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
   onAllowance?: ((enough: boolean) => void) | undefined;
+  sent?: (() => Promise<void>) | undefined;
 }
 
 const ALLOWANCE_READS = 20;
@@ -144,14 +154,10 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     }
   }
   options.onStep?.('burn', hash);
+  await options.sent?.();
   const receipt = await publicClient
     .waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs })
-    .catch((cause: unknown) => {
-      throw new BurnSentError(
-        `The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`,
-        { cause },
-      );
-    });
+    .catch(receiptUnread('burn', hash));
   if (receipt.status !== 'success') throw new BurnRevertedError(`The burn transaction ${hash} reverted.`);
   return hash;
 }

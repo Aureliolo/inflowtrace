@@ -291,6 +291,21 @@ describe('sendBurn', () => {
     ).rejects.toBeInstanceOf(BurnSentError);
   });
 
+  it('reports the burn as sent before it reads the receipt', async () => {
+    const chain = fakeChain(call.amount);
+    const before: string[][] = [];
+    await submitBurn(call, privateKeyToAccount(KEY), {
+      transport: chain.transport,
+      sent: () => {
+        before.push([...chain.methods]);
+        return Promise.resolve();
+      },
+    });
+    expect(before).toHaveLength(1);
+    expect(before[0]).toContain('eth_sendRawTransaction');
+    expect(before[0]).not.toContain('eth_getTransactionReceipt');
+  });
+
   it('fails when the burn is mined but reverts', async () => {
     const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x0');
     await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).rejects.toBeInstanceOf(
