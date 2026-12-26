@@ -114,6 +114,17 @@ describe('the live lookup of an account recipient', () => {
   });
 });
 
+describe('a lookup with inputs of the wrong type', () => {
+  it.each([
+    [{ ...plan(G), network: 'public' as Network }, fwd, /plan\.network must be/],
+    [ownPlan('testnet'), { ...own, receiver: C.toLowerCase() } as Route, /route\.receiver must be/],
+  ])('throws before anything is read', async (wrong, route, message) => {
+    const { io, urls } = net(200, {});
+    await expect(lookupRecipient(wrong, route, io)).rejects.toThrow(message);
+    expect(urls).toEqual([]);
+  });
+});
+
 describe('the live lookup of a contract', () => {
   it.each([
     ['the recipient', plan(C), fwd],
