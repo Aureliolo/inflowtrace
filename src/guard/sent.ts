@@ -43,6 +43,9 @@ const OPEN_CALLER =
 const OPEN_CALLER_RECEIVER =
   'This burn names no caller, so anyone can deliver it. Deliver it with inflowtrace relay. If someone else calls receive_message directly, it arrives without its customer number.';
 
+const UNBOOKED =
+  'The hook recipient is an Inflowtrace receiver. The forwarder only moves the tokens, so the arrival is never booked. The USDC is not lost: anyone can call sweep on that receiver to move it to the treasury, where no customer is recorded.';
+
 const NAMED_CALLER =
   "Only the address named as destinationCaller can deliver it, and that is not the receiver. If you control that address, call receive_message on Circle's MessageTransmitter from it, then sweep on the receiver. The USDC then reaches the treasury without its customer number. If nobody controls it, the USDC is stuck.";
 
@@ -117,6 +120,7 @@ export function sentResult(plan: BurnPlan, { refusals, warnings }: CheckResult):
     DESK_ONLY.has(code) ||
     (anyCaller && (code === 'DESTINATION_CALLER_NOT_RECEIVER' || code === 'DESTINATION_CALLER_NOT_FORWARDER'));
   const reword = (r: Refusal): Refusal => {
+    if (r.code === 'HOOK_RECIPIENT_IS_RECEIVER') return { ...r, message: UNBOOKED };
     if (r.code === 'DESTINATION_CALLER_NOT_FORWARDER' && anyCaller) return { ...r, message: OPEN_CALLER };
     if (r.code === 'DESTINATION_CALLER_NOT_RECEIVER')
       return { ...r, message: anyCaller ? OPEN_CALLER_RECEIVER : NAMED_CALLER };
@@ -156,6 +160,8 @@ function headline({ ok, refusals }: SentResult): string[] {
     return ['This burn cannot be delivered yet. The USDC is not lost:', 'If it has already arrived, ignore this.'];
   if (refusals.every((r) => r.code === 'DESTINATION_CALLER_NOT_RECEIVER'))
     return ['The receiver cannot deliver this burn:'];
+  if (refusals.every((r) => r.code === 'HOOK_RECIPIENT_IS_RECEIVER'))
+    return ['This burn would arrive without being booked:'];
   if (refusals.some((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER'))
     return [
       'This burn mints to a contract the guard does not know. Unless that contract exists and can pay the USDC out, it is stuck:',

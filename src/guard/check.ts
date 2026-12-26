@@ -89,7 +89,8 @@ export const TESTNET_RECEIVERS: readonly string[] = [
   'CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M',
 ];
 
-const OWN_ROUTE = 'use the inflowtrace route: the receiver contract as mint recipient, with its own hook data.';
+const OWN_ROUTE =
+  'use the inflowtrace route: a receiver contract you deployed as mint recipient, with its own hook data.';
 
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'

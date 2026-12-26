@@ -184,6 +184,15 @@ describe('guard check --tx', () => {
     expect([code, out]).toEqual([0, `${NOTHING}\n${UNREAD}`]);
   });
 
+  it('says a forwarder burn to our receiver can be swept, not that it strands', async () => {
+    const [ours = ''] = receivers();
+    const { code, out } = await check(mined(forwarded(ours)).io);
+    expect([code, codes(out)]).toEqual([1, ['HOOK_RECIPIENT_IS_RECEIVER']]);
+    expect(out.split('\n')[0]).toBe('This burn would arrive without being booked:');
+    expect(out).toContain('anyone can call sweep');
+    expect(out).not.toContain('strand');
+  });
+
   it('says nothing about the desk for a small forwarder burn', async () => {
     const { out } = await check(mined({ ...forwarded(), amount: 500_000 }).io);
     expect(codes(out)).toEqual(['TRUSTLINE_REQUIRED']);
