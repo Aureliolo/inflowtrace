@@ -3,7 +3,7 @@ import { escapeHtml } from '../desk/html.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
-import { LOGO, icon, type IconName } from './icons.ts';
+import { MARKS, MERCHANT_LOGO, icon, type IconName } from './icons.ts';
 import {
   NETWORKS,
   SCAN_WAIT,
@@ -74,41 +74,14 @@ export interface PayView {
   here?: string;
   canBack: boolean;
   feeBps?: number;
+  feeCap?: true;
   paid?: AlreadyPaid & { anyway?: true };
   checking?: true;
 }
 
-const MARK = (letters: string): string =>
-  '<svg class="mark letter" viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="10"/>' +
-  `<text class="fg" x="10" y="10" text-anchor="middle" dominant-baseline="central">${letters}</text></svg>`;
-const MARKS: Record<NetworkId, string> = {
-  'ethereum-sepolia':
-    '<svg class="mark eth" viewBox="0 0 1920 1920" aria-hidden="true"><circle cx="960" cy="960" r="960" class="disc"/>' +
-    '<path class="c1" d="m959.8 80.7-539.7 895.6 539.7-245.3z"/>' +
-    '<path class="c2" d="m959.8 731-539.7 245.3 539.7 319.1z"/>' +
-    '<path class="c2" d="m1499.6 976.3-539.8-895.6v650.3z"/>' +
-    '<path class="c3" d="m959.8 1295.4 539.8-319.1-539.8-245.3z"/>' +
-    '<path class="c1" d="m420.1 1078.7 539.7 760.6v-441.7z"/>' +
-    '<path class="c2" d="m959.8 1397.6v441.7l540.1-760.6z"/>' +
-    '</svg>',
-  'base-sepolia': MARK('B'),
-  'arbitrum-sepolia': MARK('Ar'),
-  'op-sepolia':
-    '<svg class="mark op" viewBox="841 529 817 817" aria-hidden="true">' +
-    '<rect width="817" height="817" x="841" y="529" class="bg" rx="80"/>' +
-    '<path class="fg" d="M1249.77 576.871c156.99 0 284.3 127.309 284.3 284.304 0 156.995-127.31 284.305-284.3 284.305v152.63c-157 0-284.304-127.31-284.304-284.31 0-156.994 127.304-284.301 284.304-284.301V576.871Zm-1.32 219.963c-30.88 62.008-77.33 108.452-139.34 139.337v2.635c62.01 30.884 108.46 77.334 139.34 139.334h2.64c30.88-62 77.33-108.45 139.33-139.334v-2.635c-62-30.885-108.45-77.329-139.33-139.337h-2.64Z"/>' +
-    '</svg>',
-  'avalanche-fuji': MARK('Av'),
-  stellar:
-    '<svg class="mark xlm" viewBox="0 -12.7 186.54 186.54" aria-hidden="true">' +
-    '<path d="M93.29,0C103.93,0,114.23,2.1,123.97,6.22c5.17,2.19,10.13,4.98,14.74,8.24l-.98.52-12.65,6.48c-9.66-5.41-20.64-8.24-31.79-8.24h-.51c-8.59.09-16.97,1.8-24.87,5.11-7.91,3.35-15,8.11-21.07,14.21-12.39,12.49-19.23,29.06-19.23,46.65,0,2.88.17,5.75.56,8.63l.13.9.81-.43,109.19-55.92,22.61-11.59,25.6-13.13v14.85l-26.37,13.52-12.95,6.61-115.09,59.02-.51.3-5.9,3.01-5.98,3.05v-.04l-.56.26L0,118.03v-14.85l6.5-3.3c5.43-2.79,8.68-8.54,8.21-14.68-.13-2.02-.21-4.03-.21-6.05,0-10.69,2.09-21.07,6.2-30.86,3.97-9.44,9.66-17.9,16.88-25.19,7.22-7.25,15.64-13,25.04-17C72.31,2.1,82.65,0,93.29,0Z"/>' +
-    '<path d="M186.54,42.36v14.85l-6.5,3.3c-5.43,2.79-8.68,8.54-8.21,14.68.17,2.02.21,4.08.21,6.09,0,10.69-2.09,21.07-6.2,30.86-3.97,9.44-9.66,17.9-16.88,25.19-7.22,7.3-15.68,13.01-25.04,17-9.7,4.12-20.04,6.22-30.68,6.22s-20.94-2.1-30.68-6.22c-5.21-2.23-10.17-5.02-14.79-8.28l13.08-6.7.51-.26c9.66,5.41,20.68,8.28,31.88,8.28h.47c8.59-.04,16.97-1.76,24.87-5.11,7.91-3.35,15-8.11,21.07-14.21,12.39-12.45,19.23-29.06,19.23-46.65,0-2.88-.17-5.79-.56-8.67l-.13-.9-.81.43-109.27,55.84-22.61,11.59L0,152.75v-14.85l26.28-13.48,12.95-6.61L186.54,42.36Z"/>' +
-    '</svg>',
-};
-
 const TAB = 'target="_blank" rel="noreferrer noopener"';
 const faucetNote = (token: string, url: string): string =>
-  `Your wallet also needs a little ${token} for the network fee. <a href="${url}" ${TAB}>Get ${token}</a>`;
+  `Your wallet also needs a little ${token} for the network fee. <a href="${url}" ${TAB}>Get ${token}</a>.`;
 const EVM_FAUCETS: Record<ChainName, string> = {
   'ethereum-sepolia': faucetNote('Sepolia ETH', 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia'),
   'base-sepolia': faucetNote('Base Sepolia ETH', 'https://www.alchemy.com/faucets/base-sepolia'),
@@ -118,7 +91,7 @@ const EVM_FAUCETS: Record<ChainName, string> = {
 };
 const faucetOf = (network: NetworkId): string =>
   network === 'stellar'
-    ? `Your Stellar wallet must hold USDC and a little XLM. <a href="https://lab.stellar.org/account/create" ${TAB}>Get test XLM</a>`
+    ? `Your Stellar wallet must hold USDC and a little XLM. <a href="https://lab.stellar.org/account/create" ${TAB}>Get test XLM</a>.`
     : EVM_FAUCETS[network];
 const warningOf = (network: NetworkId): string =>
   network === 'stellar'
@@ -131,7 +104,7 @@ export const FOOT =
   `<a href="./">See the demo desk</a>`;
 
 export const brand = (back: string): string =>
-  `<div class="bar-top">${back}${LOGO}<span class="bn">${escapeHtml(MERCHANT_NAME)}</span>` +
+  `<div class="bar-top">${back}${MERCHANT_LOGO}<span class="bn">${escapeHtml(MERCHANT_NAME)}</span>` +
   `<span class="badge">Demo</span><span class="badge tm">` +
   `${icon('flask')}Testnet</span></div>`;
 
@@ -175,7 +148,7 @@ function offer(v: PayView, method: Method): string {
         ? 'Fee covered'
         : fee === undefined
           ? 'Small fee'
-          : `Up to ${exactText(fee)} USDC fee`;
+          : `Up to ${exactText(fee)} USDC fee${capNote(v)}`;
   return `${price}, under 5 min`;
 }
 
@@ -197,6 +170,8 @@ function feeWarning(v: PayView): string {
 
 const COVERED = `Covered by ${MERCHANT_NAME}`;
 
+const capNote = (v: PayView): string => (v.feeCap ? ' (the limit, the network did not answer)' : '');
+
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
   if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(exactText(units)) };
@@ -205,7 +180,10 @@ function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
   const fee = feeOf(units, v.feeBps);
   if (fee === 0n) return { fee: 'None', credited: usdc(exactText(units)) };
-  return { fee: usdc(`Up to ${exactText(fee)}`), credited: usdc(`At least ${exactText(units - fee)}`) };
+  return {
+    fee: `${usdc(`Up to ${exactText(fee)}`)}${capNote(v)}`,
+    credited: usdc(`At least ${exactText(units - fee)}`),
+  };
 }
 
 const viaWallet = (v: PayView): boolean =>
@@ -448,13 +426,15 @@ function methodTabs(v: PayView, target: ScanTarget): string {
   const open = v.wallet.paying === true;
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(v.method === id)}" ` +
-    `tabindex="${v.method === id ? '0' : '-1'}"` +
+    (v.method === id ? 'tabindex="0" aria-describedby="mt-offer"' : 'tabindex="-1"') +
     (id === 'scan' && (open || target.kind === 'unavailable') ? ' disabled' : '') +
-    `>${icon(name)}<span><b>${text}</b><small>${offer(v, id)}</small></span></button>`;
+    `>${icon(name)}${text}</button>`;
   return (
-    `<div class="mt" role="tablist" aria-label="Payment method">` +
+    `<div class="mth"><div class="mt" role="tablist" aria-label="Payment method">` +
     `${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>` +
-    (v.method === 'scan' ? feeWarning(v) : '')
+    `<p class="hint" id="mt-offer">${offer(v, v.method)}</p>` +
+    (v.method === 'scan' ? feeWarning(v) : '') +
+    '</div>'
   );
 }
 

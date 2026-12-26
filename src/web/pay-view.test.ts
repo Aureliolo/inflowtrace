@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -582,25 +583,28 @@ describe('transfer fee', () => {
 });
 
 describe('names and marks', () => {
-  it('heads every pay page with the logo file, the shop, a Demo tag and the one Testnet badge', () => {
+  it('heads every pay page with the shop mark, the shop, a Demo tag and the one Testnet badge', () => {
     for (const html of [payHtml(view()), demoHtml(), invalidHtml()]) {
-      expect(html).toContain('<img class="logo" src="./favicon.svg"');
+      expect(html).toContain('<img class="logo" src="./merchant.svg"');
       expect(html).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
       expect(html).toContain('<span class="badge tm">');
     }
   });
 
-  it('draws a plain letter mark for the chains whose terms forbid their logo', () => {
-    const html = payHtml(view());
-    for (const letters of ['B', 'Ar', 'Av']) expect(html).toContain(`dominant-baseline="central">${letters}</text>`);
-  });
-
-  it('draws the Ethereum, OP and Stellar brand kit marks, readable in both themes', () => {
-    const html = payHtml(view());
-    expect(html).toContain('<svg class="mark eth" viewBox="0 0 1920 1920"');
-    expect(html).toContain('<path class="c1"');
-    expect(html).toContain('<svg class="mark op" viewBox="841 529 817 817"');
-    expect(html).toContain('<svg class="mark xlm" viewBox="0 -12.7 186.54 186.54"');
+  it('draws each network with its own mark, all six as a round disc', () => {
+    const tiles = [...payHtml(view()).matchAll(/data-net="[^"]+"[^>]*>(<svg.*?<\/svg>)/g)].map((m) => m[1] ?? '');
+    expect(tiles.map((svg) => /class="mark (\w+)"/.exec(svg)?.[1])).toEqual([
+      'eth',
+      'base',
+      'arb',
+      'op',
+      'avax',
+      'xlm',
+    ]);
+    for (const svg of tiles) {
+      expect(svg).toMatch(/<circle [^>]*\br="(912|12|140)"|<rect [^>]*rx="408.5"/);
+      expect(svg).not.toContain('<text');
+    }
   });
 });
 
@@ -723,15 +727,20 @@ describe('network picker', () => {
 });
 
 describe('the method cards', () => {
-  it('shows the fee and the time on both method cards', () => {
-    const cards = (html: string): string[] =>
-      [...html.matchAll(/<small>([^<]*)<\/small><\/span><\/button>/g)].map((m) => m[1] ?? '');
-    expect(cards(payHtml(view({ feeBps: 5.01 })))).toEqual([
-      'Up to 0.001002 USDC fee, under 5 min',
-      'Takes 15 to 20 min',
-    ]);
-    expect(cards(payHtml(view()))[0]).toBe('Small fee, under 5 min');
-    expect(cards(payHtml(view({ network: 'stellar' })))).toEqual(['Arrives in seconds', 'Arrives in seconds']);
+  it('shows the fee and the time of the chosen method in one line under the tabs', () => {
+    const line = (over: Partial<PayView> = {}): string =>
+      /<\/button><\/div><p class="hint" id="mt-offer">([^<]*)<\/p>/.exec(payHtml(view(over)))?.[1] ?? '';
+    expect(line({ feeBps: 5.01 })).toBe('Up to 0.001002 USDC fee, under 5 min');
+    expect(line({ feeBps: 5.01, method: 'wallet' })).toBe('Takes 15 to 20 min');
+    expect(line()).toBe('Small fee, under 5 min');
+    expect(line({ network: 'stellar' })).toBe('Arrives in seconds');
+    expect(payHtml(view())).toContain('aria-selected="true" tabindex="0" aria-describedby="mt-offer"');
+    expect(payHtml(view())).not.toContain('<small>Takes');
+  });
+
+  it('ends the faucet sentence before the next one', () => {
+    expect(payHtml(view({ method: 'wallet' }))).toContain('Get Sepolia ETH</a>. Payments cannot be undone');
+    expect(payHtml(view({ method: 'wallet', network: 'stellar' }))).toContain('Get test XLM</a>. Payments');
   });
 
   it('says under the cards that the fee leaves the credit short of the amount, on the scan route only', () => {
@@ -1098,7 +1107,7 @@ describe('rest paid by wallet', () => {
     const progress = { stage: 'underpaid' as const, received: 5_000_000n, remaining: 6_000_220n };
     const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01, progress }));
     expect(html).toContain(`${MERCHANT_NAME} will match your payments to this invoice.`);
-    expect(html).toContain('<small>Under 5 min</small>');
+    expect(html).toContain('id="mt-offer">Under 5 min</p>');
     expect(html).not.toContain('The fee comes out of your payment');
     expect(html.toLowerCase()).not.toContain('covered');
   });
@@ -1117,7 +1126,16 @@ describe('picking a network and paying by wallet', () => {
     const html = payHtml(view({ phone: true }));
     expect(html).toContain('<details class="netd">');
     expect(html).toContain('Ethereum Sepolia<span>Change</span></summary>');
+    const css = readFileSync(new URL('./pay.css', import.meta.url), 'utf8');
+    expect(css).toContain(".co .netd .nets button[aria-pressed='true'] {\n    display: none;");
+    expect(css).toContain('#said {\n  top: 0;');
     expect(html).toContain('Ethereum Sepolia<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button>');
+  });
+
+  it('keeps the amount and address rows evenly padded beside the QR code', () => {
+    const css = readFileSync(new URL('./pay.css', import.meta.url), 'utf8');
+    expect(css).not.toContain('grid-template-rows: auto 1fr;');
+    expect(css).toContain('.co .kr {\n  display: flex;\n  align-items: center;');
   });
 
   it('shows the connected account and its balance with a way to change it', () => {
