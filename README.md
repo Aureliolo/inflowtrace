@@ -31,13 +31,13 @@ Its limits:
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - It does not say whether an exchange later found the owner.
 
-USDC from another chain almost never names a customer: only [3 of 63,298 deliveries](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder contract did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
+USDC from another chain almost never names a customer: only [3 of 63,298 deliveries we counted](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
 
 Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md). What a trace costs the business is not public.
 
 One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than the 399245431 on its payment 12 minutes before. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. These are plain Stellar payments. The Missing memos page does not flag a wrong digit, and the desk settles only USDC from another chain.
 
-We found five stuck mainnet transfers from other chains, 26.1 USDC. They look like developers testing. Each went to a Stellar address where no contract exists. The guard, our check before sending, refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
+We found five stuck mainnet transfers from other chains, 26.1 USDC, likely developers testing. Each went to a Stellar address where no contract exists. Our guard refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
 
 ## Three links, two minutes
 
@@ -50,15 +50,15 @@ We found five stuck mainnet transfers from other chains, 26.1 USDC. They look li
 Test mode is shared, so you may meet a limit:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
-- Five open unmatched deposits at most.
+- With five unmatched deposits open, only payments to a real customer go out.
 - Each internet connection can approve 8 times a day. A 2.00 USDC deposit takes two.
-- The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, shares the 20 a day and stops once 10 have left in a day.
+- The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, and stops once 10 have left in a day.
 
 [All limits](docs/threat-model.md#public-routes-and-abuse).
 
 ## What you can check
 
-The contracts are on testnet only. The credit and refund at the top ran in Test mode, which runs the source in this repo. The main treasury keeps an [older build](#what-the-contract-enforces).
+The contracts are on testnet only. The credit and refund at the top ran in Test mode. The main treasury, behind the Live desk, keeps an [older build](#what-the-contract-enforces).
 
 | Claim | How to check it | What you see |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 
 ## How to run and test
 
-The demo replays 5 paid arrivals and 9 unmatched deposits. The output marks the four hand-written ones. Then:
+`npm run demo` needs no environment variables. It replays 5 paid arrivals and 9 unmatched deposits. It marks the four hand-written ones. Then:
 
 ```sh
 npm run demo -- --html desk.html
@@ -154,13 +154,13 @@ The source in this repo also enforces that:
 
 It does not enforce these:
 
-- **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It can also list its own approvers, credit the rest and release them.
+- **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It cannot settle an unmatched deposit with its own key, but it can list its own approvers, credit it and release it.
 - A deposit that names the wrong issued customer counts as paid. No approver can refund or credit it. Only the admin's release moves it.
 - The limit is per deposit, not per day or in total. One person can hold two listed keys.
 
 ## How well the suggestions work
 
-On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775. It was right for 3,745, wrong for 30 and named nobody for the rest. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. They are plain Stellar payments, not cross-chain burns, and the rule used only each sender's earlier payments.
+On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775, or 6.5%. It was right for 3,745, wrong for 30 and named nobody for the rest. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. They are plain Stellar payments, not cross-chain burns, and the rule used only each sender's earlier payments.
 
 `npm run eval:ranking` tests harder cases: 216 generated unmatched deposits, 162 of them with an owner ([method](docs/ranking-eval.md)). The desk ranks that owner first in 56% and in the top three in 64%. Where no owner exists, it still names someone in 54% of cases.
 
@@ -168,22 +168,23 @@ It suggested an answer for 76: 54 were right, 2 credited the wrong customer and 
 
 ## How it compares
 
-We compared 20 other entries ([full table](docs/comparison.md)). We found none that works out likely owners from evidence, or has the guard's full check.
+We compared 20 other entries ([full table](docs/comparison.md)). We found none that works out likely owners from evidence, or has the guard's full check. Outside them, [Nostro](https://github.com/nostro-labs/nostro) scores invoices with evidence, off chain.
 
 | | A deposit with no valid customer | Where it leads |
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
 | [Cubby](https://cubby.up.railway.app/app) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
 | [Landfall](https://github.com/angelraph/landfall) | Unassigned pool | Real USDC from Base mainnet and back to the payer's chain, automatic relayer |
-| [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Forgotten memos on plain Stellar payments |
+| [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Exchange refunds that carry the memo |
 
 ## What is not covered
 
+- No outside firm has used it or audited it. In Test mode our server holds both approver keys.
 - There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
-- The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, such as the 114, at most it names a likely owner and checks a refund.
+- The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, at most it names a likely owner and checks a refund.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck.
-- The hosted relayer reads the last 150 blocks of Ethereum Sepolia, the last 9,000 blocks of Base Sepolia and 2 to 5 hours on the other three. Per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
-- The main treasury's admin cannot settle an unmatched deposit with its own key, but it can list approvers who can. Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
+- The hosted relayer reads only recent blocks, and per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
+- Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
 
 ## How AI was used
 
