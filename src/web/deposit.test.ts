@@ -120,6 +120,7 @@ describe('the lookup', () => {
     expect(isTxHash(EXAMPLE_TX)).toBe(true);
     expect(isTxHash(EXAMPLE_TX.slice(0, -1))).toBe(false);
     expect(badHashHtml).toContain('not a transaction hash');
+    expect(badHashHtml).toContain('with 0x in front if you did not pay on Stellar.');
   });
 
   it('shows a refused hash in the page under the field, with no browser bubble', () => {
@@ -152,7 +153,9 @@ describe('the lookup', () => {
   it('says which networks it covers for any other Stellar hash', async () => {
     const html = resultHtml(await lookUp(reads(real()), config, 'a'.repeat(64), []));
     expect(html).toContain('No arrival with this Stellar hash');
-    expect(html).toContain('source transactions, written with 0x in front, on Ethereum Sepolia, Base Sepolia');
+    expect(html).toContain(
+      'Or paste the hash from the network you paid on, with 0x in front: Ethereum Sepolia, Base Sepolia',
+    );
   });
 
   it('asks the five source chains once each and reads the one that answers', async () => {
@@ -495,6 +498,7 @@ describe('the lookup', () => {
     scanned(deposit(null));
     const html = resultHtml(await lookUp(reads(real()), config, deposit(null).txHash, []));
     expect(html).toContain('id="claim"');
+    expect(html).toContain('No transaction, no fee, nothing sent to a server.');
   });
 
   it('does not offer to sign when the paying wallet cannot be checked', async () => {
@@ -664,7 +668,7 @@ describe("Circle's transfer, step by step", () => {
   it('reads the burn time for a Stellar hash, and says when no burn is known', async () => {
     const paid = deposit(43n);
     scanned(paid);
-    expect(await steps(clocked(), [], paid.txHash)).toContain('Burn transaction not known.');
+    expect(await steps(clocked(), [], paid.txHash)).toContain('Sending transaction not known.');
     const { chain } = paid;
     if (!chain?.cctp) throw new Error('no CCTP record');
     scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });

@@ -192,8 +192,8 @@ initCopy();
 initExpand();
 mountPayLink(config, () => rows);
 
-const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
-const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
+const TESTNET = `${icon('flask')}Testnet. Test USDC, no real money.`;
+const MAINNET = `${icon('search')}Reads the real Stellar network. Sends nothing.`;
 
 function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
   if (value === undefined) element.removeAttribute('aria-current');
@@ -207,7 +207,7 @@ function paintNet(): void {
   byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
 }
 function paint(): void {
-  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
+  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
     section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
@@ -309,7 +309,7 @@ function showLinked(): void {
   const answered = failed || !isSaved(current);
   const found = openDeposit(tx);
   wanted = answered ? undefined : tx;
-  if (answered && !found) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+  if (answered && !found) byId('link-note').textContent = 'This deposit is not in the list. Try Find a deposit.';
 }
 
 function addressDeposit(tx: string): void {

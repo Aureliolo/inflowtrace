@@ -421,8 +421,8 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (read.phase === 'done' && read.deposits.length === 0)
     return empty('card', `No XLM or USDC deposits ${periodOf(read)}.`);
   const notes = [
-    read.phase === 'busy' ? alertMessage('Horizon is busy.', RETRY) : '',
-    read.phase === 'offline' ? alertMessage('Could not reach Horizon.', RETRY) : '',
+    read.phase === 'busy' ? alertMessage("Stellar's server is busy.", RETRY) : '',
+    read.phase === 'offline' ? alertMessage("Could not reach Stellar's server.", RETRY) : '',
     read.limited ? message('info', 'This read used all its sender requests. Some deposits are not checked.') : '',
     read.capped ? message('info', `Very busy account. Read back to ${stamp(backTo(read))} only.`) : '',
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
@@ -440,8 +440,8 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
 
 export function rereadReason({ phase }: MemoRead): string {
-  if (phase === 'busy') return 'Horizon is busy.';
-  return phase === 'offline' ? 'Could not reach Horizon.' : 'Could not check every sender.';
+  if (phase === 'busy') return "Stellar's server is busy.";
+  return phase === 'offline' ? "Could not reach Stellar's server." : 'Could not check every sender.';
 }
 
 export const rereadFailedHtml = (read: MemoRead): string => message('warn', rereadReason(read), RETRY);
@@ -450,7 +450,8 @@ export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +
   `<span class="sr" id="memo-said" role="status"></span></div>` +
   `<div id="memo-strip"></div>` +
-  `<p class="muted lead">Find the deposits a pooled Stellar account received with no memo, and what the sender's ` +
+  `<p class="muted lead">Some businesses take every customer's money in one pooled account and tell them apart by a memo, ` +
+  `a short note on the payment. Find the deposits with no memo, and what the sender's ` +
   `earlier payments say about the owner.</p>` +
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
   `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +

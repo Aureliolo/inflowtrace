@@ -254,7 +254,7 @@ describe('the decision card on Test mode', () => {
     expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
     chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.card()).toContain('is booked to Alice Ltd');
+    expect(page.card()).toContain('is credited to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
   });
 
@@ -864,7 +864,7 @@ describe('a card the visitor is looking at', () => {
     remembered([], travelling(burn, '1'));
     const { page, arrive } = await reading(older);
     await arrive(mine);
-    expect(page.byId('sandbox-said').innerHTML).toContain('Held for review');
+    expect(page.byId('sandbox-said').innerHTML).toContain('Unmatched:');
     await arrive(settledNow(mine));
     expect(page.byId('sandbox-said').innerHTML).toBe('');
   });
@@ -1080,12 +1080,12 @@ describe('a card the visitor is looking at', () => {
   it('keeps a card settled elsewhere in place until the next one is asked for', async () => {
     const { page, arrive } = await reading(older, other);
     await arrive(settledNow(older), other);
-    expect(page.card()).toContain('Settled in another tab');
+    expect(page.card()).toContain('Already settled');
     expect(page.card()).not.toContain('data-a="approve"');
     expect(page.card()).toContain('data-next');
     expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
     click(page, { next: '' });
-    expect(page.card()).not.toContain('Settled in another tab');
+    expect(page.card()).not.toContain('Already settled');
     expect(page.rest.innerHTML).not.toContain(`data-open="${other.deposit.txHash}"`);
     expect(page.card()).not.toContain('data-next');
   });
@@ -1093,7 +1093,7 @@ describe('a card the visitor is looking at', () => {
   it('offers no next deposit when no other one waits', async () => {
     const { page, arrive } = await reading(older);
     await arrive(settledNow(older));
-    expect(page.card()).toContain('Settled in another tab');
+    expect(page.card()).toContain('Already settled');
     expect(page.card() + page.rest.innerHTML).not.toContain('data-next');
   });
 

@@ -238,15 +238,21 @@ describe('the missing memos page', () => {
     expect(cut.body).not.toContain('Memos that are not a number');
   });
 
+  it('explains a pooled account and a memo before it asks for an address', () => {
+    expect(memosShellHtml()).toContain(
+      "Some businesses take every customer's money in one pooled account and tell them apart by a memo, a short note on the payment.",
+    );
+  });
+
   it('warns when most deposits carry no memo', async () => {
     expect((await read([{}, {}, { memo: 'a' }])).body).toContain('may not be a pooled account');
     expect((await read([{}, { memo: 'a' }])).body).not.toContain('may not be a pooled account');
   });
 
   it.each([
-    [429, 'Horizon is busy.'],
-    [503, 'Horizon is busy.'],
-    [0, 'Could not reach Horizon.'],
+    [429, "Stellar's server is busy."],
+    [503, "Stellar's server is busy."],
+    [0, "Could not reach Stellar's server."],
   ])('keeps the rows already read when a later page answers %i', async (code, message) => {
     const { body, strip, urls } = await read(
       Array.from({ length: 201 }, () => ({})),
@@ -275,7 +281,7 @@ describe('the missing memos page', () => {
       Array.from({ length: 100 }, (_, i) => ({ from: address(10 + i) })),
       (_, asked) => (asked === 1 ? 200 : 429),
     );
-    expect(body).toContain('Horizon is busy.');
+    expect(body).toContain("Stellar's server is busy.");
     expect(body).toContain('data-memo-retry');
     expect(body).toContain('Not checked');
     expect(statusText(last)).toBe('');

@@ -174,8 +174,8 @@ export function evidenceTicks(owner: DecisionOwner, named: string | undefined, c
     invoice:
       invoice &&
       `Amount fits ${invoice.recurring ? 'recurring charge' : 'invoice'} ${invoice.reference} (${invoice.amount} USDC)`,
-    nearId: named === undefined ? undefined : `ID ${named} is one digit away from ${owner.id}`,
-    nearMemo: "The memo is one character away from this customer's",
+    nearId: named === undefined ? undefined : `ID ${named} is one typo away from ${owner.id}`,
+    nearMemo: "The memo is one typo away from this customer's",
     usualAmount: 'Usual amount for this customer',
   };
   const ticks = KIND_ORDER.filter((k) => owner.kinds.includes(k)).flatMap((k) => words[k] ?? []);
@@ -216,7 +216,7 @@ export function refusalText(noun: string, code: string | undefined, customer: st
     '4': 'this deposit already belongs to a customer.',
     '5': `${customer} is not set up on it yet. Pick someone else.`,
   };
-  return `The treasury refuses this ${noun}: ${words[code ?? ''] ?? 'it gave no reason we know.'}`;
+  return `The treasury refuses this ${noun}: ${words[code ?? ''] ?? 'it gave no reason we know. Reload the page and try again.'}`;
 }
 
 const refusalOf = ({ check }: DecisionUi): string | undefined =>
@@ -306,7 +306,7 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
     return line(
       'warn',
       'lock',
-      `The treasury that holds this deposit accepts only the key ${escapeHtml(wallet.accepted)}.`,
+      `This deposit needs the account ${escapeHtml(wallet.accepted)}. Switch to it in Varial, then connect again.`,
     );
   if (wallet.kind === 'outsider')
     return line(
@@ -332,7 +332,7 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
   const goes =
     id === undefined
       ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
-      : `${view.amount} USDC is booked to ${escapeHtml(nameOf(view, id))}.`;
+      : `${view.amount} USDC is credited to ${escapeHtml(nameOf(view, id))}.`;
   const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
 }
@@ -510,7 +510,7 @@ function saidHtml(view: DecisionView, progress: Progress): string {
   const verb =
     choice.kind === 'refund'
       ? ['Refund to', progress.refund === 'Refund sent' ? 'Refund sent to' : 'Refunded to']
-      : ['Credit to', 'Matched by hand to'];
+      : ['Credit to', 'Credited to'];
   const id = choice.kind === 'credit' ? String(choice.customerId) : undefined;
   const who = id === undefined ? 'the sender' : `${escapeHtml(nameOf(view, id))}, Customer ${id}`;
   const approved =
@@ -606,7 +606,7 @@ function switchHtml(view: DecisionView, ui: DecisionUi): string {
   return (
     `<div class="dc-pq"><label class="dc-sw"><input type="checkbox" role="switch" data-f="pq" aria-describedby="dc-pqh${uid}"` +
     `${on ? ' checked' : ''}${view.approvals || locked(view) ? ' disabled' : ''}>Post-quantum key</label>` +
-    `<p class="hint" id="dc-pqh${uid}">Signs with ML-DSA-44, not a Stellar key.</p></div>`
+    `<p class="hint" id="dc-pqh${uid}">A newer kind of key, built to resist quantum computers.</p></div>`
   );
 }
 

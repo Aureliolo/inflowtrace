@@ -124,7 +124,7 @@ export const BAD_ID = 'Use a whole number, such as 443.';
 export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
   if (customerId === undefined) return BAD_ID;
   if (stray) return NO_SUCH_CUSTOMER;
-  return empty ? `Left empty, it uses customer ID ${String(customerId)} and lands paid.` : `Lands paid for ${name}.`;
+  return empty ? `Left empty, it uses customer ID ${String(customerId)} and is credited.` : `Credited to ${name}.`;
 }
 
 export const testLeft = (left?: number): string =>
@@ -220,7 +220,7 @@ export function testPaymentHtml(result: TestPaymentResult): string {
     );
   const lands =
     result.outcome === 'paid'
-      ? `It lands paid for customer ${escapeHtml(result.customerId)}.`
+      ? `It will be credited to customer ${escapeHtml(result.customerId)}.`
       : 'It lands in Test mode unmatched.';
   return (
     `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" ` +

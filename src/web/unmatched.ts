@@ -67,7 +67,7 @@ export function progressOf(
   if (item.state === 'alert') said = 'Refunded on chain without an approval.';
   else if (settled.kind === 'payout') said = `Paid out${to}`;
   else if (settled.kind === 'release')
-    said = `Released${to}${booked === null ? '' : `, booked for ${customerName(BigInt(booked), customers)}`}`;
+    said = `Released${to}${booked === null ? '' : `, credited to ${customerName(BigInt(booked), customers)}`}`;
   return {
     state: 'resolved',
     choice:

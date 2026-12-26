@@ -60,6 +60,7 @@ describe('the pending test payment', () => {
     expect(pendingHtml({ ...sent, customerId: '888' }, sent.sentAt)).toContain(
       '<div class="muted">Unknown customer ID 888</div>',
     );
+    expect(pendingHtml(sent, sent.sentAt)).toContain('It will be credited to ');
     expect(pendingHtml(sent, sent.sentAt)).not.toContain('from the payment');
     expect(pendingHtml(sent, sent.sentAt)).toContain('1.00<small>USDC');
     expect(pendingHtml({ ...sent, amount: '1.35' }, sent.sentAt)).toContain('1.35<small>USDC');

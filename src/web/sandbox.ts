@@ -270,7 +270,7 @@ export function mountSandbox(
           unanswered: pinned.get(tx) === 'sent',
           approval,
           leg,
-          elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Settled in another tab') : undefined,
+          elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Already settled') : undefined,
           now,
         }),
         ...(offer && { next: true as const }),

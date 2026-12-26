@@ -212,7 +212,7 @@ describe('the export for reconciliation', () => {
   it('shows the credit of a released payment that was credited first', () => {
     const rows = paymentRows([creditedThenReleased(G)], config.treasury, config.customers, undefined, T);
     const html = paymentsHtml(rows);
-    expect(html).toContain('<p class="matchwhy">Matched by hand to customer ID 43 after review.</p>');
+    expect(html).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
     expect(html).toContain('<b>Matched by hand</b>');
     expect(html).toContain('<b>Release payout</b>');
   });
@@ -571,7 +571,7 @@ describe('payments table', () => {
     expect(why(memo(reference))).toBe(`Matched by invoice ${reference} in the memo.`);
     expect(why(memo('7'))).toBe('Matched by customer ID 7 in the memo.');
     expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 USDC minimum.</p>');
-    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Matched by hand to customer ID 43 after review.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
   });
 
   it('shows the reference a payment carried, and finds the payment by it', () => {
@@ -924,7 +924,7 @@ describe('payments table', () => {
 
   it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
     const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
-    expect(html).toContain('In transit unknown, live read failed.');
+    expect(html).toContain('Could not read payments in transit. Reload to try again.');
     expect(html).toContain('<span class="asof">As of 15 Dec</span>');
     expect(html).not.toContain('Nothing in transit');
   });

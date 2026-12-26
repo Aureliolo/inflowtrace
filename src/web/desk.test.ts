@@ -210,6 +210,24 @@ describe('approving on the main desk above the approver limit', () => {
     expect(desk.reads).toBe(before + 1);
   });
 
+  it('says where to look for a linked deposit that is not listed, under a banner in plain words', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    desk.down = true;
+    const byId = await open(`#unmatched/${'f'.repeat(64)}`);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(byId('link-note').textContent).toBe('This deposit is not in the list. Try Find a deposit.');
+    expect(byId('net').innerHTML).toContain('Testnet. Test USDC, no real money.');
+    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+  });
+
+  it('names the real Stellar network on the memo page', async () => {
+    vi.resetModules();
+    const byId = await open('#memos');
+    expect(byId('net').innerHTML).toContain('Reads the real Stellar network. Sends nothing.');
+    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+  });
+
   it('asks about refunds again when the tab is shown again', async () => {
     vi.resetModules();
     await open();
