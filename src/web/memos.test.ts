@@ -37,6 +37,10 @@ class FakeElement extends BaseElement {
   focus(): void {
     this.focused = 'itself';
   }
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+  scrollIntoView = (): void => undefined;
   matches(selector: string): boolean {
     return Object.entries(this.attributes).some(([name, value]) =>
       [`[${name}]`, `[${name}="${value}"]`].includes(selector),
@@ -59,6 +63,8 @@ class FakeElement extends BaseElement {
     const parts: Partial<Record<string, string>> = {
       '[data-memo-example]': 'memoExample',
       '[data-memo-check]': 'memoCheck',
+      '[data-memo-row]': 'memoRow',
+      '[data-memo-back]': 'memoBack',
     };
     const part = parts[selector] ?? 'memoRetry';
     return part in this.dataset ? this : null;
@@ -66,15 +72,23 @@ class FakeElement extends BaseElement {
 }
 
 beforeEach(() => {
+  viewport.phone = false;
   vi.useFakeTimers();
 });
+
+const viewport = { phone: false };
+
+const released = new Map<string, () => void>();
 
 function mount() {
   const byId = elementsById(() => new FakeElement());
   byId('memo-body').holdsFocusable(`[data-memo-check="${TOKEN}"]`);
+  vi.stubGlobal('matchMedia', () => ({ matches: viewport.phone }));
   const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
   vi.stubGlobal('Element', FakeElement);
+  vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('HTMLInputElement', FakeElement);
+  vi.stubGlobal('addEventListener', (type: string, listener: () => void) => released.set(type, listener));
   const page: { activeElement?: FakeElement; getElementById: typeof byId } = { getElementById: byId };
   vi.stubGlobal('document', page);
   vi.stubGlobal('fetch', (url: string) => {
@@ -137,7 +151,9 @@ async function withDeposit(directory = { status: 404, body: {} as object }, earl
     return Response.json(await response.json(), { status: response.status });
   });
   page.submit(POOLED);
-  await page.shows('Check refund');
+  await page.shows('Done. 1 deposit read');
+  page.click('memoRow', TOKEN);
+  await page.shows('Check before refunding');
   return { ...page, fake };
 }
 
@@ -231,7 +247,7 @@ describe('checking a refund on the page', () => {
 describe('drawing the page again', () => {
   it.each<[string, Record<string, string>]>([
     ['a Retry button', { 'data-memo-retry': '' }],
-    ['a Check refund button', { 'data-memo-check': TOKEN }],
+    ['a Check before refunding button', { 'data-memo-check': TOKEN }],
   ])('keeps the focus on %s through a redraw', async (_name, attributes) => {
     const { byId, page, submit, shows } = mount();
     await shows('Done. 0 deposits read');
@@ -276,6 +292,87 @@ describe('drawing the page again', () => {
       'Reading the last 7 days.',
       expect.stringContaining('Done. 1 deposit read'),
     ]);
+  });
+});
+
+describe('picking a deposit', () => {
+  const found = () => {
+    const [row, other, back, split] = [button(), button(), button(), button()];
+    const scrolled: string[] = [];
+    split.scrollIntoView = () => void scrolled.push('split');
+    row.scrollIntoView = () => void scrolled.push('row');
+    row.dataset['memoRow'] = 'case';
+    other.dataset['memoRow'] = TOKEN;
+    return { row, other, back, split, scrolled };
+  };
+  const withRows = async () => {
+    const page = mount();
+    await page.shows('Done. 0 deposits read');
+    const parts = found();
+    const body = page.byId('memo-body');
+    body.holds('[data-memo-row="case"]', parts.row);
+    body.holds('.det:not([hidden]) [data-memo-back]', parts.back);
+    body.holds('.memo-split', parts.split);
+    body.querySelectorAll = (selector) => (selector === '[data-memo-row]' ? [parts.row, parts.other] : []);
+    const press = (key: string, target: FakeElement): void => {
+      page.host.listeners.get('keydown')?.({ key, target, preventDefault: () => undefined });
+    };
+    return { ...page, ...parts, body, press };
+  };
+
+  it('opens the detail at its top on a phone, and Back returns to the row', async () => {
+    viewport.phone = true;
+    const { body, row, back, scrolled, click } = await withRows();
+    click('memoRow', 'case');
+    expect(body.innerHTML).toContain('data-m="detail"');
+    expect([back.focused, scrolled]).toEqual(['itself', ['split']]);
+    click('memoBack');
+    expect(body.innerHTML).toContain('data-m="list"');
+    expect([row.focused, scrolled]).toEqual(['itself', ['split', 'row']]);
+  });
+
+  it('moves between rows with the arrow keys, and selects on a wide screen', async () => {
+    const { body, row, other, back, press } = await withRows();
+    const before = body.drawn.length;
+    press('ArrowDown', row);
+    expect([other.focused, back.focused]).toEqual(['itself', '']);
+    press('ArrowUp', other);
+    expect(row.focused).toBe('itself');
+    press('ArrowUp', row);
+    expect(body.drawn.length).toBeGreaterThanOrEqual(before);
+  });
+
+  it('keeps the arrow keys to the focus on a phone', async () => {
+    viewport.phone = true;
+    const { body, row, other, press } = await withRows();
+    press('ArrowDown', row);
+    expect(other.focused).toBe('itself');
+    expect(body.innerHTML).toContain('data-m="list"');
+  });
+
+  it('waits for a pressed row to be let go before drawing again', async () => {
+    const { body, click } = await withRows();
+    body.attributes = { ':active': '' };
+    body.matches = () => true;
+    const before = body.drawn.length;
+    click('memoRow', 'case');
+    expect(body.drawn.length).toBe(before);
+    body.matches = () => false;
+    released.get('pointerup')?.();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(body.drawn.length).toBe(before + 1);
+  });
+
+  it('marks the chosen example', async () => {
+    const page = mount();
+    const chosen = button();
+    chosen.dataset['memoExample'] = EXAMPLES[0][1];
+    const other = button();
+    other.dataset['memoExample'] = DEMO_ACCOUNT;
+    page.host.querySelectorAll = () => [chosen, other];
+    page.click('memoExample', EXAMPLES[0][1]);
+    expect([chosen.attributes['aria-pressed'], other.attributes['aria-pressed']]).toEqual(['true', 'false']);
+    await page.shows('Done. 0 deposits read');
   });
 });
 

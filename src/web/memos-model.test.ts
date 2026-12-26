@@ -82,12 +82,20 @@ async function read(sent: Sent[], status?: Parameters<typeof horizonOf>[1]) {
   return { last, urls, seen, body: bodyHtml(last), strip: stripHtml(last) };
 }
 
+const newestFirst = (state: MemoRead) =>
+  state.deposits.filter((d) => d.memo === null).toSorted((a, b) => Number(b.token - a.token));
+const panes = (state: MemoRead): string =>
+  newestFirst(state)
+    .map((d) => bodyHtml(state, { selected: d.token }))
+    .join('');
+const paneOfMemo = (state: MemoRead, memo: string): string =>
+  bodyHtml(state, { selected: state.deposits.find((d) => d.memo === memo)?.token });
 const past = (from: string, memos: string[]): Sent[] => memos.map((memo) => ({ from, memo, day: 19 }));
 const text = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 describe('the missing memos page', () => {
   it('leads with the count and both amounts, and names owners', async () => {
-    const { strip, body, last } = await read([
+    const { strip, last } = await read([
       ...past(ALICE, ['a', 'a', 'a', 'a']),
       ...past(BOB, ['b']),
       ...past(CAROL, ['c', 'd']),
@@ -96,17 +104,26 @@ describe('the missing memos page', () => {
       { from: CAROL },
       { from: address(9) },
     ]);
-    expect(text(strip)).toContain('No memo, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.');
-    expect(text(strip)).toContain('Owner 1 likely, 1 possible 1 from a shared sender, 1 from an unknown sender.');
+    expect(text(strip)).toContain(
+      `No memo on ${shortId(DESK)}, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.`,
+    );
+    expect(text(strip)).toContain(
+      'Owner 1 likely, 1 possible 2 more: ask before refunding. 1 shared sender, 1 unknown.',
+    );
     expect(text(strip)).not.toContain('Not safe to refund');
-    const shown = text(body);
-    expect(shown).toContain('Likely owner Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
-    expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit with a memo. Confirm before crediting.');
-    expect(shown).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
-    expect(shown).toContain('Unknown sender No earlier deposit with a memo from this sender was seen. Ask the sender.');
-    expect(body).toContain(`${icon('user')}Unknown sender`);
-    expect(shown).toContain(
-      'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
+    expect(panes(last)).toContain(`${icon('user')}Unknown sender`);
+    const shown = text(panes(last));
+    expect(shown).toContain('Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
+    expect(shown).toContain('Likely owners were right 657 of 665 times.');
+    expect(shown).toContain('Memo "b", on 1 earlier deposit with a memo.');
+    expect(shown).toContain('What to do Confirm before crediting.');
+    expect(shown).toContain('This sender used 2 memos in the deposits read.');
+    expect(shown).toContain('A shared sender is one account that pays for several customers.');
+    expect(shown).toContain('What to do Ask before refunding.');
+    expect(shown).toContain('No earlier deposit with a memo from this sender was seen.');
+    expect(shown).toContain('What to do Ask the sender.');
+    expect(text(strip)).toContain(
+      'Tested on 10,148 deposits 657 of 665 likely owners right Possible owners 422 of 518. How we tested',
     );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
@@ -131,8 +148,8 @@ describe('the missing memos page', () => {
   });
 
   it('withdraws a name when a later deposit uses a second memo', async () => {
-    const { body } = await read([{ memo: 'a', day: 18 }, { day: 20 }, { memo: 'b', day: 21 }]);
-    expect(text(body)).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
+    const { last } = await read([{ memo: 'a', day: 18 }, { day: 20 }, { memo: 'b', day: 21 }]);
+    expect(text(panes(last))).toContain('This sender used 2 memos in the deposits read.');
   });
 
   it('withdraws a name when a memo from before the week is contradicted later in it', async () => {
@@ -151,9 +168,7 @@ describe('the missing memos page', () => {
       Array.from({ length: 30 }, (_, i) => `order${String(i)}`),
     );
     const { body, strip } = await read([...orders, ...past(ALICE, ['a']), {}]);
-    expect(text(body)).toContain(
-      'No owner named This account gets a new memo for almost every deposit. Ask the sender.',
-    );
+    expect(text(body)).toContain('No owner named New memos each time . Ask the sender.');
     expect(text(strip)).toContain('Owner 1 with no owner named');
   });
 
@@ -250,14 +265,16 @@ describe('the missing memos page', () => {
   const typed = [{ memo: '399245431', amount: '0.3000000', day: 10 }, ...nine, { memo: '3992454321' }];
 
   it('reads the sender of a number with an unusual length, small payments included', async () => {
-    const { body } = await read(typed);
-    expect(body).toContain("This sender's only 9 digit number before was 399245431, one typo away.");
+    const { last } = await read(typed);
+    expect(paneOfMemo(last, '3992454321')).toContain(
+      "This sender's only 9 digit number before was 399245431, one typo away.",
+    );
   });
 
   it('shows no name once the sender requests are used up', async () => {
     const missing = Array.from({ length: 200 }, (_, i) => ({ from: address(10 + i) }));
-    const { body } = await read([...typed, ...missing]);
-    expect(body).toContain('10 digits. Almost every number here has 9.');
+    const { body, last } = await read([...typed, ...missing]);
+    expect(paneOfMemo(last, '3992454321')).toContain('10 digits. Almost every number here has 9.');
     expect(body).not.toContain('only 9 digit number');
     expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
   });
@@ -270,7 +287,7 @@ describe('the missing memos page', () => {
 
   it('explains a pooled account and a memo before it asks for an address', () => {
     expect(memosShellHtml()).toContain(
-      "Some businesses take every customer's money in one pooled account and tell them apart by a memo, a short note on the payment.",
+      "Some businesses take every customer's money in one pooled account. A memo is the note naming the customer. Without it, the business cannot tell whose money it is.",
     );
   });
 
@@ -348,7 +365,7 @@ describe('the missing memos page', () => {
     expect(urls).toHaveLength(21);
     expect(body).toContain('Very busy account. Read back to 23 Dec 2026, 10:00 UTC only.');
     expect(body).toContain('Not enough history was read to run this check.');
-    expect(strip).toContain('No memo, since 23 Dec');
+    expect(strip).toContain(`No memo on ${shortId(DESK)}, since 23 Dec`);
   });
 
   it('takes an account opened this week as read in full, even on the last page', async () => {
@@ -380,12 +397,33 @@ describe('the missing memos page', () => {
     expect(show).toHaveBeenCalledTimes(2);
   });
 
-  it('names each Check refund button and says whether its answer is open', async () => {
-    const { last, body } = await read([{ from: BOB }]);
-    expect(body).toContain(`aria-label="Check refund of 1,000.50 XLM from ${shortId(BOB)}" aria-expanded="false"`);
+  it('names the refund button and says whether its answer is open', async () => {
+    const { last } = await read([{ from: BOB }]);
     const token = last.deposits[0]?.token ?? 0n;
-    expect(bodyHtml(last, { token, html: '' })).toContain('aria-expanded="true"');
-    expect(body).toContain(`<tr id="memo-${String(token)}">`);
+    const closed = bodyHtml(last, { selected: token });
+    expect(closed).toContain(
+      `aria-label="Check before refunding 1,000.50 XLM from ${shortId(BOB)}" aria-expanded="false"`,
+    );
+    const open = bodyHtml(last, { selected: token, panel: { token, html: '<h3>answer</h3>' } });
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain('<div class="memo-result"><h3>answer</h3></div>');
+    expect(closed).toContain(`data-memo-row="${String(token)}" aria-current="true"`);
+  });
+
+  it('selects the past case first, outside the figures, and keeps its section when another row is picked', async () => {
+    const { last, body, strip } = await read([{ from: BOB }]);
+    expect(body).toContain('data-memo-row="case" aria-current="true"');
+    expect(body).toContain('<section class="det" aria-label="One wrong digit">');
+    expect(body).toContain('20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.');
+    expect(text(strip)).toContain('last 7 days 1 Of 1 deposit.');
+    const picked = bodyHtml(last, { selected: last.deposits[0]?.token, detail: true });
+    expect(picked).toContain('aria-label="One wrong digit" hidden');
+    expect(picked).toContain('data-m="detail"');
+  });
+
+  it('counts a likely or possible owner and says how many more need asking', async () => {
+    const { strip } = await read([...past(ALICE, ['a']), {}, { from: BOB }, { from: CAROL }]);
+    expect(text(strip)).toContain('Owner 1 possible 2 more: ask before refunding. 2 unknown.');
   });
 
   it('raises an alert for an error and not for a note', async () => {
@@ -395,9 +433,9 @@ describe('the missing memos page', () => {
     expect((await read([], () => 429)).body).toContain('role="alert"');
   });
 
-  it('shows the wrong digit payments before any read, between the lead and the form', () => {
+  it('shows the wrong digit payments before any read, after the account form', () => {
     const shell = memosShellHtml();
-    const panel = shell.slice(shell.indexOf('about the owner.</p>'), shell.indexOf('id="memo-form"'));
+    const panel = shell.slice(shell.indexOf('id="memo-form"'));
     for (const part of [
       'One wrong digit, 13 December 2026',
       '0.30 USDC, memo 399245431',
@@ -441,14 +479,14 @@ describe('what the missing memos page says it could not do', () => {
   };
 
   it('counts what it did not check, and how earlier deposits without a memo stand', async () => {
-    const { body } = await read([{ day: 19 }, {}, { from: CAROL, amount: '0.5000000' }]);
+    const { body, last } = await read([{ day: 19 }, {}, { from: CAROL, amount: '0.5000000' }]);
     expect(text(body)).toContain('Not checked: 1 deposit under 1 XLM or USDC (0.50 XLM from');
-    expect(text(body)).toContain('was seen, only 1 without one. Ask the sender.');
+    expect(text(panes(last))).toContain('was seen, only 1 without one. What to do Ask the sender.');
   });
 
   it('counts earlier deposits without a memo on a sender known to be shared', async () => {
-    const { body } = await read([{ day: 18 }, { memo: 'a', day: 19 }, { memo: 'b', day: 19 }, { day: 20 }]);
-    expect(text(body)).toContain('used 2 memos in the deposits read. 1 earlier deposit had no memo.');
+    const { last } = await read([{ day: 18 }, { memo: 'a', day: 19 }, { memo: 'b', day: 19 }, { day: 20 }]);
+    expect(text(panes(last))).toContain('used 2 memos in the deposits read. 1 earlier deposit had no memo.');
   });
 
   it('does not say there were no deposits when some were left out', async () => {
