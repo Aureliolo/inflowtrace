@@ -1,7 +1,7 @@
 import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
-import { TESTNET_USDC } from "../cctp.js";
-export const STELLAR_DOMAIN = 27;
-export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+import { STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from "../cctp.js";
+export { STELLAR_DECIMALS, STELLAR_DOMAIN };
+export const USDC_ASSET = `USDC:${STELLAR_USDC_ISSUER.testnet}`;
 export const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 export const STELLAR_CONTRACT_EXPLORER = 'https://stellar.expert/explorer/testnet/contract/';
 export const CHAINS = {
@@ -71,7 +71,7 @@ export const CHAINS = {
         rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
         // viem's default Fuji RPC refuses eth_getLogs over 100 blocks.
         defaultLogRange: 100n,
-        logRange: 10000n,
+        logRange: 2000n,
         recentBlocks: 900n,
     },
 };
@@ -79,5 +79,4 @@ export function chainOfDomain(domain) {
     return Object.keys(CHAINS).find((name) => CHAINS[name].domain === domain);
 }
 export const USDC_DECIMALS = 6;
-export const STELLAR_DECIMALS = 7;
 export const toCctpAmount = (stellarAmount) => stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);

@@ -1,4 +1,5 @@
 export const messageOf = (error) => (error instanceof Error ? error.message : String(error));
+export const errorName = (error, otherwise = 'Error') => error instanceof Error ? error.name : otherwise;
 export function readIfThere(read, path) {
     try {
         return read(path);

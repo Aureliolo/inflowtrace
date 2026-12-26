@@ -1,4 +1,11 @@
 export declare const FAST_FINALITY = 1000;
+export declare const STELLAR_DOMAIN = 27;
+export declare const STELLAR_DECIMALS = 7;
+export declare const U64_MAX: bigint;
+export declare const STELLAR_USDC_ISSUER: {
+    readonly testnet: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    readonly mainnet: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+};
 export declare const TESTNET_USDC: {
     readonly 0: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
     readonly 1: "0x5425890298aed601595a70AB815c96711a31Bc65";
