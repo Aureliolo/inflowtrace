@@ -222,7 +222,7 @@ A warning does not refuse the payment, and the command prints it in place of "Cl
 
 ## Check a refund
 
-For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error.
+For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error. The command does not read the account's other deposits, so it names an earlier memo only from four deposits on, and `inflowtrace memos <G address>` lists possible owners.
 
 `--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. `busy` and `unread` mean try again. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
 
