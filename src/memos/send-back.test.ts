@@ -192,6 +192,12 @@ describe('checking a refund', () => {
       `Another account, ${OTHER}, paid the sender 15712.6826561 XLM on 2026-12-21 10:00 UTC, after the deposit. That may be the refund. Check transaction aa29.`,
     ],
     [
+      'another account naming this deposit in its return memo',
+      { sent: [DEPOSIT, back({ from: OTHER, amount: '3.0000000', memoType: 'return', memo: HASH_BASE64 })] },
+      'maybe',
+      `Another account, ${OTHER}, paid the sender 3.00 XLM on 2026-12-21 10:00 UTC, after the deposit. That may be the refund. Check transaction back.`,
+    ],
+    [
       'the closest of two later payments (e85e8816)',
       {
         sent: [
@@ -258,6 +264,11 @@ describe('checking a refund', () => {
     expect(result).toMatchObject({ ok: false, code: 'maybe', ask: false });
   });
 
+  it('keeps the question for a listed sender when another account paid it', async () => {
+    const { result } = await check({ sent: [DEPOSIT, back({ from: OTHER })], directory: listing() });
+    expect(result).toMatchObject({ ok: false, code: 'maybe', ask: true });
+  });
+
   it('asks about a listed sender when the later payment from this account is another amount', async () => {
     const { result } = await check({ sent: [DEPOSIT, back({ amount: '1.0000000' })], directory: listing() });
     expect(result).toMatchObject({ ok: false, code: 'listed' });
@@ -292,7 +303,7 @@ describe('checking a refund', () => {
     };
     const { out } = await runMemos([POOL, '--send-back', HASH], fakeWorld(changes).io);
     expect(out).toContain(
-      'The sender used memo "402487233" after this deposit. Crediting that customer may be the better step. Ask first.',
+      'The sender used memo "402487233" after this deposit, maybe for a new order. Crediting that customer may be the better step. Ask first.',
     );
   });
 
@@ -406,7 +417,7 @@ describe('memos --send-back', () => {
     const json = await run(['--json'], changes);
     expect(json.out).not.toContain('Crediting');
     const { fetch } = fakeWorld(changes).io;
-    const result = await exported({ account: POOL, hash: HASH }, { fetch });
+    const result = await exported({ account: POOL, hash: HASH }, { fetch, sleep: () => Promise.resolve() });
     expect(result).toMatchObject({ ok: true, owner: { answer: 'unnamed' } });
     expect(result).not.toHaveProperty('owner.owner');
   });
