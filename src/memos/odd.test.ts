@@ -97,8 +97,9 @@ describe('numbers with an unusual number of digits', () => {
   });
 
   it('names nobody when the history of the sender was not read back to its opening', () => {
+    const earlier = payment('399245431');
     const deposit = payment('3992454321');
-    const cut = { payments: [payment('399245431')], opened: false, oldestAt: '2026-12-13T06:00:00Z' };
+    const cut = { payments: [earlier], opened: false, oldestAt: '2026-12-13T06:00:00Z' };
     const rows = oddMemos([...numbered(500), deposit], new Map([[deposit.token, cut]]));
     expect(rows?.map(({ digits, usual }) => [digits?.has, usual])).toEqual([[10, undefined]]);
   });
