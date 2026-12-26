@@ -295,7 +295,11 @@ export async function runScheduled(
     'sandbox refill': async () => {
       const { sandbox } = record;
       if (!sandbox) return;
-      const deps = { ...refill(env, strays), unarrived: () => unarrived(gate, sandbox.treasury.id) };
+      const deps = {
+        ...refill(env, strays),
+        unarrived: () => unarrived(gate, sandbox.treasury.id),
+        justApproved: () => gate.justApproved(),
+      };
       try {
         console.log(
           await refillSandbox(
