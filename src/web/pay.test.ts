@@ -507,7 +507,7 @@ describe('pay page refusal text', () => {
     hold.rejectStellar?.(await refusal('txInsufficientBalance'));
     await page.wait(0);
     expect(page.page()).toContain(
-      "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.",
+      'Your wallet needs a little XLM, Stellar&#39;s own coin, for the network fee. Add some, then press Pay.',
     );
   });
 });

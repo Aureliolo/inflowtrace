@@ -272,6 +272,9 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('1 of 2 approvals');
     expect(page.card()).toContain('checked disabled');
     expect(page.card()).not.toContain('did not go through');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    chain.checks.at(-1)?.answer({ ok: true });
+    await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Approve as second approver');
     expect(page.card()).toContain(`/tx/${'b'.repeat(64)}"`);
     await approve(page);
