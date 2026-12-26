@@ -39,6 +39,23 @@ import { config, fakeStorage } from './testing.ts';
 const issued = config.deployments.customerIds?.[0] ?? '';
 const input = { chain: 'ethereum-sepolia', amount: '1', customerId: issued };
 
+describe('a rest with a seventh decimal', () => {
+  it('is rounded up to what the payer can send', () => {
+    const progress = follow(toStellarUnits('2'), 10_000_000n, { held: 9_999_999n, arrivals: [], now: 0 });
+    expect(progress).toMatchObject({ stage: 'underpaid', remaining: 10_000_010n });
+    expect(restToPay(10_000_001n, 10_000_000n, 'stellar')).toBe(10_000_010n);
+    expect(scanTarget('stellar', '7', restToPay(10_000_001n, 10_000_000n, 'stellar'), config)).toMatchObject({
+      amount: '1.000001',
+    });
+  });
+
+  it('is rounded up after a credited part payment too', () => {
+    const paid: Arrival = { amount: 10_000_009n, txHash: 't', at: 1 };
+    const progress = follow(toStellarUnits('3'), 10_000_000n, { held: 0n, arrivals: [paid], now: 2 });
+    expect(progress).toMatchObject({ stage: 'underpaid', remaining: 20_000_000n });
+  });
+});
+
 describe('planPayment', () => {
   it('builds the burn the burn command builds for an issued customer', () => {
     const plan = planPayment(input, config);
