@@ -89,12 +89,15 @@ export const TESTNET_RECEIVERS: readonly string[] = [
   'CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M',
 ];
 
+const OWN_ROUTE = 'use the inflowtrace route: the receiver contract as mint recipient, with its own hook data.';
+
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'
   | 'SOURCE_DOMAIN_STELLAR'
   | 'SOURCE_DECIMALS_MISMATCH'
   | 'HOOK_RECIPIENT_IS_FORWARDER'
   | 'HOOK_RECIPIENT_IS_USDC'
+  | 'HOOK_RECIPIENT_IS_RECEIVER'
   | 'MINT_RECIPIENT_NOT_FORWARDER'
   | 'DESTINATION_CALLER_NOT_FORWARDER'
   | 'MINT_RECIPIENT_NOT_RECEIVER'
@@ -151,8 +154,7 @@ export function checkTrustline(
   hasTrustline: boolean | undefined,
 ): Finding<'TRUSTLINE_MISSING'> | Finding<'TRUSTLINE_REQUIRED'> | undefined {
   if (!StrKey.isValidEd25519PublicKey(recipient) || hasTrustline === true) return undefined;
-  const fix =
-    'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.';
+  const fix = `Add a USDC trustline to the account before the mint, or ${OWN_ROUTE}`;
   return hasTrustline === false
     ? { code: 'TRUSTLINE_MISSING', message: 'The recipient account has no USDC trustline.', fix }
     : { code: 'TRUSTLINE_REQUIRED', message: 'The recipient account may have no USDC trustline.', fix };
@@ -496,7 +498,7 @@ function ignoredBytes(padding: boolean, extra: boolean): Warning[] {
   if (extra) {
     warnings.push({
       code: 'HOOK_EXTRA_IGNORED',
-      message: 'The bytes after the recipient are not a customer number. The forwarder ignores them.',
+      message: 'The forwarder ignores the bytes after the recipient.',
       fix: 'Leave them out unless your own system reads them.',
     });
   }
@@ -531,7 +533,7 @@ function checkHook(plan: BurnPlan): {
     refusals.push({
       code: 'W_TO_FORWARDER',
       message: "The hook recipient is a W address. Circle's forwarder rejects it and the funds would strand.",
-      fix: 'Set the hook recipient to the receiver contract and put the customer id in the payload.',
+      fix: `Use an M address as the hook recipient, or ${OWN_ROUTE}`,
     });
   } else if (
     !StrKey.isValidEd25519PublicKey(recipient) &&
@@ -549,7 +551,7 @@ function checkHook(plan: BurnPlan): {
       code: 'HOOK_RECIPIENT_IS_FORWARDER',
       message:
         'The hook recipient is the forwarder itself. The forwarder rejects it on every redeem and the funds would strand.',
-      fix: 'Set the hook recipient to the receiver contract or the destination account.',
+      fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
     });
   }
   if (plan.network === 'mainnet' && TESTNET_RECEIVERS.includes(recipient)) {
@@ -557,7 +559,14 @@ function checkHook(plan: BurnPlan): {
       code: 'RECEIVER_IS_TESTNET',
       message:
         'The hook recipient is the Inflowtrace receiver on testnet. There is none on mainnet, so the USDC would strand.',
-      fix: 'On mainnet, use a G or M address or a contract you deployed there.',
+      fix: 'On mainnet, use a G or M address, or the inflowtrace route with a receiver you deployed there.',
+    });
+  } else if (TESTNET_RECEIVERS.includes(recipient)) {
+    refusals.push({
+      code: 'HOOK_RECIPIENT_IS_RECEIVER',
+      message:
+        'The hook recipient is an Inflowtrace receiver. The forwarder only moves the tokens, so the arrival is never booked.',
+      fix: `Use an M address as the hook recipient, or ${OWN_ROUTE}`,
     });
   }
   if (recipient === usdcContract(plan.network)) {
@@ -565,7 +574,15 @@ function checkHook(plan: BurnPlan): {
       code: 'HOOK_RECIPIENT_IS_USDC',
       message:
         'The hook recipient is the USDC token contract. The forwarder rejects it on every redeem and the funds would strand.',
-      fix: 'Set the hook recipient to the receiver contract or the destination account.',
+      fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
+    });
+  }
+  const issuer = accountOf(recipient) === STELLAR_USDC_ISSUER[plan.network];
+  if (issuer) {
+    refusals.push({
+      code: 'HOOK_RECIPIENT_IS_USDC',
+      message: 'The hook recipient is the USDC issuer. A payment to the issuer burns the money.',
+      fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
     });
   }
   if (hookId !== undefined && StrKey.isValidEd25519PublicKey(recipient)) {
@@ -591,7 +608,13 @@ function checkHook(plan: BurnPlan): {
       ),
     );
   }
-  return { refusals, warnings: ignoredBytes(padding, extra), recipient: accountOf(recipient), customerId };
+  return {
+    refusals,
+    warnings: ignoredBytes(padding, extra || (hookId !== undefined && StrKey.isValidContract(recipient))),
+    // The issuer can hold no trustline to its own token, so none is asked for.
+    recipient: issuer ? undefined : accountOf(recipient),
+    customerId,
+  };
 }
 
 export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): CheckResult {

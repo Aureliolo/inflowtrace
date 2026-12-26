@@ -10,6 +10,7 @@ import {
   type RefusalCode,
   type Route,
 } from './check.ts';
+import { STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { buildCustomerHook, buildHookData } from './hook.ts';
@@ -32,6 +33,9 @@ const good = (over: Partial<BurnPlan> = {}): BurnPlan => ({
   network: 'testnet',
   ...over,
 });
+
+const M7 = StrKey.encodeMed25519PublicKey(Buffer.from([...new Uint8Array(32).fill(1), 0, 0, 0, 0, 0, 0, 0, 7]));
+const clean: Partial<BurnPlan> = { hookData: buildHookData({ recipient: M7 }), hasTrustline: true };
 
 const fwd: Route = { kind: 'forwarder' };
 const RECEIVER = StrKey.encodeContract(new Uint8Array(32).fill(9));
@@ -100,7 +104,7 @@ describe('the fee, finality and token of a plan', () => {
   });
 
   it('reports a field it does not read, in the plan and in the route', () => {
-    const plan = { ...good({ issuedCustomerIds: [7n] }), maxfee: '1' };
+    const plan = { ...good({ ...clean, issuedCustomerIds: [7n] }), maxfee: '1' };
     const result = checkBurn(plan, { kind: 'forwarder', extra: 1 } as Route);
     expect(result.warnings.map((w) => [w.code, w.message.split(' field ')[1]?.split(',')[0]])).toEqual([
       ['UNKNOWN_FIELD', 'maxfee'],
@@ -111,7 +115,11 @@ describe('the fee, finality and token of a plan', () => {
 
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
-    expect(checkBurn(good({ issuedCustomerIds: [7n] }), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
+    expect(checkBurn(good({ ...clean, issuedCustomerIds: [7n] }), fwd)).toEqual({
+      ok: true,
+      refusals: [],
+      warnings: [],
+    });
     const main = good({
       network: 'mainnet',
       mintRecipient: forwarder('mainnet'),
@@ -176,7 +184,7 @@ describe('checkBurn', () => {
   });
 
   it('warns about a source domain Circle does not list, and about more than one burn can hold', () => {
-    const listed = (over: Partial<BurnPlan>) => good({ issuedCustomerIds: [7n], ...over });
+    const listed = (over: Partial<BurnPlan>) => good({ ...clean, issuedCustomerIds: [7n], ...over });
     const warned = (over: Partial<BurnPlan>) => checkBurn(listed(over), fwd).warnings.map((w) => w.code);
     expect(warned({ sourceDomain: 99 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
     expect(warned({ sourceDomain: 8 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
@@ -330,7 +338,7 @@ describe('issued ids on the forwarder route', () => {
   const warned = (plan: BurnPlan): string[] => checkBurn(plan, fwd).warnings.map((w) => w.code);
 
   it('warns when the hook carries a customer id and no list is given', () => {
-    expect(warned(good())).toEqual(['ISSUED_IDS_NOT_GIVEN']);
+    expect(warned(good(clean))).toEqual(['ISSUED_IDS_NOT_GIVEN']);
   });
 
   it('stays quiet when the hook carries no customer id', () => {
@@ -439,6 +447,49 @@ describe('checkTrustline', () => {
     expect(checkTrustline(G, true)).toBeUndefined();
     expect(checkTrustline(M, false)).toBeUndefined();
     expect(checkTrustline(C, undefined)).toBeUndefined();
+  });
+});
+
+describe('a forwarder recipient that would lose the money', () => {
+  const to = (recipient: string, over: Partial<BurnPlan> = {}) =>
+    good({ hookData: buildHookData({ recipient }), ...over });
+
+  it('refuses one of our receivers, which would never book the arrival', () => {
+    for (const receiver of TESTNET_RECEIVERS) {
+      const hookData = buildHookData({ recipient: receiver, customerId: 43n });
+      expect(codes(good({ hookData, issuedCustomerIds: [43n] }))).toEqual(['HOOK_RECIPIENT_IS_RECEIVER']);
+    }
+  });
+
+  it('warns that bytes after a C address are ignored, and passes it', () => {
+    const result = checkBurn(good(), fwd);
+    expect([result.ok, result.warnings.map((w) => w.code)]).toEqual([
+      true,
+      ['ISSUED_IDS_NOT_GIVEN', 'HOOK_EXTRA_IGNORED'],
+    ]);
+    expect(checkBurn(to(C), fwd).warnings).toEqual([]);
+  });
+
+  it('sends nobody to the receiver contract as hook recipient', () => {
+    for (const recipient of [W, FORWARDERS.testnet]) {
+      expect(checkBurn(to(recipient), fwd).refusals[0]?.fix).toContain('the receiver contract as mint recipient');
+    }
+  });
+
+  it('refuses the USDC issuer, also muxed, and asks for no trustline', () => {
+    for (const network of ['testnet', 'mainnet'] as const) {
+      const issuer = STELLAR_USDC_ISSUER[network];
+      const raw = [...StrKey.decodeEd25519PublicKey(issuer), 0, 0, 0, 0, 0, 0, 0, 7];
+      const muxed = StrKey.encodeMed25519PublicKey(Buffer.from(raw));
+      const fw = forwarder(network);
+      for (const recipient of [issuer, muxed]) {
+        const result = checkBurn(
+          to(recipient, { network, mintRecipient: fw, destinationCaller: fw, hasTrustline: false }),
+          fwd,
+        );
+        expect(result.refusals.map((r) => r.code)).toEqual(['HOOK_RECIPIENT_IS_USDC']);
+      }
+    }
   });
 });
 

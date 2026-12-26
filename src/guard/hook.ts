@@ -60,7 +60,7 @@ export function parseHookData(data: Uint8Array): HookParse {
   return { ok: true, hook: rest === 0 ? { recipient } : { recipient, customerId: view.getBigUint64(end) } };
 }
 
-// The forwarder reads neither the first 24 bytes nor what follows the recipient, other than an 8-byte id.
+// The forwarder reads neither the first 24 bytes nor what follows the recipient. An 8-byte id there is ours.
 export function parseForwarderHook(data: Uint8Array): { parsed: HookParse; padding: boolean; extra: boolean } {
   if (data.length < HEADER) return { parsed: parseHookData(data), padding: false, extra: false };
   const read = new Uint8Array(data);
