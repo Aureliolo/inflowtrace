@@ -338,7 +338,7 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
     id === undefined
       ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
       : `${view.amount} USDC will be credited to ${escapeHtml(nameOf(view, id))}.`;
-  const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
+  const checked = postQuantum && !approvals ? 'Checked with the Stellar test key.' : 'Checked.';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
 }
 

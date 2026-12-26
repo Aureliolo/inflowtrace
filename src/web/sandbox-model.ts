@@ -9,7 +9,7 @@ import { approvalsOf, approvedBefore, ruleOf, withVoteTx } from './approvals.ts'
 import { refundBadge, refundState } from './badges.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
-import { shortId } from './shared.ts';
+import { isStellarHash, isTxHash, shortId } from './shared.ts';
 import { DELAYED_AFTER } from './transit.ts';
 import { usdcText } from './test-payment.ts';
 import { displayAddress, sameAddress } from '../recovery/address.ts';
@@ -18,6 +18,7 @@ import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/c
 import { REFUND_WINDOW_LEDGERS } from '../worker/routes.ts';
 import {
   amountText,
+  burnTxOf,
   customerLabel,
   customerName,
   PQ_LABEL,
@@ -302,6 +303,53 @@ export function saveMine(storage: Pick<Storage, 'setItem'>, mine: ReadonlySet<st
   }
 }
 
+const FACTS_KEY = 'inflowtrace.test-facts';
+const FACTS_KEPT = 10;
+
+export interface TabFacts {
+  readonly paidTxs: Map<string, string>;
+  readonly voteTxs: Map<string, string>;
+  readonly approved: Map<string, Approval>;
+}
+
+export function loadFacts(storage: Pick<Storage, 'getItem'>): TabFacts {
+  const facts: TabFacts = { paidTxs: new Map(), voteTxs: new Map(), approved: new Map() };
+  try {
+    const stored: unknown = JSON.parse(storage.getItem(FACTS_KEY) ?? '[]');
+    for (const row of (Array.isArray(stored) ? stored : []).slice(-FACTS_KEPT)) {
+      const { deposit, paid, vote, tx, at, postQuantum, doneAt } = Object(row) as Record<string, unknown>;
+      if (typeof deposit !== 'string') continue;
+      if (typeof paid === 'string' && isTxHash(paid)) facts.paidTxs.set(deposit, paid);
+      if (typeof vote === 'string' && isStellarHash(vote)) facts.voteTxs.set(deposit, vote);
+      if (typeof tx !== 'string' || !isStellarHash(tx) || typeof at !== 'number') continue;
+      facts.approved.set(deposit, {
+        choice: { kind: 'refund' },
+        at,
+        postQuantum: postQuantum === true,
+        tx,
+        ...(typeof doneAt === 'number' && { doneAt }),
+      });
+    }
+  } catch {
+    return facts;
+  }
+  return facts;
+}
+
+export function saveFacts(storage: Pick<Storage, 'setItem'>, { paidTxs, voteTxs, approved }: TabFacts): void {
+  const deposits = [...new Set([...paidTxs.keys(), ...voteTxs.keys(), ...approved.keys()])].slice(-FACTS_KEPT);
+  const rows = deposits.map((deposit) => {
+    const approval = approved.get(deposit);
+    const { tx, at, postQuantum, doneAt } = approval?.choice.kind === 'refund' ? approval : {};
+    return { deposit, paid: paidTxs.get(deposit), vote: voteTxs.get(deposit), tx, at, postQuantum, doneAt };
+  });
+  try {
+    storage.setItem(FACTS_KEY, JSON.stringify(rows));
+  } catch {
+    return;
+  }
+}
+
 export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly PendingPayment[], now: number): void {
   const kept = pending
     .filter((payment) => !isLate(payment, now))
@@ -319,15 +367,12 @@ export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly
   }
 }
 
-const sourceOf = (item: DeskItem): string | undefined =>
-  item.links.find((l) => l.label.startsWith('Sent from'))?.value.toLowerCase();
-
 export function matchPending(
   pending: readonly PendingPayment[],
   deposits: readonly Deposit[],
   items: readonly DeskItem[] = [],
 ): Match[] {
-  const sources = new Map(items.map((item) => [item.deposit.txHash, sourceOf(item)]));
+  const sources = new Map(items.map((item) => [item.deposit.txHash, burnTxOf(item)?.toLowerCase()]));
   const free = deposits.filter((d) => d.sourceChain === CHAINS[PENDING_CHAIN].domain);
   return pending.map((payment) => {
     let at = free.findIndex((d) => sources.get(d.txHash) === payment.txHash.toLowerCase());
