@@ -252,6 +252,7 @@ describe('asking before the press', () => {
   it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
     expect(sendNote(undefined, false, false, false)).toBe(`<span>${CHECKING}</span>`);
     expect(sendNote(undefined, false, false, false, 4)).toBe(`<span>${STILL_CHECKING}</span>`);
+    expect(STILL_CHECKING).toBe('Still checking. This can take half a minute.');
     expect(sendNote(undefined, false, false, false, 10)).toContain('>Try again</button>');
     const unasked = { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
     expect(sendNote(unasked, false, false, false)).toContain('>Try again</button>');
@@ -265,14 +266,17 @@ describe('asking before the press', () => {
     expect(testRefusal(full, true, true)).toContain(
       `<span><span class="bad">${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`,
     );
+    expect(testRefusal(full, true, true)).not.toContain('You send nothing');
     expect(testRefusal(full, true, false)).not.toContain('<a ');
     expect(testRefusal(full, false, true)).toBe('');
     expect(testRefusal(undefined, true, true)).toBe('');
   });
 
   it('counts the wait down', () => {
-    expect(testCountdown(599)).toBe('You can send in 9 min 59 s.');
-    expect(testCountdown(16_236)).toBe('You can send in 4 h 30 min.');
+    expect(testCountdown(599)).toBe('You can send in about 10 min.');
+    expect(testCountdown(540)).toBe('You can send in about 9 min.');
+    expect(testCountdown(59)).toBe('You can send in under a minute.');
+    expect(testCountdown(16_236)).toBe('You can send in about 4 h 31 min.');
   });
 });
 

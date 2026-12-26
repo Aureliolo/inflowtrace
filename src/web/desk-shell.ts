@@ -7,7 +7,8 @@ import { THEME_SWITCH, listLoadingHtml } from './shared.ts';
 
 export type DeskViews = readonly (readonly [string, string, IconName])[];
 
-const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
+const counted = (id: string): string =>
+  id === 'unmatched' ? `<span class="cnt" id="count-${id}" title="Does not count Test mode deposits."></span>` : '';
 
 export function deskShell(views: DeskViews, sandboxed: boolean): string {
   return (

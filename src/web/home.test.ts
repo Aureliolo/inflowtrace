@@ -708,7 +708,7 @@ describe('home page', () => {
     const rows = rowsOf([paid(NOW - DAY, 30_000_000n)]);
     const saved = homeHtml({ rows, transit: undefined, now: NOW, period: '7d', offline: false, saved: NOW - DAY });
     expect(saved).toContain('class="strip stale"');
-    expect(saved).toContain('<div class="kpi-c recon"><span class="asof">As of 15 Dec</span></div>');
+    expect(saved).toContain('<div class="kpi-c recon"><span class="asof">As of 15 Dec, 00:13 UTC</span></div>');
     expect(saved).toContain('<div class="kpi-c">&nbsp;</div>');
     expect(saved).not.toContain('arrival in the last');
   });

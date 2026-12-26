@@ -347,6 +347,7 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     const byId = await open();
     expect(byId('app').innerHTML).toContain('<p>Public</p>');
     expect(byId('app').innerHTML).not.toContain('<h4');
+    expect(byId('app').innerHTML).toContain('title="Does not count Test mode deposits."');
   });
 
   it('shows the first source read while a newer one is still out', async () => {
@@ -583,6 +584,15 @@ describe('the minute read on the Test mode page', () => {
     card.hidden = false;
     card.dataset['over'] = 'true';
     expect(reads()).toBe(1);
+  });
+
+  it('reads at once when the tab is shown again, however long it was idle', async () => {
+    await testMode();
+    const spied = document as unknown as { addEventListener: Mock<(type: string, listen: () => void) => void> };
+    vi.advanceTimersByTime(60 * 60_000);
+    desk.test.mockClear();
+    for (const [type, listen] of spied.addEventListener.mock.calls) if (type === 'visibilitychange') listen();
+    expect(desk.test).toHaveBeenCalledOnce();
   });
 
   it('makes no read while hidden, in a dialog or idle, and reads again after a pointer move', async () => {

@@ -278,6 +278,8 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('1 of 2 approvals');
     expect(page.card()).toContain('checked disabled');
     expect(page.card()).not.toContain('did not go through');
+    expect(page.card()).toContain('Approve as second approver');
+    expect(page.card()).toContain(`/tx/${'b'.repeat(64)}"`);
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(sent.map((s) => s.postQuantum === true)).toEqual([false, true]);
@@ -498,7 +500,9 @@ describe('the decision card on Test mode', () => {
     const first = await live(fetchFn, exact());
     await first.openSend();
     first.submit();
+    expect(first.byId('test-payment-cancel').textContent).toBe('Close');
     await vi.advanceTimersByTimeAsync(10);
+    expect(first.byId('test-payment-cancel').textContent).toBe('Cancel');
     expect(first.sent).toHaveBeenCalledTimes(1);
     expect((await live(never, exact())).top.innerHTML).toContain(txHash);
     vi.setSystemTime(Date.now() + 31 * 60_000);
