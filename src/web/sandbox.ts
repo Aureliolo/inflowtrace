@@ -10,15 +10,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type Outcome, type StrayAction } from './actions.ts';
 import { holdsVote, limitOf, withApproval } from './approvals.ts';
-import { toCctpAmount } from '../burn/chains.ts';
-import {
-  REFUND_LEG_ENDPOINT,
-  RELAY_ENDPOINT,
-  SETTLE_ENDPOINT,
-  TEST_PAYMENT_ENDPOINT,
-  WEBHOOKS_ENDPOINT,
-  type WebConfig,
-} from './config.ts';
+import { REFUND_LEG_ENDPOINT, SETTLE_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
 import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
 import { asOfHtml, dayOf } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
@@ -62,38 +54,21 @@ import {
   type Approval,
   type PendingPayment,
   type Pins,
-  TEST_LARGE_UNITS,
 } from './sandbox-model.ts';
 import { mountDecisionCard } from './decision-card-mount.ts';
 import { noDataHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
 import { retrying, wait } from './retry.ts';
-import { browserGet, byId, control, redraw, rowsSkeletonHtml, rpcFetch } from './shared.ts';
+import { browserGet, byId, redraw, rowsSkeletonHtml, rpcFetch } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
-import {
-  answerTestPayment,
-  checkTestPayment,
-  holdAfter,
-  pokeRelay,
-  testAmount,
-  testCountdown,
-  testCustomer,
-  testPaymentDialog,
-  testPaymentHint,
-  testPaymentHtml,
-  sendNote,
-  testLeft,
-  testRefusal,
-  type Check,
-} from './test-payment.ts';
-import { icon, spinIcon } from './icons.ts';
-import { customerName, depositHash } from './stray-rows.ts';
+import { mountTestPayment } from './test-payment-mount.ts';
+import { icon } from './icons.ts';
+import { depositHash } from './stray-rows.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
-const CHECK_TIMEOUT_MS = 30_000;
 const SECOND_TAP_MS = 500;
 
 const RECORDED_RUN = '4b36c1a9f19d1046fe8e017b2019041f8641288935f12cecddb1b4fd66f4558b';
@@ -114,6 +89,64 @@ function spokenOutcome(action: StrayAction, outcome: Outcome): string {
   return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
 
+function mountPage(app: HTMLElement, config: WebConfig): void {
+  app.innerHTML =
+    `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
+    `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
+    `</section><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
+    `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div>` +
+    `<div class="sr" role="status" id="sandbox-said"></div></div>${attackPanelHtml()}`;
+  mountAttacks(byId('try-attack'), config);
+}
+
+function drawBalance(balance: string, readAt: number | undefined, fromSaved: boolean, failed: boolean): void {
+  byId('sandbox-balance').hidden = false;
+  byId('sandbox-balance').innerHTML =
+    `${balance}<div class="kpi-c${fromSaved || failed ? '' : ' off'}">` +
+    `${asOfHtml(readAt)}${failed ? '' : ' Updating.'}</div>`;
+}
+
+function showNoData(config: WebConfig, top: HTMLElement, cardHost: HTMLElement, rest: HTMLElement): void {
+  const html = noDataHtml(navigator.onLine) + recordedRunHtml(config);
+  if (top.dataset['html'] === html) return;
+  byId('sandbox-balance').hidden = true;
+  byId('sandbox-balance').replaceChildren();
+  cardHost.hidden = true;
+  rest.innerHTML = '';
+  top.innerHTML = top.dataset['html'] = html;
+}
+
+interface Unanswered {
+  unheard: Map<string, { action: StrayAction; signer: string }>;
+  sentAt: Map<string, number>;
+  pinned: Pins;
+  results: Map<string, string>;
+}
+
+function releaseAnswered(items: DeskView['items'], readFrom: number, held: Unanswered): void {
+  const { unheard, sentAt, pinned, results } = held;
+  for (const [tx, { action, signer }] of unheard) {
+    const item = items.find((i) => i.deposit.txHash === tx);
+    if (!item || !(item.deposit.chain?.settled || holdsVote(item.deposit, action, signer))) continue;
+    for (const map of [unheard, sentAt, pinned, results]) map.delete(tx);
+  }
+  for (const tx of releaseSent(sentAt, readFrom))
+    if (pinned.get(tx) === 'sent') {
+      pinned.delete(tx);
+      results.set(tx, LAPSED_HTML);
+    }
+}
+
+function askSettlement(treasury: string, deposit: string, action: StrayAction, postQuantum: boolean) {
+  return requestSettlement((url, init) => fetch(url, init), SETTLE_ENDPOINT, {
+    treasury,
+    deposit,
+    action: action.kind,
+    ...(action.kind === 'credit' && { customerId: String(action.customerId) }),
+    ...(postQuantum && { postQuantum }),
+  });
+}
+
 export function mountSandbox(
   app: HTMLElement,
   config: WebConfig,
@@ -123,28 +156,9 @@ export function mountSandbox(
   recovered: () => void = () => undefined,
 ): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
-  app.innerHTML =
-    `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
-    `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
-    `</section><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
-    `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div>` +
-    `<div class="sr" role="status" id="sandbox-said"></div></div>${attackPanelHtml()}`;
-  mountAttacks(byId('try-attack'), config);
-  document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
+  mountPage(app, config);
   const desk = byId('sandbox-desk');
-  const dialog = control('test-payment-dialog', HTMLDialogElement);
-  const customer = control('test-payment-customer', HTMLInputElement);
-  const large = control('test-payment-large', HTMLInputElement);
-  const send = control('test-payment-send', HTMLButtonElement);
-  const hint = byId('test-payment-hint');
-  let availability: Check | undefined;
-  let freeAt: number | undefined;
-  let checks = 0;
-  let checkedAt = 0;
-  let ticking: ReturnType<typeof setInterval> | undefined;
   let clocking: ReturnType<typeof setInterval> | undefined;
-  let typed = false;
-  let toSettle: string | undefined;
   const pinned: Pins = new Map();
   const sentAt = new Map<string, number>();
   const signedAt = new Map<string, number>();
@@ -162,9 +176,6 @@ export function mountSandbox(
   };
   let deliveries = '';
   let acting = false;
-  let sending = false;
-  let heldUntil = 0;
-  let restUntil = 0;
   let shown: WebConfig = config;
   let treasury: Treasury | undefined;
   let saved: DeskView | undefined;
@@ -180,7 +191,6 @@ export function mountSandbox(
   const approved = new Map<string, Approval>();
   const unansweredOnce = new Set<string>();
   let shownNextAt = 0;
-  let rejected = false;
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
   const settledElsewhere = (card: StrayItem | undefined): boolean =>
     card?.deposit.chain?.settled !== undefined && !approved.has(card.deposit.txHash);
@@ -193,50 +203,7 @@ export function mountSandbox(
   const rest = byId('sandbox-rest');
 
   const known = config.deployments.sandbox.customerIds ?? [];
-  const choice = (): bigint | undefined => testCustomer(customer.value, known);
-  const pairLimit = limitOf(config.deployments.sandbox);
-  const splits = pairLimit !== undefined && toCctpAmount(BigInt(pairLimit)) < TEST_LARGE_UNITS;
-  const twice = (): boolean => {
-    const id = choice();
-    return splits && id !== undefined && !known.includes(String(id));
-  };
   const unheard = new Map<string, { action: StrayAction; signer: string }>();
-
-  function updateSend(): void {
-    const held = Date.now() < heldUntil;
-    const id = choice();
-    const stray = id !== undefined && !known.includes(String(id));
-    const refusal = testRefusal(availability?.refused, stray, false);
-    const open = cards?.find((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash))?.deposit.txHash;
-    const note = sendNote(availability, held, stray, open !== undefined, (Date.now() - checkedAt) / 1000);
-    toSettle = !held && !acting && refusal !== '' && availability?.refused?.status === 409 ? open : undefined;
-    const refused = byId('test-payment-refused');
-    if (refused.dataset['html'] !== note) {
-      const focused = refused.contains(document.activeElement);
-      refused.innerHTML = refused.dataset['html'] = note;
-      if (focused) customer.focus();
-    }
-    byId('test-payment-wait').textContent =
-      !held && refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
-        ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
-        : '';
-    byId('test-payment-two').hidden = !twice();
-    byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
-    customer.setAttribute('aria-invalid', String(id === undefined));
-    hint.className = id === undefined ? 'hint bad' : 'hint';
-    const advice =
-      id === undefined || (!held && refusal === '')
-        ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, shown.customers))
-        : '';
-    if (hint.textContent !== advice) hint.textContent = advice;
-    byId('test-payment-left').textContent = held || rejected || refusal !== '' ? '' : testLeft(availability?.left);
-    const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
-    const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
-    if (send.dataset['label'] !== label) send.innerHTML = send.dataset['label'] = label;
-    send.disabled =
-      toSettle === undefined &&
-      (sending || held || Date.now() < restUntil || availability === undefined || id === undefined || refusal !== '');
-  }
 
   function tickPending(): void {
     const now = nowSeconds();
@@ -251,12 +218,7 @@ export function mountSandbox(
     const table = treasury;
     const now = nowSeconds();
     const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : '';
-    if (balance !== '') {
-      byId('sandbox-balance').hidden = false;
-      byId('sandbox-balance').innerHTML =
-        `${balance}<div class="kpi-c${saved || failed ? '' : ' off'}">` +
-        `${asOfHtml(readAt)}${failed ? '' : ' Updating.'}</div>`;
-    }
+    if (balance !== '') drawBalance(balance, readAt, saved !== undefined, failed);
     const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
     const folded = !keeps(view.current) && pending.some((p) => !isLate(p, now));
     current = folded ? undefined : view.current;
@@ -405,16 +367,7 @@ export function mountSandbox(
         return !failed;
       }
       shown = read.config;
-      for (const [tx, { action, signer }] of unheard) {
-        const item = read.view.items.find((i) => i.deposit.txHash === tx);
-        if (!item || !(item.deposit.chain?.settled || holdsVote(item.deposit, action, signer))) continue;
-        for (const held of [unheard, sentAt, pinned, results]) held.delete(tx);
-      }
-      for (const tx of releaseSent(sentAt, readFrom))
-        if (pinned.get(tx) === 'sent') {
-          pinned.delete(tx);
-          results.set(tx, LAPSED_HTML);
-        }
+      releaseAnswered(read.view.items, readFrom, { unheard, sentAt, pinned, results });
       cards = readAndTrack(
         cards ?? [],
         read.view.items,
@@ -471,13 +424,7 @@ export function mountSandbox(
         if (!before || changed) render();
         return false;
       }
-      const html = noDataHtml(navigator.onLine) + recordedRunHtml(config);
-      if (top.dataset['html'] === html) return false;
-      byId('sandbox-balance').hidden = true;
-      byId('sandbox-balance').replaceChildren();
-      cardHost.hidden = true;
-      rest.innerHTML = '';
-      top.innerHTML = top.dataset['html'] = html;
+      showNoData(config, top, cardHost, rest);
       return false;
     }
   }
@@ -493,15 +440,7 @@ export function mountSandbox(
     approved.set(tx, approval);
     render();
     card.focusAmount();
-    const outcome = sandboxOutcome(
-      await requestSettlement((url, init) => fetch(url, init), SETTLE_ENDPOINT, {
-        treasury: shown.deployments.treasury.id,
-        deposit: tx,
-        action: action.kind,
-        ...(action.kind === 'credit' && { customerId: String(action.customerId) }),
-        ...(postQuantum && { postQuantum }),
-      }),
-    );
+    const outcome = sandboxOutcome(await askSettlement(shown.deployments.treasury.id, tx, action, postQuantum));
     if (!outcome.ok && outcome.message === RECORDED) {
       approved.delete(tx);
       const approver = postQuantum
@@ -540,120 +479,27 @@ export function mountSandbox(
     await refresh();
   }
 
-  function checkAgain(waited = false): void {
-    freeAt = undefined;
-    checkedAt = Date.now();
-    updateSend();
-    const turn = ++checks;
-    void checkTestPayment(
-      (url) => fetch(url, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) }),
-      TEST_PAYMENT_ENDPOINT,
-    ).then((answer) => {
-      if (turn !== checks) return;
-      availability = answer;
-      const wait = answer.refused?.retryAfter;
-      freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
-      if (answer.customerId !== undefined && !typed) customer.value = answer.customerId;
-      if (waited) {
-        // A click aimed at the button as it was must not send a payment.
-        restUntil = Date.now() + 1000;
-        setTimeout(updateSend, 1000);
-      }
-      updateSend();
-    });
-  }
-
-  for (const open of document.querySelectorAll('.tsend')) {
-    open.addEventListener('click', () => {
-      if (!sending) {
-        byId('test-payment-result').textContent = '';
-        rejected = false;
-      }
-      dialog.showModal();
-      availability = undefined;
-      checkAgain();
-      clearInterval(ticking);
-      ticking = setInterval(() => {
-        if (freeAt !== undefined && Date.now() >= freeAt) checkAgain(true);
-        else updateSend();
-      }, 1000);
-    });
-  }
-  dialog.addEventListener('close', () => {
-    clearInterval(ticking);
-  });
-  for (const change of ['online', 'offline'] as const) {
-    addEventListener(change, () => {
-      if (dialog.open) checkAgain();
-    });
-  }
-  byId('test-payment-refused').addEventListener('click', ({ target }) => {
-    if (target instanceof HTMLButtonElement) {
-      availability = undefined;
-      checkAgain();
-    } else if (target instanceof HTMLAnchorElement) dialog.close();
-  });
-  byId('test-payment-cancel').addEventListener('click', () => {
-    dialog.close();
-  });
-  large.addEventListener('change', updateSend);
-  customer.addEventListener('input', () => {
-    typed = true;
-    updateSend();
-  });
-  byId('test-payment-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (send.disabled) return;
-    if (toSettle !== undefined) {
-      dialog.close();
-      openTx = opened = toSettle;
+  const updateSend = mountTestPayment(config.deployments.sandbox, {
+    openDeposit: () => cards?.find((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash))?.deposit.txHash,
+    acting: () => acting,
+    customers: () => shown.customers,
+    showDeposit: (tx) => {
+      openTx = opened = tx;
       sent();
       render();
       card.focusAmount();
-      return;
-    }
-    const answer = byId('test-payment-result');
-    sending = true;
-    updateSend();
-    answer.textContent = 'Sending. This takes up to a minute.';
-    void answerTestPayment(
-      (url, init) => fetch(url, init),
-      TEST_PAYMENT_ENDPOINT,
-      choice(),
-      twice() && large.checked,
-    ).then((result) => {
-      sending = false;
-      rejected = !result.ok;
-      const hold = holdAfter(result, Date.now());
-      if (hold !== undefined) {
-        heldUntil = hold;
-        setTimeout(updateSend, hold - Date.now());
-      }
-      if (!result.ok) answer.innerHTML = testPaymentHtml(result);
-      if (result.ok) {
-        const payment: PendingPayment = {
-          txHash: result.txHash,
-          customerId: result.customerId,
-          outcome: result.outcome,
-          amount: result.amount,
-          sentAt: nowSeconds(),
-        };
-        pending = [...pending, payment];
-        savePending(sessionStorage, pending, payment.sentAt);
-        landed = [];
-        dialog.close();
-        answer.textContent = '';
-        onMine(payment, false);
-        sent();
-        render();
-        focusPending(payment.txHash);
-        watcher.watch();
-        void pokeRelay((url, init) => fetch(url, init), RELAY_ENDPOINT, result.txHash, wait).then((done) =>
-          done ? refresh() : undefined,
-        );
-      }
-      updateSend();
-    });
+    },
+    paid: (payment) => {
+      pending = [...pending, payment];
+      savePending(sessionStorage, pending, payment.sentAt);
+      landed = [];
+      onMine(payment, false);
+      sent();
+      render();
+      focusPending(payment.txHash);
+      watcher.watch();
+    },
+    refresh: () => refresh(),
   });
 
   const watcher = refundWatcher({
