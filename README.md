@@ -179,7 +179,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 
 ## What is not covered
 
-- No outside firm has used it or audited it. In Test mode our server holds both approver keys and refunds a deposit left open for an hour.
+- No outside firm has used it or audited it. In Test mode our server holds both approver keys and refunds older open deposits after an hour.
 - There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, at most it names a likely owner and checks a refund.
 - A refund is burned back to the burn's sender. A contract payer gets it there, where it may be stuck.
