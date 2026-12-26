@@ -94,6 +94,7 @@ export interface UnmatchedFacts {
   readonly customers: readonly Customer[];
   readonly issued: readonly string[];
   readonly earlier: readonly DeskItem[];
+  readonly others?: readonly StrayItem[];
   readonly wallet?: Wallet | undefined;
   readonly approver: string;
   readonly saved?: boolean;
@@ -129,7 +130,7 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
     ? undefined
     : walletOf(facts.wallet, shared && me !== undefined ? me : facts.approver, facts.looking === true);
   return {
-    ...decisionView(item, { customers, treasury, issued, history }),
+    ...decisionView(item, { customers, treasury, issued, history, open: facts.others ?? [] }),
     link: depositHash(item.deposit.txHash),
     ...(!progress && { files: true }),
     ...(wallet && { wallet }),
