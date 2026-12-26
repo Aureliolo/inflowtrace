@@ -113,6 +113,9 @@ export function customersHtml(
         invoices.map((invoice) => ({ invoice })),
         () => '',
       ) +
+      (invoices.length > 0 && deployments.sandbox !== undefined
+        ? '<p class="hint">Test mode credits are not counted here.</p>'
+        : '') +
       invoiceList('Paid invoices', settled, paidNote) +
       recentHtml(own) +
       `<h3>Addresses</h3><dl class="kv">` +
@@ -175,6 +178,10 @@ export function payLinkInvoices(
   return `<div class="fld"><span>Open invoice</span><div class="seg" role="group" aria-label="Open invoice">${choices}</div></div>`;
 }
 
+const noLink = (tone: string, reason: string): string =>
+  `<p class="${tone}" id="pay-link-why">${escapeHtml(reason)}</p>` +
+  '<button class="btn primary" type="button" aria-disabled="true" aria-describedby="pay-link-why">Copy link</button>';
+
 export function payLinkHtml(
   config: WebConfig,
   base: string,
@@ -183,9 +190,9 @@ export function payLinkHtml(
   invoice?: string,
 ): string {
   const value = amount.trim();
-  if (value === '') return '';
+  if (value === '') return noLink('hint', 'Enter an amount to get the link.');
   const problem = linkProblem({ customerId, amount: value }, config, 'The amount');
-  if (problem !== undefined) return `<p class="res warn">${escapeHtml(problem)}</p>`;
+  if (problem !== undefined) return noLink('res warn', problem);
   const query = new URLSearchParams({ id: customerId, amount: value });
   if (invoice !== undefined) {
     const [first, second] = billed(config, customerId, toStellarUnits(value));

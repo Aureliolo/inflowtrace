@@ -118,3 +118,23 @@ it('keeps the Testnet badge readable in every theme', () => {
     expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+it.each([
+  ['ends the Updated line of Unmatched at the page edge', '#page-more:empty {\n  display: none;'],
+  ['pads the Result column like its heading', '.resolved tr.ex td {\n  padding: 0;'],
+  ['levels a Result badge with the words after it', '.resolved td:nth-child(2) .badge {\n  vertical-align: baseline;'],
+  ['levels labels with their values', ':is(.cust, .tre) .kv {\n  align-items: baseline;'],
+  ['levels the Explorer link with its amount on a phone', '.tre .ext {\n    vertical-align: middle;'],
+  ['keeps the Payments title and time on one line on a phone', '.titlerow .upd {\n    margin-left: auto;'],
+  [
+    'puts the Payments buttons on their own line on a phone',
+    ".titlerow::after {\n    content: '';\n    flex-basis: 100%;",
+  ],
+  ['stacks the pay link customers on a phone', '.plink .seg {\n    flex-direction: column;'],
+  ['draws the choice radios from the palette', "input[type='radio'] {\n  appearance: none;"],
+  ['greys the pay link button until there is a link', ":is(.dc, .plink) .btn[aria-disabled='true'],"],
+  ['puts the copy buttons of a customer in one column', '.cust .addr {\n  grid-template-columns: minmax(0, 1fr) auto;'],
+  ['shows one Create pay link while a customer is open', '.titlerow [data-paylink] {\n  display: none;'],
+])('%s', (_name, rule) => {
+  expect(read('./styles.css')).toContain(rule);
+});

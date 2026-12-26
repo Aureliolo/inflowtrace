@@ -625,6 +625,10 @@ nav.menu {
   font-size: var(--t-sm);
 }
 
+#page-more:empty {
+  display: none;
+}
+
 .tabs {
   display: flex;
   gap: var(--s5);
@@ -1774,7 +1778,7 @@ details.dt pre {
 
 @media (width >= 861px) {
   .cust .kv {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, max-content);
   }
 }
 
@@ -2648,7 +2652,12 @@ tr:has(.xb) {
 }
 
 .cust .addr {
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+}
+
+[data-view='customers']:has(tr:not([hidden]) > td > .xb[aria-expanded='true']) .titlerow [data-paylink] {
+  display: none;
 }
 
 :is(#payments-body, #customers-body) .xb {
@@ -2707,6 +2716,10 @@ tr:has(.xb) {
   vertical-align: baseline;
 }
 
+:is(.cust, .tre) .kv {
+  align-items: baseline;
+}
+
 @media (width >= 1000px) {
   .tre {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2722,9 +2735,54 @@ tr:has(.xb) {
     align-items: center;
     min-height: 44px;
   }
+
+  .tre .ext {
+    vertical-align: middle;
+  }
 }
 
 @media (width <= 600px) {
+  [data-view='payments'] .titlerow {
+    justify-content: flex-start;
+  }
+
+  [data-view='payments'] .titlerow .acts {
+    display: contents;
+  }
+
+  [data-view='payments'] .titlerow .upd {
+    margin-left: auto;
+  }
+
+  [data-view='payments'] .titlerow::after {
+    content: '';
+    flex-basis: 100%;
+    margin-top: calc(-1 * var(--s3));
+    order: 1;
+  }
+
+  [data-view='payments'] .titlerow .btn {
+    order: 2;
+  }
+
+  .plink .seg {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .plink .seg button + button {
+    border-left: 0;
+    border-top: 1px solid var(--border-2);
+  }
+
+  .plink .seg button:first-child {
+    border-radius: 5px 5px 0 0;
+  }
+
+  .plink .seg button:last-child {
+    border-radius: 0 0 5px 5px;
+  }
+
   #payments-body td {
     padding-block: var(--s1);
   }
@@ -2894,14 +2952,21 @@ tr:has(.xb) {
 }
 
 .dc-o input[type='radio'] {
+  appearance: none;
   position: absolute;
   left: var(--s4);
   top: 14px;
   margin: 0;
   width: 16px;
   height: 16px;
-  accent-color: var(--accent);
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: var(--surface);
   cursor: pointer;
+}
+
+.dc-o input[type='radio']:checked {
+  border: 5px solid var(--accent);
 }
 
 .dc-o input[type='radio']:focus-visible {
@@ -3214,8 +3279,8 @@ tr:has(.xb) {
   }
 }
 
-.dc .btn[aria-disabled='true'],
-.dc .btn[aria-disabled='true']:hover {
+:is(.dc, .plink) .btn[aria-disabled='true'],
+:is(.dc, .plink) .btn[aria-disabled='true']:hover {
   background: var(--neu-bg);
   border-color: var(--border-2);
   color: var(--neu);
@@ -3429,8 +3494,15 @@ tr:has(.xb) {
 .resolved tr.ex td,
 #strays-done .resolved td:nth-child(2) {
   white-space: normal;
+}
+
+.resolved tr.ex td {
   padding: 0;
   background: var(--surface);
+}
+
+.resolved td:nth-child(2) .badge {
+  vertical-align: baseline;
 }
 
 .tbl:has(.resolved) .table-wrap {
