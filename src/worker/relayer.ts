@@ -26,6 +26,7 @@ import { sameAddress } from '../recovery/address.ts';
 import type { Burn } from '../watch/reader.ts';
 import { limitOf } from '../web/approvals.ts';
 import { errorName } from '../result.ts';
+import { setting } from '../stellar-cli.ts';
 import { configOf, servePublic } from './http.ts';
 
 export { SendGateObject };
@@ -300,7 +301,7 @@ export async function runScheduled(
     relay: () => relay(env),
     // Delivery reads events anyone can emit, so a CPU kill there must come after the relay.
     'webhook delivery': async () => {
-      if (!record.sandbox) return;
+      if (!record.sandbox && setting(env, 'WEBHOOK_URLS') === undefined) return;
       try {
         console.log(await deliverPending(hooks(env, strays)));
       } catch (error) {

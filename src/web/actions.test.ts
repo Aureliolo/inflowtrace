@@ -50,7 +50,12 @@ describe('a transaction that failed', () => {
     expect(reasonSentence(`Stellar transaction ${'ab'.repeat(32)} ended as FAILED`)).toBe(
       'Stellar ran it and it failed.',
     );
-    const html = said({ ok: false, message: 'The treasury refused: x.', signed: { hash: 'h', url: 'u' } });
+    const html = said({
+      ok: false,
+      kind: 'failed',
+      message: 'The treasury refused: x.',
+      signed: { hash: 'h', url: 'u' },
+    });
     expect(html).toContain('The transaction did not go through. The treasury refused: x.</span>');
   });
 });
@@ -180,14 +185,15 @@ describe('perform', () => {
     const outcome = await perform({ kind: 'refund' }, stray(), s);
     expect(outcome).toMatchObject({
       ok: false,
+      kind: 'recorded',
       message: 'Approval recorded. A second approver must make the same choice.',
     });
   });
 
   it('keeps a failure in one element', () => {
-    expect(said({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(
-      /^<span>.*<\/span>$/,
-    );
+    expect(
+      said({ ok: false, kind: 'failed', message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } }),
+    ).toMatch(/^<span>.*<\/span>$/);
   });
 
   it('refunds the arrival and leaves the source chain leg to the card row', async () => {
@@ -244,12 +250,30 @@ describe('perform', () => {
     },
   );
 
+  it.each([
+    ['disabled', new Error('Error(Auth, InvalidAction)')],
+    ['disabled', new Error('Error(Contract, #1)')],
+    ['refused', new RejectedError('Stellar rejected it')],
+    ['failed', new Error('fetch failed')],
+  ])('marks a send that never signed as %s', async (kind, error) => {
+    const outcome = await perform({ kind: 'refund' }, stray(), {
+      settleRefund: () => Promise.reject(error),
+      settleCredit: vi.fn(),
+    });
+    expect(outcome).toMatchObject({ ok: false, kind });
+  });
+
   it('reports the treasury refusal in words', async () => {
     const outcome = await perform({ kind: 'refund' }, stray(), {
       settleRefund: () => Promise.reject(new Error('Error(Contract, #3)')),
       settleCredit: vi.fn(),
     });
-    expect(outcome).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
+    expect(outcome).toEqual({
+      ok: false,
+      kind: 'failed',
+      message: 'The treasury refused: the arrival was already settled.',
+      plain: true,
+    });
     expect(said(outcome)).toContain('Nothing was sent');
   });
 });

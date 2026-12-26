@@ -740,7 +740,7 @@ describe('the scheduled relayer', () => {
     await namespaceGate(namespace).claim(false, 'payment');
     await hour();
     expect(refund).toHaveBeenCalled();
-    refund.mockResolvedValueOnce({ ok: false, message: 'No answer.', unanswered: true });
+    refund.mockResolvedValueOnce({ ok: false, kind: 'unanswered', message: 'No answer.', unanswered: true });
     await hour();
     expect(await namespaceGate(namespace, APPROVER_LOCK).claim(false, 'settle')).toBe(false);
     log.mockRestore();
@@ -1172,18 +1172,23 @@ describe('the webhook routes and step', () => {
     log.mockRestore();
   });
 
-  it('skips delivery when no sandbox is recorded', async () => {
+  it.each([
+    { name: 'delivers once endpoints are set', urls: 'https://hooks.example/a', calls: 1 },
+    { name: 'skips delivery with no endpoint', urls: undefined, calls: 0 },
+  ])('$name when no sandbox is recorded', async ({ urls, calls }) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(
-      withGate(),
+      Object.assign(withGate(), { WEBHOOK_URLS: urls }),
       0,
       main(),
       () => Promise.resolve(),
       () => fakeRefill({}),
       noExpiry,
-      () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
+      () => ({ ...noHooks(), events }),
     );
-    expect(events).not.toHaveBeenCalled();
+    expect(events).toHaveBeenCalledTimes(calls);
+    log.mockRestore();
   });
 });
 

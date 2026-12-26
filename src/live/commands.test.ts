@@ -14,7 +14,7 @@ describe('inflowtrace w', () => {
   });
   it('rejects a flag and extra arguments', () => {
     expect(runW(['43', '--x'], fakeLive().deployments).out).toBe(
-      '--x is not an option of this command.\nUsage: inflowtrace w <customerId>',
+      '--x is not an option of this command.\nUsage: inflowtrace w <customerId> [--deployments <file>]',
     );
     expect(runW(['43', '44'], fakeLive().deployments).code).toBe(2);
   });
@@ -28,7 +28,7 @@ describe('inflowtrace w', () => {
       const result = runW([id], fakeLive().deployments);
       expect(result.code).toBe(2);
       expect(result.out).toBe(
-        'The customer id must be a whole number from 0 to 18446744073709551615.\nUsage: inflowtrace w <customerId>',
+        'The customer id must be a whole number from 0 to 18446744073709551615.\nUsage: inflowtrace w <customerId> [--deployments <file>]',
       );
     },
   );

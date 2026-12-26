@@ -8,7 +8,6 @@ import {
   clockText,
   defaultPick,
   orderedOwners,
-  refusalCode,
   searchCustomers,
   statusClass,
   type Choice,
@@ -150,7 +149,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       if (!current()) return;
       state.check = answer;
       draw();
-      if (!answer.ok && refusalCode(answer.message) === '3') hooks.lookAgain();
+      if (!answer.ok && answer.code === '3') hooks.lookAgain();
     };
     state.timer = checkAfter(wait, () => hooks.check(action, v.id), settle);
   }

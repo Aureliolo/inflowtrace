@@ -5,7 +5,6 @@ import { refundRefusal } from '../recovery/decide.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import { SCORE, type Candidate, type PastDeposit } from '../recovery/rank.ts';
 import type { Customer, Exception, Treasury } from '../recovery/types.ts';
-import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
@@ -202,13 +201,6 @@ export function claimLine(reason: ClaimFault, customerId = ''): string {
   }[reason];
 }
 
-export function refusalCode(message: string): string | undefined {
-  const raw = /Error\(Contract, #(\d+)\)/.exec(message)?.[1];
-  if (raw !== undefined) return raw;
-  if (message.includes('must authorise')) return '1';
-  return Object.entries(CONTRACT_REFUSALS).find(([, words]) => message.endsWith(`: ${words}.`))?.[0];
-}
-
 export function refusalText(noun: string, code: string | undefined, customer: string): string {
   const words: Record<string, string> = {
     '1': 'this key is not an approver.',
@@ -221,8 +213,8 @@ export function refusalText(noun: string, code: string | undefined, customer: st
   return `The treasury refuses this ${noun}: ${words[code ?? ''] ?? 'it gave no reason we know. Reload the page and try again.'}`;
 }
 
-const refusalOf = ({ check }: DecisionUi): string | undefined =>
-  typeof check === 'object' && !check.ok && !check.unavailable ? check.message : undefined;
+const refusalOf = ({ check }: DecisionUi): Extract<Simulation, { ok: false }> | undefined =>
+  typeof check === 'object' && !check.ok && !check.unavailable ? check : undefined;
 
 export function defaultPick(view: DecisionView): Choice | undefined {
   if (view.approvals) return choiceOf(view.approvals.choice);
@@ -362,7 +354,7 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
   const refusal = refusalOf(ui);
   if (refusal !== undefined) {
     const customer = escapeHtml(nameOf(view, creditId(picked) ?? ''));
-    return line('bad', 'x', refusalText(nounOf(picked), refusalCode(refusal), customer));
+    return line('bad', 'x', refusalText(nounOf(picked), refusal.code, customer));
   }
   if (view.saved) return line('', 'info', 'Showing saved data. Approving needs a live connection.');
   if (view.unread)
@@ -691,7 +683,7 @@ export function cardParts(view: DecisionView, ui: DecisionUi, now: number) {
       fold('Sender', `<span class="mono">${escapeHtml(view.sender)}</span>`) +
       (view.sent ? fold('Sent', external(view.sent, escapeHtml(shortId(view.sent.hash)), 'sent')) : '') +
       fold('Received', external(received, escapeHtml(shortId(view.id)), 'received')) +
-      (refusal !== undefined && refusalCode(refusal) === undefined ? fold('Error', escapeHtml(refusal)) : '') +
+      (refusal !== undefined && refusal.code === undefined ? fold('Error', escapeHtml(refusal.message)) : '') +
       '</dl></details></div>',
     pick: decisionHtml(view, ui) + approvalsHtml(view) + stepsHtml(view, now) + switchHtml(view, ui),
     status: statusLine(view, ui),

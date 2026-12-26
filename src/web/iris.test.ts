@@ -12,6 +12,7 @@ import {
   pacedFetch,
   type IrisLookup,
 } from './iris.ts';
+import { fakeStorage } from './testing.ts';
 
 const burn = `0x${'12'.repeat(32)}`;
 const mint = `0x${'34'.repeat(32)}`;
@@ -137,10 +138,7 @@ describe('pacedFetch', () => {
 });
 
 describe('cachedLookup', () => {
-  const memory = (): Pick<Storage, 'getItem' | 'setItem'> => {
-    const map = new Map<string, string>();
-    return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v) };
-  };
+  const memory = (): Pick<Storage, 'getItem' | 'setItem'> => fakeStorage();
 
   it('asks once for a burn it found and again for one it did not', async () => {
     const inner = vi.fn<IrisLookup>().mockResolvedValueOnce(undefined).mockResolvedValue({ sourceTxHash: burn });
