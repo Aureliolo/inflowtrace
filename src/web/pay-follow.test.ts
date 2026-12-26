@@ -48,7 +48,6 @@ describe('readsOf', () => {
     );
     vi.stubGlobal('fetch', fetchFn);
     await expect(readsOf(config, 7n).deposits(600)).resolves.toEqual([]);
-    vi.unstubAllGlobals();
   });
 });
 

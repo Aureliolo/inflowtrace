@@ -191,11 +191,13 @@ async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
 const hooks = (): DecisionHooks => desk.hooks as DecisionHooks;
 const view = (): DecisionView => desk.views.at(-1) as DecisionView;
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('approving on the main desk above the approver limit', () => {
   afterEach(() => {
     desk.down = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('tries a failed desk read again by itself', async () => {
@@ -245,7 +247,6 @@ describe('approving on the main desk above the approver limit', () => {
     const onMine = desk.mine as (payment: unknown, arrived: boolean) => void;
     onMine({ txHash: '0xa', amount: '1', sentAt: Date.now() / 1000 - 29 * 60 }, false);
     expect(later).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
-    later.mockRestore();
   });
 
   it('takes Enter from Unmatched to the payment the search suggested, also after Escape', async () => {
@@ -313,10 +314,6 @@ describe('approving on the main desk above the approver limit', () => {
 });
 
 describe('what the desk tells a screen reader and keeps from slow reads', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('marks the current page and the open deposit with a value', async () => {
     vi.resetModules();
     const byId = await open();
@@ -396,8 +393,6 @@ describe('where the keyboard and the screen reader are left', () => {
   afterEach(() => {
     desk.down = false;
     media.matches = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   interface Page {
@@ -540,11 +535,6 @@ describe('where the keyboard and the screen reader are left', () => {
 });
 
 describe('the minute read on the Test mode page', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   async function testMode() {
     vi.useFakeTimers();
     vi.resetModules();

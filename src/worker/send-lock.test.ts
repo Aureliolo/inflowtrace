@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
 import {
   guarded,
@@ -15,6 +15,10 @@ import {
   VISITOR_DAILY,
 } from './send-lock.ts';
 import { memoryStorage, namespaceOf } from './testing.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('the test payment send lock', () => {
   it('refuses a second claim while a send is in flight and allows one after the worst send time', async () => {
@@ -207,7 +211,6 @@ describe('the shared send guard', () => {
     expect(await gate.claim(false, 'b')).toBe(false);
     vi.advanceTimersByTime(1);
     expect(await gate.claim(false, 'b')).toBe(true);
-    vi.useRealTimers();
   });
 
   it.each([true, false])('keeps the flag until it runs out when a burn may be out (spaced %s)', async (spaced) => {

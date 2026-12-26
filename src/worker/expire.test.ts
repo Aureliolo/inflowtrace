@@ -148,7 +148,6 @@ describe('the sandbox expiry', () => {
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 2');
     expect(run.refund).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
-    log.mockRestore();
   });
 });
 

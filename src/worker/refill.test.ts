@@ -55,7 +55,6 @@ describe('the live refill RPC', () => {
       sharedStrays(() => Promise.resolve([])),
     );
     await live.balance().catch(() => undefined);
-    vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import {
@@ -77,9 +77,6 @@ const unsigned = (): void => {
     });
     vi.spyOn(crypto.subtle, 'importKey').mockResolvedValue({} as CryptoKey);
     vi.spyOn(crypto.subtle, 'sign').mockResolvedValue(new ArrayBuffer(32));
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 };
 
@@ -559,6 +556,5 @@ describe('the live webhook step and the main treasury', () => {
     const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
     expect(await live.events()).toEqual([]);
     expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
-    log.mockRestore();
   });
 });

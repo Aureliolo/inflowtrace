@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../desk/items.ts';
 import type { StrayItem } from '../desk/html.ts';
@@ -16,6 +16,10 @@ import {
 } from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('releaseSent', () => {
   it('lets go of a sent deposit only once its transaction can no longer land', () => {
@@ -41,7 +45,6 @@ describe('holdSent', () => {
     vi.advanceTimersByTime(1000);
     expect(released).toEqual(['a']);
     expect(sent.has('a')).toBe(false);
-    vi.useRealTimers();
   });
 });
 

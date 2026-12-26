@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { stubRpc } from '../deposit/rpc-urls.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { DEPLOYMENTS } from '../live/fake.ts';
@@ -39,10 +39,6 @@ describe('watchRpc', () => {
       expect(watchRpc({ [watchRpcName(chain)]: 'http://own.invalid' }, chain)).toBe('http://own.invalid');
     }
   });
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 describe('depositSweeps', () => {

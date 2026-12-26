@@ -188,7 +188,7 @@ describe('guard check --live', () => {
   });
 
   it.each([G, C])('exits 2 when the lookup of %s runs out of time', async (recipient) => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('timed out')));
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('timed out')));
     const io: LiveIo = {
       fetch: (_url: string, init: object) => {
         const { signal } = init as { signal?: AbortSignal };
@@ -197,7 +197,6 @@ describe('guard check --live', () => {
       sleep: () => Promise.resolve(),
     };
     const result = await run(['--live'], recipient, io);
-    timeout.mockRestore();
     expect(result.code).toBe(2);
     expect(result.out).toContain('timed out');
   });

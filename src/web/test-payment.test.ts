@@ -246,7 +246,6 @@ describe('asking before the press', () => {
     await expect(check(() => Promise.reject(new Error('offline')))).resolves.toEqual({
       refused: { status: 0, error: NO_CONNECTION, retryAfter: 60 },
     });
-    vi.unstubAllGlobals();
   });
 
   it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
