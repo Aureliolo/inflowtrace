@@ -225,14 +225,14 @@ describe('approving on the main desk above the approver limit', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(byId('link-note').textContent).toBe('This deposit is not in the list. Try Find a deposit.');
     expect(byId('net').innerHTML).toContain('Testnet. Test USDC, no real money.');
-    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+    expect((document as unknown as { title: string }).title).toMatch(/ \| Inflowtrace$/u);
   });
 
   it('names the real Stellar network on the memo page', async () => {
     vi.resetModules();
     const byId = await open('#memos');
     expect(byId('net').innerHTML).toContain('Reads the real Stellar network. Sends nothing.');
-    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+    expect((document as unknown as { title: string }).title).toMatch(/ \| Inflowtrace$/u);
   });
 
   it('asks about refunds again when the tab is shown again', async () => {
