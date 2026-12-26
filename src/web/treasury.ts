@@ -10,7 +10,6 @@ import {
   dateOf,
   dayOf,
   movements,
-  statementHtml,
   statusBadge,
   totals,
   usdc,
@@ -27,9 +26,10 @@ const contractRow = (
   { treasury }: { treasury: string },
   i: number,
   chain: readonly ChainBalance[] | undefined,
+  sole: bigint | undefined,
 ): string => {
   const read = chain?.find((item) => item.treasury === treasury);
-  const amount = read === undefined ? '' : `${amountHtml(read.balance)} USDC `;
+  const amount = read === undefined || read.balance === sole ? '' : `${amountHtml(read.balance)} USDC `;
   const note =
     i === 0 ? '' : '<div class="kpi-c">The older treasury keeps its balance. New payments go to the current one.</div>';
   return (
@@ -85,6 +85,7 @@ export function treasuryList(
   booked: readonly string[] = [],
 ): string {
   const { treasury: deployedTreasury, receiver, usdc: token, deployedAt } = deployments;
+  const { balance } = totals(rows);
   const ids: readonly (readonly [label: string, value: string])[] = [
     ['Treasury contract', deployedTreasury.id],
     ['Receiver contract', receiver.id],
@@ -98,19 +99,17 @@ export function treasuryList(
       (item, i) =>
         i === 0 || booked.includes(item.treasury) || chain?.some(({ treasury }) => treasury === item.treasury),
     )
-    .map((item, i) => contractRow(item, i, chain))
+    .map((item, i, listed) => contractRow(item, i, chain, listed.length === 1 ? balance : undefined))
     .join('');
   return (
-    `<div class="tre"><div><div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div>` +
-    `<div class="kpi-v">${amountHtml(totals(rows).balance)}<small>USDC</small></div>` +
-    `<dl class="kv"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd>` +
+    `<div class="tre"><div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div>` +
+    `<div class="kpi-v">${amountHtml(balance)}<small>USDC</small></div>` +
+    `<dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd>` +
     `<dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd></dl>` +
     `<details class="dt"><summary>${icon('chev')}Contract</summary><dl class="kv"><dt>Deployed (UTC)</dt>` +
     `<dd>${dateOf(Date.parse(deployedAt) / 1000)}</dd>${contracts}${idRows}</dl></details></div></div>` +
-    (rows.length === 0 ? '' : statementHtml(totals(rows))) +
-    `</div><div>` +
     table('Balance by day', ['Day (UTC)', 'In', 'Out', 'Balance'], dayLines(rows)) +
     table('Money out', ['Date (UTC)', 'Amount', 'Status'], outLines(rows)) +
-    `</div></div>`
+    `</div>`
   );
 }

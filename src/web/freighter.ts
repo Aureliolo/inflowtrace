@@ -91,7 +91,7 @@ const APPROVER_TITLE = 'Press to read your Varial account again. Nothing is sent
 export function connectButton(wallet: Wallet | undefined, missing: boolean | undefined): string {
   if (wallet?.status === 'approver')
     return (
-      `<button class="btn primary" type="button" id="connect" title="${APPROVER_TITLE}">${icon('wallet')}` +
+      `<button class="btn" type="button" id="connect" title="${APPROVER_TITLE}">${icon('wallet')}` +
       `<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">` +
       escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`) +
       `</span></button>`
@@ -99,8 +99,9 @@ export function connectButton(wallet: Wallet | undefined, missing: boolean | und
   if (wallet === undefined && missing === undefined)
     return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Connect wallet</button>`;
   const absent = wallet === undefined ? missing === true : wallet.status === 'missing';
+  const tone = wallet?.status === 'outsider' ? 'btn' : 'btn primary';
   return (
-    `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>` +
+    `<button class="${tone}" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>` +
     (absent ? installWallet() : '')
   );
 }

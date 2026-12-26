@@ -342,17 +342,12 @@ function answerHtml(found: Owner, mixed: boolean): string {
       ],
       unknown: [
         '',
-        'search',
+        'user',
         'Unknown sender',
         `No earlier deposit with a memo from this sender was seen${without === '' ? '' : `, only ${without}`}. Ask the sender.`,
       ],
-      unnamed: [
-        '',
-        'search',
-        'No owner named',
-        'This account gets a new memo for almost every deposit. Ask the sender.',
-      ],
-    } satisfies Record<Owner['answer'], [string, 'check' | 'alert' | 'wallet' | 'search', string, string]>
+      unnamed: ['', 'user', 'No owner named', 'This account gets a new memo for almost every deposit. Ask the sender.'],
+    } satisfies Record<Owner['answer'], [string, 'check' | 'alert' | 'wallet' | 'user', string, string]>
   )[answer];
   const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
   return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;

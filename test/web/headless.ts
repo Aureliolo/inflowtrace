@@ -403,7 +403,7 @@ const phoneMenu = async (run: Run): Promise<void> => {
   if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu')
     problems.push('desk: choosing a view in the phone menu does not return focus to the menu button.');
   if (!(await desk.title()).startsWith('Treasury')) problems.push('desk: the tab title does not name the view.');
-  if (await desk.locator('.tsend .tx').isVisible())
+  if (await desk.locator('.tsend .tl').isVisible())
     problems.push('desk: the phone header Send test payment button keeps its long label.');
   if (!(await desk.locator('.top .brand').isVisible())) problems.push('desk: the phone header does not name the app.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
@@ -845,10 +845,20 @@ const walletButton = async (run: Run): Promise<void> => {
   if (await desk.locator('.top #connect').isVisible())
     problems.push('desk: Connect wallet shows in Test mode, where no wallet is needed.');
   await go('unmatched');
-  const install = desk.locator('.top #wal a', { hasText: 'Install wallet' });
+  const install = desk.locator('#strays-open .det-wrap a', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
+  if (await desk.locator('.top #connect').isVisible())
+    problems.push('desk: Unmatched offers the wallet on the card and again in the header.');
   if ((await install.getAttribute('href')) !== 'https://varialwallet.com')
     problems.push('desk: Install wallet does not link to Varial.');
+  await desk.locator('#top-search').fill('zzzz-no-match');
+  await desk
+    .locator('.top #connect')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: a search with no match leaves no way to connect a wallet.');
+    });
+  await desk.locator('#top-search').fill('');
   const before = await Promise.all([box('.top .search'), box('.top')]);
   await desk.evaluate(() => {
     document
@@ -1206,6 +1216,8 @@ const headerWhileWalletLoads = async (run: Run): Promise<void> => {
     );
     return JSON.stringify([wallet?.width, send?.x]);
   };
+  await steady.locator('[data-t="done"]').click();
+  await steady.locator('.top #connect').waitFor({ timeout: 30_000 });
   const early = await headerAt();
   await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
   if (early !== (await headerAt()))

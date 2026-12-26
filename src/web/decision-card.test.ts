@@ -325,6 +325,11 @@ describe('the decision card', () => {
     expect(html).toMatch(/Install wallet<\/a><button [^>]*data-a="connect"/);
   });
 
+  it('marks the button that is still looking, so the header keeps its wallet away', () => {
+    const view: DecisionView = { ...strong, wallet: { kind: 'none', looking: true } };
+    expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain('data-wallet-wait>');
+  });
+
   it('says one status line, the first that applies', () => {
     const unsent: DecisionView = { ...strong, saved: true, wallet: { kind: 'none' } };
     const all: DecisionView = { ...unsent, approval: 'unanswered' };

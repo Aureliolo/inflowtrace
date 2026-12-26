@@ -182,7 +182,7 @@ const VIEWS: DeskViews = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
-  ['memos', 'Missing memos', 'search'],
+  ['memos', 'Missing memos', 'memo'],
   ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
@@ -197,7 +197,7 @@ initExpand();
 mountPayLink(config, () => rows);
 
 const TESTNET = `${icon('flask')}Testnet. Test USDC, no real money.`;
-const MAINNET = `${icon('search')}Reads the real Stellar network. Sends nothing.`;
+const MAINNET = `${icon('memo')}Reads the real Stellar network. Sends nothing.`;
 
 function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
   if (value === undefined) element.removeAttribute('aria-current');
@@ -209,6 +209,7 @@ const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
 function paintNet(): void {
   const memos = memoDemo ? DEMO : MAINNET;
   byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
+  byId('net').toggleAttribute('data-live', view === 'memos' && !memoDemo);
 }
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace`;
@@ -664,7 +665,9 @@ function showWallet(): void {
 }
 
 function focusWallet(): void {
+  const onCard = byId('desk').querySelector<HTMLElement>('[data-a="connect"]');
   if (byId('wal').hidden) focusTitle();
+  else if (onCard?.checkVisibility()) onCard.focus();
   else byId('wal').querySelector<HTMLElement>('button, a')?.focus();
 }
 

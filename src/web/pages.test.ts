@@ -110,7 +110,8 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
 
 it('shortens Send test payment on a phone and keeps the top bar buttons square', () => {
   const css = read('./styles.css');
-  expect(css).toContain('.tsend .tx {\n    display: none;\n  }');
+  expect(css).toContain('  .top .tsend .tl {\n    display: none;\n  }\n\n  .top .tsend {\n    width: 32px;');
+  expect(css).not.toContain('#wal:not([hidden])) .tsend');
   expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 
@@ -123,7 +124,31 @@ it('shows the line about the press in the action bar on a phone only', () => {
 it('offers one Send test payment button on Test mode, in the top bar', () => {
   const desk = read('./desk-shell.ts');
   expect(desk).not.toContain('data-send-test');
-  expect(desk.match(/Send test<span class="tx"> payment<\/span>/g)).toHaveLength(1);
+  expect(desk.match(/>Send test payment<\/span>/g)).toHaveLength(1);
+});
+
+it('keeps Send test payment last in the top bar, so the wallet never moves it', () => {
+  const desk = read('./desk-shell.ts');
+  expect(desk.indexOf('id="wal"')).toBeLessThan(desk.indexOf('class="btn tsend"'));
+  expect(read('./styles.css')).toContain('.top .tsend {\n  order: 2;\n}');
+});
+
+it('keeps the phone search button ahead of the app name, which Unmatched drops', () => {
+  const desk = read('./desk-shell.ts');
+  expect(desk.indexOf('id="search-open"')).toBeLessThan(desk.indexOf('class="brand"'));
+});
+
+it('leaves the wallet out of the top bar while the open card offers to connect', () => {
+  const css = read('./styles.css');
+  expect(css).toContain(
+    "body:has([data-tab='open']:not([hidden]) .split:not([hidden]) :is([data-a='connect'], [data-wallet-wait])) #wal {\n  display: none;",
+  );
+  expect(css).toContain("body:has([data-tab='open']:not([hidden]) .split:not([hidden])[data-m='list']) #wal {");
+});
+
+it('gives the three searching places their own icons', () => {
+  expect(read('./desk.ts')).toContain("['memos', 'Missing memos', 'memo']");
+  expect(read('./desk-shell.ts')).toContain("${icon('down')}Find a deposit");
 });
 
 it('keeps the frame on a one-option decision, so it does not read as a link', () => {
@@ -136,8 +161,9 @@ const luminance = (hex: string): number =>
     return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   }, 0);
 
-it('keeps the Testnet badge readable in every theme', () => {
-  const pairs = [...read('./tokens.css').matchAll(/--test: (#\w{6});\s+--test-ink: (#\w{6});/g)];
+it.each(['test', 'live'])('keeps the %s strip readable in every theme', (name) => {
+  const tokens = read('./tokens.css');
+  const pairs = [...tokens.matchAll(new RegExp(`--${name}: (#\\w{6});\\s+--${name}-ink: (#\\w{6});`, 'g'))];
   expect(pairs).toHaveLength(3);
   for (const [, back = '', ink = ''] of pairs) {
     const [dark = 0, light = 0] = [luminance(back), luminance(ink)].sort((a, b) => a - b);
