@@ -2,15 +2,16 @@
 
 [![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-Inflowtrace suggests who owns a deposit that arrived with a missing or wrong customer ID. On Stellar mainnet it lists the deposits that came without an ID. On testnet, for USDC from another chain, a person approves and a contract credits that customer or refunds the sender. It is for a business that credits many customers from one Stellar account, such as an exchange or a wallet.
+Inflowtrace finds deposits that arrived with a missing or wrong customer ID, called a memo on Stellar. It names a likely owner where there is evidence. Most have none, so it also looks for reasons not to refund. That works on mainnet today. On testnet it also settles USDC from another chain: a person approves, and a contract credits that customer or refunds the sender. It is for a business that credits many customers from one Stellar account, such as an exchange.
 
 - **Real deposits wait for days.** Of 185 plain Stellar payments we traced to Binance without a nine-digit memo, at least 66 came back to the sender, after a median 67 hours ([list and method](docs/market.md#what-happens-to-such-a-deposit)).
 - **A wrong customer ID, credited to its likely owner.** On testnet, our own 1.35 USDC test payment [arrived](https://stellar.expert/explorer/testnet/tx/5099bf107aa34e5a246f44eea7546fdca63514d08f8b7add69e7b5fdfd425f35) for ID 443, which nobody holds. An approver key signed and the contract [credited customer 43](https://stellar.expert/explorer/testnet/tx/5460a9319d2dbe92a2e64a973ac8935899ad8b7a50da2c9a6217bd40b27a50c9), one digit off.
 - **A deposit nobody owned, sent back.** 2 USDC [left Ethereum Sepolia](https://sepolia.etherscan.io/tx/0x6d68a1c7c163590a821fa2678f550cd9b9140a63436b93bac9638183c801cf3a), was [refunded once both approver keys had signed](https://stellar.expert/explorer/testnet/tx/8fbd0ade626edeefefb9ba5ed2338c106c61417989e78ad7b0bdaa84ab95cf11) and [reached its sender](https://sepolia.etherscan.io/tx/0xbc4ee0e2edd97bdc91c3d3351486999b2047a5ece6413706c878ce0cb46cf5c6).
 
-With Node 24 or newer and no keys, the first command installs and replays recorded testnet deposits. The second refuses the plan of a real transfer that left 20 USDC stuck, and exits 1:
+With Node 24 or newer and no keys, this replays recorded testnet deposits. The last command refuses the plan of a real transfer that left 20 USDC stuck, and exits 1:
 
 ```sh
+git clone https://github.com/Aureliolo/inflowtrace && cd inflowtrace
 npm ci && npm run demo
 npm run guard -- examples/stranded/2026-10-03-base-20.json
 ```
@@ -22,16 +23,16 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 
 ## The problem
 
-A memo is the note that names the customer. In [one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026, 25,886 deposits of at least 1 XLM or 1 USDC reached exchange accounts that require one. 114 had no memo and no muxed address (one with the ID inside). They held 20,424 USDC and 122,340 XLM. 12 more held text where that ID belongs.
+In [one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026, 25,886 deposits of at least 1 XLM or 1 USDC reached exchange accounts that require a memo. 114 had no memo and no muxed address (with the ID inside). They held 20,424 USDC and 122,340 XLM. 12 more held text instead.
 
 Its limits:
 
 - 28 of the 114 come from one sender.
 - 58 came from accounts listed under an exchange's name, so a plain refund could go to the wrong place.
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
-- It does not say whether an exchange later found the owner.
+- Some may have been solved later.
 
-USDC from another chain almost never names a customer: only [3 of 63,298 deliveries we counted](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
+USDC from another chain has the same gap: only [3 of 63,298 deliveries we counted](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder named a customer. Inflowtrace adds the ID. We have not yet found a wrong ID there. It settles these because they land in its contract. A plain deposit lands in the exchange's own account, so there it lists and checks.
 
 Some depositors already pay: of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md).
 On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than on its payment 12 minutes before, 399245431. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. Inflowtrace spots it (step 1 below), since almost every number there has 9 digits. A wrong digit that keeps the length is not seen. The desk settles only USDC from another chain.
@@ -65,7 +66,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 | It spots a real wrong digit on mainnet | Step 1 above | The possible owner and three links |
 | A person settles an unmatched deposit on chain | Step 2 above, or the credit at the top | A testnet transaction on stellar.expert |
 | The contracts refuse attacks | Press "Run all" under "Try to break it" in Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) and [six more real attacks](docs/deployment.md#attacks-sent-and-refused) | "Refused by the contract" for four simulated attacks on the main contracts. All seven real ones were refused in Test mode |
-| The guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
+| The guard stops a burn that would strand USDC | The last command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
 | A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) for 2 to 15 December |
 | Deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
 | The on-chain links in these docs are real | `npm run verify`, no key needed | One line each, then the number confirmed |
@@ -89,7 +90,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 
 ## How to run and test
 
-`npm run demo` needs no environment variables. It replays 5 paid arrivals and 9 unmatched deposits. It marks the four hand-written ones. Then:
+`npm run demo` replays 5 paid arrivals and 9 unmatched deposits. It marks the four hand-written ones. Then:
 
 ```sh
 npm run demo -- --html desk.html
@@ -108,17 +109,16 @@ cargo install cargo-shear
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web`, run by hand, loads the pages in a headless browser with an axe-core audit.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web` loads the pages in a headless browser with an axe-core audit.
 
-A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check). Random tests run too.
-
-`npm run attack` [simulates attacks](docs/reference.md#attack-check) on the deployed testnet contracts, submits nothing and needs no secret.
+A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
+`npm run attack` [simulates attacks](docs/reference.md#attack-check) on the testnet contracts and submits nothing.
 
 ### Where the code is
 
 - `contracts/`: receiver, treasury and EVM deposit factory. Start with `treasury/src/lib.rs`.
 - `src/guard/` checks a transfer, `src/relayer/` delivers it, `src/scan/` reads the chain, `src/recovery/` ranks owners, `src/refund/` signs the settlement.
-- `src/web/` and `pages/`: the pages. The rules and their tests are in the `*-model.ts` files. `src/worker/`: the hosted relayer and test payments.
+- `src/web/` and `pages/`: the pages. The rules are in the `*-model.ts` files. `src/worker/`: the hosted relayer and test payments.
 
 ## How it works
 
@@ -160,7 +160,7 @@ It does not enforce these:
 
 ## How well the suggestions work
 
-On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775, or 6.5%. It was right for 3,745, wrong for 30 and named nobody for the rest. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. They are plain Stellar payments, not cross-chain burns, and the rule used only each sender's earlier payments.
+On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775, or 6.5%. It was right for 3,745, wrong for 30 and named nobody for the rest. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. The rule used only each sender's earlier payments.
 
 `npm run eval:ranking` tests harder cases: 216 generated unmatched deposits, 162 of them with an owner ([method](docs/ranking-eval.md)). The desk ranks that owner first in 56% and in the top three in 64%. Where no owner exists, it still names someone in 54% of cases.
 
@@ -182,7 +182,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 - No outside firm has used it or audited it. In Test mode our server holds both approver keys and refunds a deposit left open for an hour.
 - There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, at most it names a likely owner and checks a refund.
-- A refund is burned back to the burn's sender. A contract payer (a smart wallet or router) gets it there, where it may be stuck.
+- A refund is burned back to the burn's sender. A contract payer gets it there, where it may be stuck.
 - The hosted relayer reads only recent blocks, and per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs [`inflowtrace relay`](docs/reference.md#commands).
 - Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
 
