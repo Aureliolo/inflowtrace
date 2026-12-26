@@ -89,12 +89,15 @@ export function deploy(
   const source = ['--source', identity, '--network', 'testnet'];
 
   stellarCmd('contract', 'build');
+  let origin = `the stellar identity ${identity}`;
   try {
     stellarCmd('keys', 'address', identity);
   } catch {
     stellarCmd('keys', 'generate', identity, '--fund', '--network', 'testnet');
+    origin = `a new stellar identity ${identity}, made and funded just now`;
   }
   const deployer = stellarCmd('keys', 'address', identity).stdout.trim();
+  say?.(`The admin of the new contracts is ${deployer}, from ${origin}.`);
   if (approver.key === deployer) throw new Error('The admin cannot be the approver. Name a separate key.');
 
   const publish = (name: string, constructorArgs: string[]): DeployedContract => {

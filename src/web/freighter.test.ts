@@ -89,7 +89,7 @@ describe('connectApprover', () => {
     const wallet = await connectApprover(fake(outsiderKey), listed, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey(), listedAs: 'Other approver' });
     expect(walletLine(wallet)).toBe(
-      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then connect again.`,
+      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then press Connect wallet.`,
     );
   });
 
@@ -130,7 +130,7 @@ describe('connectApprover', () => {
       );
       expect(walletLine(wallet)).not.toContain('command line');
       expect(walletHtml(wallet, true)).toMatch(
-        /connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
+        /press Connect wallet\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
       );
       expect(walletHtml(wallet, false)).not.toContain('Test mode');
     }

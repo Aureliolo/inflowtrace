@@ -18,9 +18,9 @@ const WORKING = joinList((Object.keys(CHAINS) as ChainName[]).map((name) => chai
 export const wrongNetworkWarning = (chain: ChainName): string =>
   `Deposit addresses work on ${WORKING}. This one is for ${chainLabel(CHAINS[chain].domain)}, and USDC sent to it on any other network is not swept.`;
 
-export const DEPOSIT_ADDRESS_USAGE = `inflowtrace deposit-address <customerId> [--network <${CHAIN_NAMES}>]`;
+export const DEPOSIT_ADDRESS_USAGE = `inflowtrace deposit-address <customerId> [--network <${CHAIN_NAMES}>] [--deployments <file>]`;
 
-export const DEPLOY_FACTORY_USAGE = `inflowtrace deploy-factory [--network <${CHAIN_NAMES}>] [--replace]`;
+export const DEPLOY_FACTORY_USAGE = `inflowtrace deploy-factory [--network <${CHAIN_NAMES}>] [--replace] [--deployments <file>]`;
 
 export async function runDeployFactory(
   args: string[],

@@ -1,10 +1,10 @@
 import { rpc, type Account, type Transaction } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../desk/html.ts';
-import { plainSettleError, createSettler } from '../refund/stellar.ts';
+import { plainSettleError, createSettler, refusalCode } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 import { perform, type StrayAction } from './actions.ts';
 
-export type Simulation = { ok: true } | { ok: false; message: string; unavailable?: true };
+export type Simulation = { ok: true } | { ok: false; message: string; code?: string; unavailable?: true };
 
 type Server = Pick<rpc.Server, 'getAccount' | 'simulateTransaction'>;
 
@@ -50,7 +50,10 @@ export async function trySettlement(
   const outcome = await perform(action, item, settler);
   if (unreachable) return { ok: false, unavailable: true, message: 'The testnet could not be reached.' };
   if (simulated === undefined) return { ok: false, message: outcome.ok ? 'The check did not run.' : outcome.message };
-  if (rpc.Api.isSimulationError(simulated)) return { ok: false, message: plainSettleError(simulated.error) };
+  if (rpc.Api.isSimulationError(simulated)) {
+    const code = refusalCode(simulated.error);
+    return { ok: false, message: plainSettleError(simulated.error), ...(code !== undefined && { code }) };
+  }
   return { ok: true };
 }
 

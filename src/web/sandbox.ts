@@ -7,7 +7,6 @@ import { moneyText } from '../recovery/format.ts';
 import type { StrayItem } from '../desk/html.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
-import { RECORDED } from '../refund/stellar.ts';
 import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type Outcome, type StrayAction } from './actions.ts';
 import { holdsVote, limitOf, withApproval } from './approvals.ts';
 import { REFUND_LEG_ENDPOINT, SETTLE_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
@@ -15,7 +14,6 @@ import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
 import { asOfHtml, dayOf } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
 import {
-  SANDBOX_DISABLED,
   arrivedHtml,
   emptyHtml,
   balanceBreakdown,
@@ -86,7 +84,7 @@ function recordedRunHtml({ treasury }: WebConfig): string {
 
 function spokenOutcome(action: StrayAction, outcome: Outcome): string {
   if (outcome.ok) return `Approved. The ${action.kind === 'refund' ? 'refund is sent' : 'payment is credited'}.`;
-  if (outcome.message === RECORDED) return 'First approval recorded. Press again as the second approver.';
+  if (outcome.kind === 'recorded') return 'First approval recorded. Press again as the second approver.';
   // A link in a hidden region would still take keyboard focus.
   return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
@@ -149,13 +147,17 @@ function askSettlement(treasury: string, deposit: string, action: StrayAction, p
   });
 }
 
+interface SandboxOptions {
+  lookup?: IrisLookup | undefined;
+  sent?: () => void;
+  onMine?: (payment: PendingPayment, arrived: boolean) => void;
+  recovered?: () => void;
+}
+
 export function mountSandbox(
   app: HTMLElement,
   config: WebConfig,
-  lookup?: IrisLookup,
-  sent: () => void = () => undefined,
-  onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
-  recovered: () => void = () => undefined,
+  { lookup, sent = () => undefined, onMine = () => undefined, recovered = () => undefined }: SandboxOptions = {},
 ): ((auto?: boolean) => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   mountPage(app, config);
@@ -398,8 +400,8 @@ export function mountSandbox(
         }
         onMine(payment, true);
       }
-      if (arrivals.length > 0) saveMine(sessionStorage, mine);
       if (arrivals.length > 0) {
+        saveMine(sessionStorage, mine);
         landed = arrivals;
         const first = arrivedHtml(arrivals, items, read.view.treasury).fresh.find((tx) =>
           cards?.some((c) => c.deposit.txHash === tx),
@@ -450,7 +452,7 @@ export function mountSandbox(
     render();
     card.focusAmount();
     const outcome = sandboxOutcome(await askSettlement(shown.deployments.treasury.id, tx, action, postQuantum));
-    if (!outcome.ok && outcome.message === RECORDED) {
+    if (!outcome.ok && outcome.kind === 'recorded') {
       approved.delete(tx);
       if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
       const approver = postQuantum
@@ -465,7 +467,7 @@ export function mountSandbox(
         showBalance();
       } else {
         approved.delete(tx);
-        if (outcome.message === SANDBOX_DISABLED) {
+        if (outcome.kind === 'disabled') {
           noFunds = true;
           setTimeout(() => {
             noFunds = false;
@@ -482,7 +484,7 @@ export function mountSandbox(
       }
       if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     }
-    settledSinceRead ||= outcome.ok || outcome.message === RECORDED;
+    settledSinceRead ||= outcome.ok || outcome.kind === 'recorded';
     acting = false;
     render();
     byId('sandbox-said').innerHTML = spokenOutcome(action, outcome);
