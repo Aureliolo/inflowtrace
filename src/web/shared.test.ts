@@ -3,6 +3,7 @@ import {
   copyHtml,
   csvText,
   debounce,
+  detailEntry,
   focusHeading,
   initCopy,
   initMenus,
@@ -469,5 +470,23 @@ describe('redraw', () => {
     outside.focus();
     draw(table(row('a')));
     expect(page.activeElement).toBe(outside);
+  });
+});
+
+describe('the history entry of a phone detail', () => {
+  it('pushes one entry and then replaces it', () => {
+    const calls: string[] = [];
+    const past = {
+      state: null as unknown,
+      pushState: (state: unknown) => void (calls.push('push'), (past.state = state)),
+      replaceState: (state: unknown) => void (calls.push('replace'), (past.state = state)),
+    };
+    vi.stubGlobal('history', past);
+    const entry = detailEntry('memo');
+    expect(entry.open()).toBe(false);
+    entry.enter();
+    entry.enter();
+    expect([entry.open(), calls]).toEqual([true, ['push', 'replace']]);
+    expect(detailEntry('stray').open()).toBe(false);
   });
 });

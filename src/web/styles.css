@@ -3684,6 +3684,18 @@ tr:has(.xb) {
   padding-inline: var(--s2);
 }
 
+.memo-split .row[aria-current] .muted {
+  color: var(--text);
+}
+
+.memo-pays li:nth-child(2) :is(.muted, a) {
+  color: var(--warn);
+}
+
+#memo-strip .cell:only-child {
+  grid-column: 1 / -1;
+}
+
 .memo-result {
   display: flex;
   flex-direction: column;
@@ -3717,6 +3729,8 @@ tr:has(.xb) {
   .memo-split .det {
     position: sticky;
     top: 60px;
+    max-height: calc(100vh - 60px);
+    overflow: auto;
   }
 }
 

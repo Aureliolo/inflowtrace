@@ -72,11 +72,11 @@ class FakeElement extends BaseElement {
 }
 
 beforeEach(() => {
-  viewport.phone = false;
+  Object.assign(viewport, { phone: false, state: null, backs: 0 });
   vi.useFakeTimers();
 });
 
-const viewport = { phone: false };
+const viewport = { phone: false, state: null as unknown, backs: 0 };
 
 const released = new Map<string, () => void>();
 
@@ -85,6 +85,14 @@ function mount() {
   byId('memo-body').holdsFocusable(`[data-memo-check="${TOKEN}"]`);
   vi.stubGlobal('matchMedia', () => ({ matches: viewport.phone }));
   const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
+  vi.stubGlobal('history', {
+    get state() {
+      return viewport.state;
+    },
+    pushState: (state: unknown) => (viewport.state = state),
+    replaceState: (state: unknown) => (viewport.state = state),
+    back: () => (viewport.backs += 1),
+  });
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('HTMLInputElement', FakeElement);
@@ -333,13 +341,31 @@ describe('picking a deposit', () => {
 
   it('moves between rows with the arrow keys, and selects on a wide screen', async () => {
     const { body, row, other, back, press } = await withRows();
-    const before = body.drawn.length;
     press('ArrowDown', row);
     expect([other.focused, back.focused]).toEqual(['itself', '']);
+    expect(body.innerHTML).toContain('data-m="list"');
     press('ArrowUp', other);
     expect(row.focused).toBe('itself');
-    press('ArrowUp', row);
-    expect(body.drawn.length).toBeGreaterThanOrEqual(before);
+    expect(body.innerHTML).toContain('data-m="detail"');
+  });
+
+  it('returns to the list on the phone’s own Back', async () => {
+    viewport.phone = true;
+    const { body, row, click } = await withRows();
+    click('memoRow', 'case');
+    expect(viewport.state).toEqual({ memo: true });
+    viewport.state = null;
+    released.get('popstate')?.();
+    expect(body.innerHTML).toContain('data-m="list"');
+    expect(row.focused).toBe('itself');
+  });
+
+  it('goes back in history from its own Back button', async () => {
+    viewport.phone = true;
+    const { click } = await withRows();
+    click('memoRow', 'case');
+    click('memoBack');
+    expect(viewport.backs).toBe(1);
   });
 
   it('keeps the arrow keys to the focus on a phone', async () => {
@@ -350,12 +376,14 @@ describe('picking a deposit', () => {
     expect(body.innerHTML).toContain('data-m="list"');
   });
 
-  it('waits for a pressed row to be let go before drawing again', async () => {
-    const { body, click } = await withRows();
+  it('draws a press at once and holds a read until the press is let go', async () => {
+    const { body, click, submit } = await withRows();
     body.attributes = { ':active': '' };
     body.matches = () => true;
-    const before = body.drawn.length;
     click('memoRow', 'case');
+    expect(body.innerHTML).toContain('data-m="detail"');
+    const before = body.drawn.length;
+    submit();
     expect(body.drawn.length).toBe(before);
     body.matches = () => false;
     released.get('pointerup')?.();
