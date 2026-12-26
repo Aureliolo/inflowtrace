@@ -148,7 +148,6 @@ describe('the sandbox expiry', () => {
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 2');
     expect(run.refund).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
-    log.mockRestore();
   });
 });
 
@@ -168,7 +167,7 @@ describe('the live expiry', () => {
     perform.mockResolvedValue({ ok: true, hash: 'h', url: 'u' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, env, shared), NOW);
-    expect(perform).toHaveBeenCalledTimes(1);
+    expect(perform).toHaveBeenCalledExactlyOnceWith({ kind: 'refund' }, old, expect.anything());
     expect(await shared.list()).toEqual([fresh]);
   });
 
@@ -255,8 +254,11 @@ describe('the live expiry', () => {
       sharedStrays(() => Promise.resolve([held])),
     );
     await run.refund(held);
-    expect(perform).toHaveBeenCalledTimes(1);
-    expect(perform.mock.calls[0]?.[2]).toMatchObject({ approver: pqApprover });
+    expect(perform).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'refund' },
+      held,
+      expect.objectContaining({ approver: pqApprover }),
+    );
   });
 
   it('signs with the Worker secret on the sandbox treasury', () => {

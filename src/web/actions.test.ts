@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../desk/items.ts';
 import type { StrayItem } from '../desk/html.ts';
@@ -16,6 +16,10 @@ import {
 } from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('releaseSent', () => {
   it('lets go of a sent deposit only once its transaction can no longer land', () => {
@@ -41,7 +45,6 @@ describe('holdSent', () => {
     vi.advanceTimersByTime(1000);
     expect(released).toEqual(['a']);
     expect(sent.has('a')).toBe(false);
-    vi.useRealTimers();
   });
 });
 
@@ -62,17 +65,19 @@ describe('a transaction that failed', () => {
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {
-    const item = stray();
-    const actions = actionsOf(item);
-    expect(actions[0]).toEqual(
-      item.choice.kind === 'refund'
-        ? { kind: 'refund' }
-        : item.choice.kind === 'credit'
-          ? { kind: 'credit', customerId: item.choice.customerId }
-          : actions[0],
-    );
-    expect(actions.filter((a) => a.kind === 'refund')).toHaveLength(1);
-    expect(actions.length).toBe(1 + item.candidates.length);
+    const item: StrayItem = {
+      ...stray(),
+      choice: { kind: 'credit', customerId: 258n },
+      candidates: [
+        { customerId: 7n, label: 'Seven' },
+        { customerId: 258n, label: 'Two-fifty-eight' },
+      ] as unknown as StrayItem['candidates'],
+    };
+    expect(actionsOf(item)).toEqual([
+      { kind: 'credit', customerId: 258n },
+      { kind: 'credit', customerId: 7n },
+      { kind: 'refund' },
+    ]);
   });
 
   it('offers no refund for a Stellar sender, since a Stellar transfer has no burner to refund', () => {

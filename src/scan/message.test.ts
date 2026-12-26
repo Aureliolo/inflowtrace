@@ -27,13 +27,9 @@ describe('parseCctpMessage', () => {
 
   it("reads the same message with the browser's Buffer, whose equals accepts only a Buffer", () => {
     vi.stubGlobal('Buffer', BrowserBuffer);
-    try {
-      expect(parseCctpMessage(bytes(first?.message ?? ''), RECEIVER)?.nonce).toBe(
-        '0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2',
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(parseCctpMessage(bytes(first?.message ?? ''), RECEIVER)?.nonce).toBe(
+      '0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2',
+    );
   });
 
   it('reads the transfer fee Circle took, in Stellar units', () => {
