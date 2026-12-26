@@ -3,6 +3,7 @@ import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'jso
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { CHECK_WAIT_MS } from './decision-card-mount.ts';
+import { SLOTS } from './decision-card.ts';
 import { LAPSED_HTML, SENT_HOLD_SECONDS } from './actions.ts';
 import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
 import type * as Model from './sandbox-model.ts';
@@ -13,7 +14,14 @@ import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { parseDeposits } from '../recovery/load.ts';
-import { SANDBOX_TREASURY, stray, withSandboxTreasury } from './testing.ts';
+import {
+  FakeElement as BaseElement,
+  SANDBOX_TREASURY,
+  elementsById,
+  fakeStorage,
+  stray,
+  withSandboxTreasury,
+} from './testing.ts';
 
 const chain = vi.hoisted(() => ({
   read: undefined as (() => unknown) | undefined,
@@ -49,22 +57,19 @@ afterEach(() => {
   chain.noBalance = false;
 });
 
-class FakeElement {
-  innerHTML = '';
-  textContent = '';
-  value = '';
-  hidden = false;
+class FakeElement extends BaseElement {
   disabled = false;
-  dataset: Record<string, string> = {};
   listeners = new Map<string, (event: unknown) => void>();
   className = '';
-  children = new Map<string, FakeElement>();
-  querySelector(selector: string): FakeElement | null {
-    if (selector === '[data-slot="head"]' && this.innerHTML === '') return null;
-    if (selector.startsWith('[data-f') || selector === 'details') return null;
-    const child = this.children.get(selector) ?? new FakeElement();
-    this.children.set(selector, child);
-    return child;
+  override get innerHTML(): string {
+    return super.innerHTML;
+  }
+  override set innerHTML(html: string) {
+    super.innerHTML = html;
+    if (html === '') this.held.clear();
+    if (!html.includes('data-slot=')) return;
+    for (const name of SLOTS)
+      this.holds(name === 'status' ? '[role="status"]' : `[data-slot="${name}"]`, new FakeElement());
   }
   contains(): boolean {
     return false;
@@ -78,14 +83,11 @@ class FakeElement {
   insertAdjacentHTML(_where: string, html: string): void {
     this.innerHTML = html + this.innerHTML;
   }
-  querySelectorAll(): FakeElement[] {
-    return [];
-  }
   replaceChildren(): void {
     this.innerHTML = '';
   }
-  closest(): this {
-    return this;
+  closest(selector: string): FakeElement | null {
+    return selector === 'button' ? this : null;
   }
   open = false;
   showModal(): void {
@@ -119,11 +121,8 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   };
   const sandbox = sandboxConfig(config);
   if (!sandbox) throw new Error('no sandbox');
-  const store = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => (chain.unsaved ? null : (store.get(key) ?? null)),
-    setItem: (key: string, value: string) => store.set(key, value),
-  };
+  const kept = fakeStorage();
+  const storage = { ...kept, getItem: (key: string) => (chain.unsaved ? null : kept.getItem(key)) };
   const items = deposits.length > 0 ? deposits : [stray({ destination: SANDBOX_TREASURY })];
   const view = {
     fromLedger: 1,
@@ -132,9 +131,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     deposits: items.map((item) => item.deposit),
   } as unknown as DeskView;
   keepDesk(storage, sandbox, view, 1_797_336_000, 80_000_000n);
-  const elements = new Map<string, FakeElement>();
-  const byId = (id: string): FakeElement =>
-    elements.get(id) ?? elements.set(id, new FakeElement()).get(id) ?? new FakeElement();
+  const byId = elementsById(() => new FakeElement());
   for (const name of ['Element', 'HTMLElement', 'HTMLDialogElement', 'HTMLInputElement', 'HTMLButtonElement'])
     vi.stubGlobal(name, FakeElement);
   vi.stubGlobal('document', {
@@ -148,10 +145,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     },
   });
   vi.stubGlobal('navigator', net);
-  vi.stubGlobal('sessionStorage', {
-    getItem: (key: string) => tab.get(key) ?? null,
-    setItem: (key: string, value: string) => tab.set(key, value),
-  });
+  vi.stubGlobal('sessionStorage', fakeStorage(tab));
   vi.stubGlobal('addEventListener', () => undefined);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
@@ -160,7 +154,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const app = byId('app') as unknown as HTMLElement;
   const refresh = mountSandbox(app, config, undefined, sent, undefined, recovered);
   const host = byId('sandbox-card');
-  const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
+  const card = (): string => [...host.held.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
     const shown = new RegExp(`<button[^>]*data-a="${action}"[^>]*>`).exec(card())?.[0];
     if (shown?.includes('aria-disabled="true"')) return;
@@ -955,8 +949,7 @@ describe('a card the visitor is looking at', () => {
     const { page, arrive } = await reading(older);
     expect(cardShown(page)).toBe(true);
     const focus = vi.fn();
-    const block = page.top.querySelector(`[data-pending="${burn}"]`);
-    if (block) block.focus = focus;
+    page.top.holds(`[data-pending="${burn}"]`, new FakeElement()).focus = focus;
     await send(page);
     expect(focus).toHaveBeenCalled();
     expect(cardShown(page)).toBe(false);
@@ -1065,7 +1058,7 @@ describe('a card the visitor is looking at', () => {
     const before = reads;
     const on = (match: string): void => {
       const target = new FakeElement();
-      target.closest = ((selector: string) => (selector === match ? target : null)) as () => FakeElement;
+      target.closest = (selector) => (selector === match ? target : null);
       page.desk.listeners.get('click')?.({ target });
     };
     on('button');
@@ -1190,9 +1183,8 @@ describe('a card the visitor is looking at', () => {
 
   it('focuses the block in transit once and leaves the page alone while its clock runs', async () => {
     const { page, arrive } = await reading(older);
-    const block = page.top.querySelector(`[data-pending="${burn}"]`);
     const focus = vi.fn();
-    if (block) block.focus = focus;
+    page.top.holds(`[data-pending="${burn}"]`, new FakeElement()).focus = focus;
     await send(page);
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     Object.assign(document, { activeElement: { dataset: { pending: burn } } });

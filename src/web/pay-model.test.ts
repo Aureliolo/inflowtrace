@@ -33,7 +33,7 @@ import {
   type Arrival,
   type Session,
 } from './pay-model.ts';
-import { config } from './testing.ts';
+import { config, fakeStorage } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
 const input = { chain: 'ethereum-sepolia', amount: '1', customerId: issued };
@@ -734,14 +734,7 @@ describe('timeline', () => {
 });
 
 describe('sessions', () => {
-  const store = (): Storage & { data: Map<string, string> } => {
-    const data = new Map<string, string>();
-    return {
-      data,
-      getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
-    } as Storage & { data: Map<string, string> };
-  };
+  const store = () => fakeStorage() as Storage & { data: Map<string, string> };
   const session: Session = {
     ledger: 12,
     openedAt: 5,

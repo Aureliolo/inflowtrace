@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { mountMemos } from './memos.ts';
 import { DEMO_ACCOUNT, EXAMPLES } from './memos-model.ts';
+import { FakeElement as BaseElement, elementsById } from './testing.ts';
 import { fakeWorld, HASH, record, SENDER as DEPOSITOR } from '../memos/send-back.fake.ts';
 
 const SENDER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
 
-class FakeElement {
-  value = '';
-  dataset: Record<string, string> = {};
+class FakeElement extends BaseElement {
   focused = '';
   tagName = 'BUTTON';
   parentElement = null;
@@ -17,21 +16,19 @@ class FakeElement {
   redrawn: FakeElement[] = [];
   readonly written: string[] = [];
   readonly drawn: string[] = [];
-  private html = '';
-  private text = '';
-  get innerHTML(): string {
-    return this.html;
+  override get innerHTML(): string {
+    return super.innerHTML;
   }
-  set innerHTML(html: string) {
-    this.html = html;
+  override set innerHTML(html: string) {
+    super.innerHTML = html;
     this.drawn.push(html);
     this.controls = this.redrawn;
   }
-  get textContent(): string {
-    return this.text;
+  override get textContent(): string {
+    return super.textContent;
   }
-  set textContent(text: string) {
-    this.text = text;
+  override set textContent(text: string) {
+    super.textContent = text;
     this.written.push(text);
   }
   getAttribute(name: string): string | null {
@@ -48,14 +45,10 @@ class FakeElement {
   contains(element: FakeElement): boolean {
     return this.controls.includes(element);
   }
-  querySelectorAll(selector: string): FakeElement[] {
-    return selector.startsWith('a, ') ? this.controls : [];
-  }
-  querySelector(selector: string): { focus: () => void } {
-    return {
-      focus: () => {
-        this.focused = selector;
-      },
+  override querySelectorAll = (selector: string): FakeElement[] => (selector.startsWith('a, ') ? this.controls : []);
+  holdsFocusable(selector: string): void {
+    this.holds(selector, new FakeElement()).focus = () => {
+      this.focused = selector;
     };
   }
   readonly listeners = new Map<string, (event: unknown) => void>();
@@ -82,12 +75,8 @@ afterEach(() => {
 });
 
 function mount() {
-  const elements = new Map<string, FakeElement>();
-  const byId = (id: string): FakeElement => {
-    const found = elements.get(id) ?? new FakeElement();
-    elements.set(id, found);
-    return found;
-  };
+  const byId = elementsById(() => new FakeElement());
+  byId('memo-body').holdsFocusable(`[data-memo-check="${TOKEN}"]`);
   const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLInputElement', FakeElement);
@@ -99,6 +88,7 @@ function mount() {
     return Promise.resolve(Response.json({ _embedded: { records: asked.records } }, { status: asked.status }));
   });
   const host = new FakeElement();
+  host.holdsFocusable('#memo-form [type="submit"]');
   const banner = vi.fn();
   mountMemos(host as unknown as HTMLElement, banner);
   const click = (part: string, value = ''): void => {

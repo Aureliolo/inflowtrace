@@ -25,7 +25,7 @@ import {
   isSaved,
   asSaved,
 } from './desk-model.ts';
-import { config, emptyRpc as empty, envelopeFrom, stray } from './testing.ts';
+import { config, emptyRpc as empty, envelopeFrom, fakeStorage, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
 const asset = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -323,15 +323,7 @@ describe('approvalsNote', () => {
 });
 
 describe('saved reads', () => {
-  const memory = () => {
-    const map = new Map<string, string>();
-    return {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        map.set(k, v);
-      },
-    };
-  };
+  const memory = () => fakeStorage();
 
   it('keeps the last good read and gives it back labelled as saved, with no live status line', async () => {
     const view = await loadDesk(testnet().fetchFn, config);
