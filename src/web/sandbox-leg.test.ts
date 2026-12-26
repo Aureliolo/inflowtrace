@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import {
   legMemory,
   legWaiting,
@@ -33,6 +33,10 @@ const panel = (l: RefundLeg, now = l.sentAt + 60): string => {
 const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('the refund legs on a settled sandbox card', () => {
   it('shows the Stellar burn and the receive once the route answers', async () => {
@@ -125,7 +129,9 @@ describe('the refund legs on a settled sandbox card', () => {
 
   it('notes a foreign or unreadable arrival beside the card, and nothing while it is on its way', () => {
     const item = done(leg);
-    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain('did not complete it');
+    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain(
+      'we did not deliver it, because its details do not match',
+    );
     expect(legNote(item, { ...leg, unavailable: true }, leg.sentAt)).toContain('could not be read');
     expect(legNote(item, leg, leg.sentAt)).toBe('');
     expect(legNote(item, { ...leg, answer: { kind: 'received' } }, leg.sentAt)).toBe('');
@@ -166,7 +172,7 @@ describe('the refund legs on a settled sandbox card', () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });
     expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain(
-      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
+      'The refund left Stellar, but we did not deliver it, because its details do not match this deposit. Open the Stellar transaction to check it.',
     );
     expect(legWaiting({ ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toBe(false);
   });
@@ -211,10 +217,10 @@ describe('the refund watcher', () => {
     });
     return { calls, watcher };
   }
-  const settle = () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  const settle = () => vi.advanceTimersByTimeAsync(200);
 
   it('starts on track, asks the route for the burn, records the answer, redraws and stops', async () => {
     const { calls, watcher } = build(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }));

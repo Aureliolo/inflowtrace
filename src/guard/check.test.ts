@@ -385,7 +385,6 @@ describe('the wallet sentence for a wrong mintRecipient', () => {
   it('is built without a global Buffer', () => {
     vi.stubGlobal('Buffer', undefined);
     const text = message(new Uint8Array(32).fill(1));
-    vi.unstubAllGlobals();
     expect(text).toContain(`the wallet ${G}`);
   });
 });

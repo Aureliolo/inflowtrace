@@ -945,7 +945,8 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   host.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
       apply(target.dataset['facet'], target.value);
-    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined) {
+    // A half typed date reads as empty, and redrawing then would erase the parts already typed.
+    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined && !target.validity.badInput) {
       const range = rangeOf(dayIn('from'), dayIn('to'));
       if (range !== undefined) apply(target.dataset['facet'], range, `[data-end="${target.dataset['end'] ?? ''}"]`);
     }

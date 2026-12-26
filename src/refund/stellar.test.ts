@@ -159,7 +159,7 @@ describe('plainSettleError', () => {
 });
 
 describe('createSettler', () => {
-  it('reports the hash of the settle before it is sent', async () => {
+  it('passes the signed hash of the settle on', async () => {
     const { refund } = setup();
     const hashes: string[] = [];
     await refund.settleRefund(0, NONCE, (h) => hashes.push(h));
@@ -179,7 +179,7 @@ describe('createSettler', () => {
     });
   });
 
-  it('reports the hash of a credit before it is sent', async () => {
+  it('passes the signed hash of a credit on', async () => {
     const { refund } = setup();
     const hashes: string[] = [];
     await refund.settleCredit(0, NONCE, 43n, (h) => hashes.push(h));

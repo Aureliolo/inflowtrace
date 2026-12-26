@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import {
@@ -77,9 +77,6 @@ const unsigned = (): void => {
     });
     vi.spyOn(crypto.subtle, 'importKey').mockResolvedValue({} as CryptoKey);
     vi.spyOn(crypto.subtle, 'sign').mockResolvedValue(new ArrayBuffer(32));
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 };
 
@@ -483,7 +480,9 @@ describe('the operator endpoints', () => {
       'not a url',
       ...Array.from({ length: MAX_ENDPOINTS + 1 }, (_, i) => `https://hooks.example/${String(i)}`),
     ].join(', ');
-    expect(operatorTargets(urls(list))).toHaveLength(MAX_ENDPOINTS);
+    expect(operatorTargets(urls(list)).map(({ key }) => key)).toEqual(
+      Array.from({ length: MAX_ENDPOINTS }, (_, i) => `https://hooks.example/${String(i)}`),
+    );
   });
 
   it('posts the body with the signature header, without following redirects', async () => {
@@ -496,6 +495,7 @@ describe('the operator endpoints', () => {
         method: 'POST',
         body: '{}',
         redirect: 'manual',
+        signal: expect.any(AbortSignal) as AbortSignal,
         headers: expect.objectContaining({ [SIGNATURE_HEADER]: 't=1,v1=ab' }) as object,
       }),
     );
@@ -573,6 +573,5 @@ describe('the live webhook step and the main treasury', () => {
     const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
     expect(await live.events()).toEqual([]);
     expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
-    log.mockRestore();
   });
 });

@@ -229,6 +229,10 @@ const checked = (html: string): string | undefined => /value="([^"]+)" data-f="[
 const never = (): Promise<unknown> => new Promise(() => undefined);
 const failed = { ok: false, message: 'Error(Contract, #5)' };
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the decision card on Test mode', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -237,8 +241,6 @@ describe('the decision card on Test mode', () => {
     chain.read = undefined;
     chain.limit = undefined;
     chain.checks.length = 0;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('opens the 1.35 USDC deposit for ID 443 with Alice Ltd picked and checks it', async () => {
@@ -272,6 +274,9 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('1 of 2 approvals');
     expect(page.card()).toContain('checked disabled');
     expect(page.card()).not.toContain('did not go through');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    chain.checks.at(-1)?.answer({ ok: true });
+    await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Approve as second approver');
     expect(page.card()).toContain(`/tx/${'b'.repeat(64)}"`);
     await approve(page);
@@ -667,8 +672,6 @@ describe('Test mode on saved data', () => {
   afterEach(() => {
     chain.read = undefined;
     chain.unsaved = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('keeps the room of the saved note once the read is live', async () => {
@@ -794,8 +797,6 @@ describe('a card the visitor is looking at', () => {
     chain.read = undefined;
     chain.limit = undefined;
     chain.checks.length = 0;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   const deposit = (digit: string, ledgerTime: number) =>

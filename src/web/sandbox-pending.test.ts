@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   isLate,
   loadFacts,
@@ -156,16 +156,16 @@ describe('pollWhile', () => {
     start();
     start();
     start();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
+    await vi.waitFor(() => {
+      expect(stops).toBe(1);
     });
     expect(ticks).toBe(3);
-    expect(stops).toBe(1);
   });
 
   it('can start again after it stopped', async () => {
     let ticks = 0;
     let active = true;
+    let stops = 0;
     const start = pollWhile(
       () => active,
       () => {
@@ -174,16 +174,18 @@ describe('pollWhile', () => {
         return Promise.resolve();
       },
       never,
-      () => undefined,
+      () => {
+        stops += 1;
+      },
     );
     start();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
+    await vi.waitFor(() => {
+      expect(stops).toBe(1);
     });
     active = true;
     start();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
+    await vi.waitFor(() => {
+      expect(stops).toBe(2);
     });
     expect(ticks).toBe(2);
   });
