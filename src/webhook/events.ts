@@ -2,6 +2,7 @@ import { STELLAR_DOMAIN, chainOfDomain } from '../burn/chains.ts';
 import type { DeskItem } from '../desk/items.ts';
 import type { Deposit, RecordedDecision, Settled } from '../recovery/types.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
+import { namesSender } from '../recovery/address.ts';
 
 export interface WebhookEvent {
   id: string;
@@ -33,7 +34,7 @@ export function originOf({
   const name = domain === STELLAR_DOMAIN ? 'stellar' : chainOfDomain(domain);
   const sourceTx = chain?.cctp?.burnTx ?? (name === 'stellar' ? txHash : undefined);
   return {
-    ...(sender !== '' && !sender.startsWith('unknown') && { sender }),
+    ...(namesSender(sender) && { sender }),
     ...(name !== undefined && { sourceChain: name }),
     ...(sourceTx !== undefined && { sourceTx }),
   };
