@@ -81,7 +81,7 @@ it('draws the saved-data chip in the text colour that passes contrast on its gre
 });
 
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
-  for (const file of ['./pay.ts', './pay-view.ts']) {
+  for (const file of ['./pay.ts', './pay-page.ts', './pay-view.ts']) {
     expect(read(file)).not.toContain('style=');
     expect(read(file)).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   }
