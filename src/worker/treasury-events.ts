@@ -125,31 +125,25 @@ async function readOn(fetchFn: RpcFetch, rpcUrl: string, filter: object[], start
   }
 }
 
-export async function treasuryEvents(
-  config: WebConfig,
-  notes: Notes,
-  fetchFn: RpcFetch,
-  rpcUrl: string,
-): Promise<WebhookEvent[]> {
-  const { deployments, customers, treasury } = config;
-  const target = {
-    rpcUrl,
-    usdc: deployments.usdc,
-    treasury: deployments.treasury.id,
-    receiver: deployments.receiver.id,
-  };
-  const watchKey = `watch:${target.treasury}`;
-  const watch = parsed(await notes.pending(watchKey)) as
-    { from: number; seen: number; until?: number; mark?: number } | undefined;
+interface Watch {
+  from: number;
+  seen: number;
+  until?: number;
+  mark?: number;
+}
+
+type Scanned = Awaited<ReturnType<typeof depositsFrom>>;
+
+async function readEvents(notes: Notes, watchKey: string, fetchFn: RpcFetch, rpcUrl: string, filter: object[]) {
+  const watch = parsed(await notes.pending(watchKey)) as Watch | undefined;
   const health = async () =>
     (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { latestLedger: number; oldestLedger: number };
-  const startOver = async (latest: number): Promise<WebhookEvent[]> => {
+  const startOver = async (latest: number): Promise<undefined> => {
     await keep(notes, watchKey, { from: latest, seen: latest - 1, mark: latest });
-    return [];
   };
   if (!watch) return startOver((await health()).latestLedger);
   let start = watch.from;
-  const readFrom = () => readOn(fetchFn, rpcUrl, filters(target), start);
+  const readFrom = () => readOn(fetchFn, rpcUrl, filter, start);
   const read = await readFrom().catch(async (error: unknown) => {
     if (!(error instanceof Error && error.message.includes('ledger range'))) throw error;
     const { oldestLedger, latestLedger } = await health();
@@ -164,7 +158,11 @@ export async function treasuryEvents(
     return readFrom();
   });
   if (typeof read === 'number') return startOver(read);
-  const booked = bookedArrivals(read.events, target.receiver);
+  return { watch, start, read };
+}
+
+async function readDeposits(notes: Notes, events: RawEvent[], target: Parameters<typeof depositsFrom>[1]) {
+  const booked = bookedArrivals(events, target.receiver);
   const origins = await recallAll(
     notes,
     [...booked.values()]
@@ -179,21 +177,36 @@ export async function treasuryEvents(
     return Promise.resolve(message as CctpMessage);
   };
   const noFacts = () => Promise.resolve({ memo: null, message: undefined, source: '' });
-  const { deposits, settlements, decisions } = await depositsFrom(read.events, target, noFacts, receivedBy);
+  return depositsFrom(events, target, noFacts, receivedBy);
+}
 
+async function noteArrivals(notes: Notes, deposits: Scanned['deposits'], seenBefore: number) {
   const inWindow = new Set<string>();
   const arrivals: [string, string][] = [];
-  let { seen } = watch;
+  let seen = seenBefore;
   for (const deposit of deposits) {
     const { txHash, sender, chain } = deposit;
     const key = depositKey(deposit);
     inWindow.add(key);
-    if (chain.ledger <= watch.seen) continue;
+    if (chain.ledger <= seenBefore) continue;
     const arrived = { txHash, sender, amount: formatUsdc(deposit.amount), eventId: chain.eventId };
     arrivals.push([`arrived:${key}`, JSON.stringify(arrived)]);
     seen = Math.max(seen, chain.ledger);
   }
   if (arrivals.length > 0) await notes.rememberAll(arrivals);
+  return { inWindow, seen };
+}
+
+async function moveCursor(
+  notes: Notes,
+  watchKey: string,
+  {
+    watch,
+    start,
+    read,
+  }: { watch: Watch; start: number; read: { done: boolean; latestLedger: number; readTo: number } },
+  seen: number,
+): Promise<void> {
   const { done, latestLedger } = read;
   const last = watch.mark ?? Math.min(latestLedger, start + STRAY_SCAN_LEDGERS);
   const paused = latestLedger - last > 2 * SLACK_LEDGERS;
@@ -215,8 +228,15 @@ export async function treasuryEvents(
     );
   if (from !== watch.from || seen !== watch.seen || until !== watch.until || mark !== watch.mark)
     await keep(notes, watchKey, { from, seen, until, mark });
+}
 
-  const source = { treasury: target.treasury, network: deployments.network };
+async function buildEvents(
+  { deployments, customers, treasury }: WebConfig,
+  notes: Notes,
+  { deposits, settlements, decisions }: Scanned,
+  inWindow: ReadonlySet<string>,
+): Promise<WebhookEvent[]> {
+  const source = { treasury: deployments.treasury.id, network: deployments.network };
   const items = deskItems({
     deposits,
     records: [],
@@ -265,4 +285,26 @@ export async function treasuryEvents(
     }),
   ];
   return [...eventsOf(await traced(items, notes), source), ...late];
+}
+
+export async function treasuryEvents(
+  config: WebConfig,
+  notes: Notes,
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+): Promise<WebhookEvent[]> {
+  const { deployments } = config;
+  const target = {
+    rpcUrl,
+    usdc: deployments.usdc,
+    treasury: deployments.treasury.id,
+    receiver: deployments.receiver.id,
+  };
+  const watchKey = `watch:${target.treasury}`;
+  const scan = await readEvents(notes, watchKey, fetchFn, rpcUrl, filters(target));
+  if (!scan) return [];
+  const found = await readDeposits(notes, scan.read.events, target);
+  const { inWindow, seen } = await noteArrivals(notes, found.deposits, scan.watch.seen);
+  await moveCursor(notes, watchKey, scan, seen);
+  return buildEvents(config, notes, found, inWindow);
 }
