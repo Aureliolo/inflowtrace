@@ -206,7 +206,7 @@ const missingMemos = async (run: Run): Promise<void> => {
   await go('memos');
   await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
   const memoText = await desk.locator('[data-view="memos"]').innerText();
-  for (const part of ['1 possible', 'Same test on this account', 'Of 3 deposits. 25.00 XLM'])
+  for (const part of ['from an unknown sender', 'Same test on this account', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
   const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
   await desk.locator('#memo-form button[type="submit"]').click();
