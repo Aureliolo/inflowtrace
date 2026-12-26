@@ -14,7 +14,7 @@ import {
   SendLock,
   VISITOR_DAILY,
 } from './send-lock.ts';
-import { memoryStorage } from './testing.ts';
+import { memoryStorage, namespaceOf } from './testing.ts';
 
 describe('the test payment send lock', () => {
   it('refuses a second claim while a send is in flight and allows one after the worst send time', async () => {
@@ -75,10 +75,7 @@ describe('the test payment send lock', () => {
 
   it('keeps one list of pending burns for each treasury, through the shared object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     expect(await gate.pending('CA')).toBeUndefined();
     await gate.remember('CA', '{"a":1}');
     expect(await gate.pending('CA')).toBe('{"a":1}');
@@ -114,10 +111,7 @@ describe('the test payment send lock', () => {
 
   it('serves visits, notes and the refund record through the same object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     await gate.note('203.0.113.9');
     expect(await gate.visits('203.0.113.9')).toBe(1);
     expect(await gate.find('tx')).toBeUndefined();
@@ -132,16 +126,28 @@ describe('the test payment send lock', () => {
       storage: memoryStorage(),
       blockConcurrencyWhile: (work) => ((exclusive += 1), work()),
     });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     await gate.find('tx');
     await gate.visits('203.0.113.9');
     expect(exclusive).toBe(0);
     await gate.save('tx', 'ethereum-sepolia 0xab');
     expect(exclusive).toBe(1);
     expect(await gate.find('tx')).toBe('ethereum-sepolia 0xab');
+  });
+
+  it('gives the key to one of two callers that claim at the same moment', async () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    const object = new SendGateObject({
+      storage: memoryStorage(),
+      blockConcurrencyWhile: (work) => {
+        const next = tail.then(work);
+        tail = next.catch(() => undefined);
+        return next;
+      },
+    });
+    const gate = namespaceGate(namespaceOf(object));
+    const won = await Promise.all([gate.claim(false, 'a'), gate.claim(false, 'b')]);
+    expect(won.filter(Boolean)).toHaveLength(1);
   });
 
   it('builds nothing until the gate is used', () => {
@@ -180,10 +186,7 @@ describe('the shared send guard', () => {
 
   const sharedGate = (): ReturnType<typeof namespaceGate> => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    return namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    return namespaceGate(namespaceOf(object));
   };
 
   it('passes the owner through the shared object, so a stale release frees nothing', async () => {
