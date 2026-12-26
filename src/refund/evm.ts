@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, http, parseAbi, type Hex, type Transport } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
-import { evmKey } from '../burn/send.ts';
+import { evmKey, receiptUnread } from '../burn/send.ts';
 
 const transmitter = parseAbi([
   'function receiveMessage(bytes message, bytes attestation) returns (bool)',
@@ -43,7 +43,7 @@ export async function receiveOnEvm(
     args: [message, attestation],
   });
   const hash = await createWalletClient({ account, chain: chain.viemChain, transport }).writeContract(request);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash }).catch(receiptUnread('receive', hash));
   if (receipt.status !== 'success') throw new Error(`The receive transaction ${hash} reverted.`);
   return hash;
 }

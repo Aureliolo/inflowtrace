@@ -660,7 +660,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
+    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, strong.id);
     expect(page.status()).toBe(checked);
     expect(page.html()).not.toContain('aria-disabled');
   });
@@ -684,7 +684,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenLastCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
+    expect(check).toHaveBeenLastCalledWith({ kind: 'credit', customerId: 43n }, strong.id);
     expect(page.status()).toBe(checked);
   });
 
@@ -726,7 +726,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     page.card.show({ ...strong, id: 'b'.repeat(64) });
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check.mock.calls.map((call: unknown[]) => call[2])).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
+    expect(check.mock.calls.map((call: unknown[]) => call[1])).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
   });
 
   it('shows the steps from the press on, before there is a transaction', () => {

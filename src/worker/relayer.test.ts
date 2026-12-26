@@ -19,7 +19,10 @@ import { memoryStorage, transfersRpc } from './testing.ts';
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
-  SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) },
+  SEND_GATE: {
+    idFromName: () => 'id',
+    get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(!url.includes('/just-approved'))) }),
+  },
   TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   SETTLE_LIMIT: { limit: () => Promise.resolve({ success: true }) },
@@ -633,7 +636,7 @@ describe('the scheduled relayer', () => {
       get: () => ({
         fetch: (url: string) => (
           url.includes('/claim') && claimed.push(url.includes('spaced=0')),
-          Promise.resolve(Response.json(true))
+          Promise.resolve(Response.json(!url.includes('/just-approved')))
         ),
       }),
     };
@@ -641,6 +644,21 @@ describe('the scheduled relayer', () => {
     await run(withGate(open), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry);
     expect(claimed).toEqual([false]);
     expect(send).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('holds the refill back after an approval noted in the shared store', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const shared: GateNamespace = {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+    await namespaceGate(shared).approved();
+    const { send, refill } = funded();
+    await run(withGate(shared), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry);
+    expect(send).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).toContain('an approval was sent under 10 minutes ago');
     log.mockRestore();
   });
 

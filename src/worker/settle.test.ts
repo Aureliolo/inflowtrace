@@ -1,8 +1,9 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
-import { Keypair } from '@stellar/stellar-sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { Account, Keypair, rpc, type Transaction } from '@stellar/stellar-sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
+import { SANDBOX_DISABLED } from '../web/sandbox-model.ts';
 import { stray } from '../web/testing.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { SendLock } from './send-lock.ts';
@@ -16,7 +17,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settleRefund = vi.fn(() => Promise.resolve({ hash: 'refundhash', settled: true }));
   const settleCredit = vi.fn(() => Promise.resolve({ hash: 'credithash', settled: true }));
   const strays = vi.fn(() => Promise.resolve(over.strays ?? [open]));
-  const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
+  const settler = vi.fn<SettleDeps['settler']>(() =>
     over.settler === false ? undefined : { settleRefund, settleCredit, approver: 'ann' },
   );
   const reread = vi.fn((item: ReturnType<typeof stray>) => Promise.resolve(item));
@@ -59,7 +60,7 @@ describe('the settle route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true, hash: 'refundhash' });
     expect(run.settleRefund).toHaveBeenCalledOnce();
-    expect(run.settler).toHaveBeenCalledWith(open, false);
+    expect(run.settler).toHaveBeenCalledWith(open, false, expect.any(Function));
   });
 
   it('credits an issued customer and asks for the post-quantum settler when told to', async () => {
@@ -67,7 +68,7 @@ describe('the settle route', () => {
     const response = await run.ask({ ...refund, action: 'credit', customerId: '43', postQuantum: true });
     expect(await response.json()).toMatchObject({ ok: true, hash: 'credithash' });
     expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 43n, expect.any(Function));
-    expect(run.settler).toHaveBeenCalledWith(open, true);
+    expect(run.settler).toHaveBeenCalledWith(open, true, expect.any(Function));
   });
 
   it('credits an issued customer the deposit does not rank', async () => {
@@ -289,6 +290,63 @@ describe('the settle route', () => {
     expect((await run.ask(refund, from)).status).toBe(200);
   });
 
+  it('notes an approval that was sent, so the refill holds back', async () => {
+    const run = setup();
+    expect(await run.visitors.justApproved()).toBe(false);
+    await run.ask(refund);
+    expect(await run.visitors.justApproved()).toBe(true);
+  });
+
+  it('answers 200 when the approval cannot be noted', async () => {
+    const run = setup();
+    const note = vi.spyOn(run.visitors, 'approved').mockRejectedValue(new Error('down'));
+    expect((await run.ask(refund)).status).toBe(200);
+    expect(note).toHaveBeenCalled();
+  });
+
+  it('notes no approval when nothing was sent', async () => {
+    const run = setup();
+    run.settleRefund.mockRejectedValueOnce(new Error('no'));
+    await run.ask(refund);
+    expect(await run.visitors.justApproved()).toBe(false);
+  });
+
+  it('counts an accepted settlement while its result is awaited', async () => {
+    const run = setup();
+    run.settleRefund.mockImplementationOnce(async () => {
+      await run.settler.mock.lastCall?.[2]?.();
+      return new Promise<never>(() => undefined);
+    });
+    void run.ask(refund);
+    await vi.waitFor(async () => {
+      expect(await run.visitors.visits('settle:unknown')).toBe(1);
+    });
+  });
+
+  it('counts an accepted settlement once', async () => {
+    const run = setup();
+    run.settleRefund.mockImplementationOnce(async () => {
+      await run.settler.mock.lastCall?.[2]?.();
+      return { hash: 'refundhash', settled: true };
+    });
+    await run.ask(refund);
+    expect(await run.visitors.visits('settle:unknown')).toBe(1);
+  });
+
+  it.each([
+    [
+      'an unknown error',
+      'fetch failed at https://rpc.example/key',
+      'The Stellar network gave an error. Try again later.',
+    ],
+    ['a known refusal', 'Error(Contract, #3)', 'The treasury refused: the arrival was already settled.'],
+    ['a disabled key', 'Account not found: GABC', SANDBOX_DISABLED],
+  ])('answers %s in a fixed sentence', async (_name, raw, message) => {
+    const run = setup();
+    run.settleRefund.mockRejectedValueOnce(new Error(raw));
+    expect(await (await run.ask(refund)).json()).toEqual({ ok: false, message });
+  });
+
   it.each([
     ['failed on chain', signedThen(new FailedError('failed')), 1],
     ['with an unknown result', signedThen(new Error('timeout')), 1],
@@ -304,10 +362,31 @@ describe('the settle route', () => {
 });
 
 describe('the live settler', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const approver = Keypair.random();
   const seed = '07'.repeat(32);
   const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
   const env = { TEST_MODE_APPROVER_SECRET: approver.secret(), TEST_MODE_PQ_SECRET: seed };
+
+  it('passes the acceptance on to the send', async () => {
+    const server = rpc.Server.prototype;
+    vi.spyOn(server, 'getAccount').mockResolvedValue(new Account(approver.publicKey(), '1'));
+    vi.spyOn(server, 'prepareTransaction').mockImplementation((tx) => Promise.resolve(tx as Transaction));
+    vi.spyOn(server, 'sendTransaction').mockResolvedValue({
+      status: 'PENDING',
+      hash: 'h',
+    } as unknown as rpc.Api.SendTransactionResponse);
+    vi.spyOn(server, 'pollTransaction').mockResolvedValue({
+      status: 'SUCCESS',
+      events: { contractEventsXdr: [[]] },
+    } as unknown as rpc.Api.GetTransactionResponse);
+    const accepted = vi.fn(() => Promise.resolve());
+    await liveSettler(env, TREASURY, undefined)(open, false, accepted)?.settleRefund(0, '12'.repeat(32));
+    expect(accepted).toHaveBeenCalledOnce();
+  });
 
   it('signs only with keys the Worker secrets hold', () => {
     expect(liveSettler({}, TREASURY, undefined)(open, false)).toBeUndefined();

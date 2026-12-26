@@ -3,11 +3,12 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../desk/html.ts';
 import type { RecordedDecision } from '../recovery/types.ts';
 import { createPqSettler, pqApproverMatches, pqKeyId } from '../refund/pq.ts';
-import { createSettler, type Settler } from '../refund/stellar.ts';
+import { createSettler, RECORDED, type Settler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
 import { actionsOf, perform, type Outcome, type StrayAction } from '../web/actions.ts';
-import { guarded, SendBusy, type SendGate, type Visitors } from './send-lock.ts';
+import { SANDBOX_DISABLED, sandboxOutcome } from '../web/sandbox-model.ts';
+import { guarded, noteOnce, SendBusy, type Approvals, type SendGate, type Visitors } from './send-lock.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 import { errorName } from '../result.ts';
 
@@ -16,6 +17,8 @@ const TX_HASH = /^[0-9a-f]{64}$/;
 const FIELDS = new Set(['treasury', 'deposit', 'action', 'customerId', 'postQuantum']);
 
 const SETTLE_DAILY = 8;
+const OWN_WORDS = /^(?:The treasury refused: |Stellar transaction \w+ ended as )|Nothing was sent\.$/;
+const UNKNOWN_FAILURE = 'The Stellar network gave an error. Try again later.';
 
 export interface SettleRequest {
   treasury: string;
@@ -30,14 +33,14 @@ export interface SettleConfig {
   issued: readonly string[];
   allow: (visitor: string) => Promise<boolean>;
   lock: SendGate;
-  visitors: Visitors;
+  visitors: Visitors & Pick<Approvals, 'approved'>;
   keepAlive?: (work: Promise<unknown>) => void;
 }
 
 export interface SettleDeps {
   strays: (deposit: string) => Promise<StrayItem[]>;
   reread: (item: StrayItem) => Promise<StrayItem>;
-  settler: (item: StrayItem, postQuantum: boolean) => ApproverSettler | undefined;
+  settler: (item: StrayItem, postQuantum: boolean, onAccepted?: () => Promise<void>) => ApproverSettler | undefined;
 }
 
 type ApproverSettler = Pick<Settler, 'settleRefund' | 'settleCredit'> & { approver: string };
@@ -113,9 +116,22 @@ async function overCap(visitors: Visitors, visitor: string): Promise<Response | 
   );
 }
 
+function publicOutcome(outcome: Outcome): Outcome {
+  const shown = sandboxOutcome(outcome);
+  if (
+    shown.ok ||
+    shown.refused ||
+    [RECORDED, SANDBOX_DISABLED].includes(shown.message) ||
+    OWN_WORDS.test(shown.message)
+  )
+    return shown;
+  return { ...shown, message: UNKNOWN_FAILURE };
+}
+
 async function sendCounted(
   { lock, visitors }: SettleConfig,
   visitor: string,
+  count: () => Promise<void>,
   send: () => Promise<Outcome | Response>,
 ): Promise<Response> {
   let unanswered = false;
@@ -128,8 +144,8 @@ async function sendCounted(
         const outcome = await send();
         if (outcome instanceof Response) return outcome;
         unanswered = !outcome.ok && outcome.unanswered === true;
-        if (wasSent(outcome)) await visitors.note(countKey(visitor)).catch(() => undefined);
-        return reply(200, outcome);
+        if (wasSent(outcome)) await count();
+        return reply(200, publicOutcome(outcome));
       },
       false,
       () => unanswered,
@@ -168,9 +184,13 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
       ? issued.includes(String(action.customerId))
       : actionsOf(item).some((a) => a.kind === 'refund');
   if (!offered) return refuse(409, 'The desk does not offer that action for this deposit.');
-  const settler = deps.settler(item, asked.postQuantum === true);
+  const note = noteOnce(config.visitors, countKey(visitor));
+  const count = async (): Promise<void> => {
+    await Promise.all([note(), config.visitors.approved().catch(() => undefined)]);
+  };
+  const settler = deps.settler(item, asked.postQuantum === true, count);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
-  const work = sendCounted(config, visitor, async () => {
+  const work = sendCounted(config, visitor, count, async () => {
     const now = await deps.reread(item);
     if (!mayChoose(now, settler.approver, action))
       return refuse(
@@ -193,17 +213,19 @@ export function liveSettler(
     networkPassphrase: Networks.TESTNET,
     treasury,
   });
-  return (item, postQuantum) => {
+  return (item, postQuantum, onAccepted) => {
     const approver = setting(env, 'TEST_MODE_APPROVER_SECRET');
     if (approver === undefined) return undefined;
     const signer = Keypair.fromSecret(approver);
-    if (!postQuantum) return { ...createSettler({ ...access(), signer }), approver: signer.publicKey() };
+    const accepted = onAccepted && { onAccepted };
+    if (!postQuantum) return { ...createSettler({ ...access(), ...accepted, signer }), approver: signer.publicKey() };
     const secret = setting(env, 'TEST_MODE_PQ_SECRET');
     if (secret === undefined) return undefined;
     const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(secret, 'hex')).publicKey).toString('hex');
     if (!pqApproverMatches(pqApprover, publicKey)) return undefined;
     const pq = createPqSettler({
       ...access(),
+      ...accepted,
       signer,
       key: { publicKey, secret },
       amount: item.deposit.amount,

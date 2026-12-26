@@ -1,6 +1,9 @@
 extern crate std;
 
-use super::{DOMAIN, Fixture, MINIMUM, Outcome, age_ledger, assert_kept, burner, nonce, refused};
+use super::{
+    DOMAIN, Fixture, MINIMUM, Outcome, age_ledger, age_part_way, assert_instance_full, assert_kept,
+    burner, nonce, refused,
+};
 use crate::{
     ACTION_CREDIT, ACTION_REFUND, CreditedPq, Error, Key, PQ_CONTEXT, PqKey, PqSignature,
     RefundedPq, Settlement, Treasury, approval_message,
@@ -108,6 +111,7 @@ fn a_listed_post_quantum_key_refunds_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &refund_of(&f, 300));
     pq_refund(&f, 1, &key, &signature).unwrap();
+    assert!(f.env.auths().is_empty());
     let event = RefundedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
@@ -129,6 +133,7 @@ fn a_listed_post_quantum_key_credits_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &credit_of(&f, 300, 43));
     pq_credit(&f, 1, &signature, 43).unwrap();
+    assert!(f.env.auths().is_empty());
     let event = CreditedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
@@ -270,6 +275,15 @@ fn a_listed_key_survives_the_default_ttl() {
     age_ledger(&f);
     let signature = sign(&f.env, 2, &refund_of(&f, 200));
     pq_refund(&f, 2, &key, &signature).unwrap();
+}
+
+#[test]
+fn a_post_quantum_settlement_extends_the_instance() {
+    let (f, key) = listed();
+    age_part_way(&f);
+    let signature = sign(&f.env, 1, &refund_of(&f, 300));
+    pq_refund(&f, 1, &key, &signature).unwrap();
+    assert_instance_full(&f);
 }
 
 #[test]

@@ -25,6 +25,7 @@ import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import {
   guarded,
   burnWasSent,
+  noteOnce,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
   VISITOR_DAILY,
@@ -294,7 +295,10 @@ async function sharedRefusal(deps: TestPaymentDeps): Promise<Response | undefine
       wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n),
     );
   if (newest !== undefined && newest + GAP_BLOCKS > head)
-    return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
+    return limit(
+      'All visitors share one test payment every 10 minutes, and one was just sent.',
+      wait(newest + GAP_BLOCKS),
+    );
   if ((await deps.balance()) < MIN_BALANCE)
     return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
   return undefined;
@@ -326,15 +330,16 @@ async function send(
     maxFee,
   });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
+  const count = noteOnce(gate, visitor);
   let txHash: Hex;
   try {
-    txHash = await guarded(gate, () => deps.send(plan.call), true);
+    txHash = await guarded(gate, () => deps.send(plan.call, count), true);
   } catch (error) {
     if (error instanceof SendBusy) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
-    if (burnWasSent(error)) await gate.note(visitor).catch(() => undefined);
+    if (burnWasSent(error)) await count();
     throw error;
   }
-  await gate.note(visitor).catch(() => undefined);
+  await count();
   clearUntil = 0;
   const body: TestPayment = {
     txHash,
@@ -347,6 +352,10 @@ async function send(
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
   const lookups = { first: '', max: DAY_LIMIT };
-  const strays = liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS, lookups);
+  const strays = liveStrays(config, env, {
+    budget: STRAY_SCAN_BUDGET,
+    recentLedgers: STRAY_SCAN_LEDGERS,
+    lookups,
+  });
   return liveRefill(env, strays, RECEIPT_TIMEOUT_MS);
 }

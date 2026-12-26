@@ -1,6 +1,7 @@
 import { custom, decodeFunctionData, getAddress, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
+import { BurnSentError } from '../burn/send.ts';
 import { depositAddress } from './address.ts';
 import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
 import { evmSweeps, MIN_SWEEP, MIN_SWEEP_GAS } from './sweep.ts';
@@ -13,7 +14,7 @@ const factory = {
 const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
 const factoryAbi = parseAbi(['function sweep(uint64 customerId) returns (uint256 amount)']);
 
-function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n) {
+function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable = true) {
   const calls: { to: string; data: Hex }[] = [];
   const sent: Hex[] = [];
   const transport = custom({
@@ -26,7 +27,10 @@ function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n) {
         eth_call: toHex(balance, { size: 32 }),
         eth_getBalance: toHex(eth),
         eth_sendRawTransaction: HASH,
-        eth_getTransactionReceipt: receiptOf(HASH, status),
+        eth_blockNumber: '0x1',
+        ...(readable
+          ? { eth_getTransactionReceipt: receiptOf(HASH, status) }
+          : { eth_getTransactionByHash: { hash: HASH } }),
       };
       return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
     },
@@ -68,6 +72,10 @@ describe('evmSweeps', () => {
   it('reports enough gas at the floor and not one wei under it', async () => {
     await expect(sweeps(fakeChain(0n, '0x1', MIN_SWEEP_GAS)).enoughGas?.()).resolves.toBe(true);
     await expect(sweeps(fakeChain(0n, '0x1', MIN_SWEEP_GAS - 1n)).enoughGas?.()).resolves.toBe(false);
+  });
+
+  it('says the sweep may have been sent when its receipt cannot be read', async () => {
+    await expect(sweeps(fakeChain(0n, '0x1', 10n ** 18n, false)).sweep(43n)).rejects.toBeInstanceOf(BurnSentError);
   });
 
   it('throws when the sweep is mined as a failure', async () => {

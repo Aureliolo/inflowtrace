@@ -21,8 +21,9 @@ import {
 } from './test-payment.ts';
 import { TEST_PATH } from './routes.ts';
 import { readSpans } from './refill.ts';
-import { transfersRpc } from './testing.ts';
+import { memoryStorage, transfersRpc } from './testing.ts';
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -271,7 +272,10 @@ describe('the public test payment route', () => {
     const response = await ask(d);
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('12');
-    expect(await response.json()).toEqual({ error: 'One test payment every 10 minutes.', retryAfter: 12 });
+    expect(await response.json()).toEqual({
+      error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+      retryAfter: 12,
+    });
     expect(d.send).not.toHaveBeenCalled();
     forgetLimit();
     const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
@@ -420,6 +424,23 @@ describe('the public test payment route', () => {
     log.mockRestore();
   });
 
+  it.each([
+    ['stays counted while its receipt is awaited', () => new Promise<typeof HASH>(() => undefined)],
+    ['is counted once after it lands', () => Promise.resolve(HASH)],
+  ])('counts the sender as soon as the burn hash is known: one that %s', async (_name, receipt) => {
+    const gate = new SendLock(memoryStorage(), () => 1_000_000);
+    const send = vi.fn(async (_call: BurnCall, sent?: () => Promise<void>) => {
+      await sent?.();
+      return receipt();
+    });
+    const answer = handleTestPayment(post('{}'), deps({ send }), { ...config, gate });
+    await vi.waitFor(async () => {
+      expect(await gate.visits('unknown')).toBe(1);
+    });
+    await Promise.race([answer, sleep(10)]);
+    expect(await gate.visits('unknown')).toBe(1);
+  });
+
   it('counts nothing and keeps no gap when the send fails before any receipt wait', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
@@ -551,7 +572,11 @@ describe('asking whether a test payment can be sent', () => {
     [
       'the gap',
       { visitorBurns: () => Promise.resolve([HEAD - 20n]) },
-      { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 360 },
+      {
+        status: 429,
+        error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+        retryAfter: 360,
+      },
     ],
     [
       'the shared limit',

@@ -461,6 +461,9 @@ describe('inflowtrace CLI', () => {
     expect(Buffer.from(ml_dsa44.keygen(Buffer.from(pqSecret, 'hex')).publicKey).toString('hex')).toBe(pq['publicKey']);
     for (const file of [key, pq]) expect(Object.keys(file).sort()).toEqual(['note', 'publicKey']);
     expect(write.mock.calls.filter(([path]) => !String(path).startsWith(tmpdir())).join('\n')).not.toContain(secret);
+    expect(write.mock.calls.filter(([path]) => !String(path).startsWith(tmpdir())).join('\n')).not.toContain(pqSecret);
+    const deploys = exec.mock.calls.filter(([, args]) => args[0] === 'contract' && args[1] === 'deploy');
+    expect(deploys).toHaveLength(2);
     expect(fetch).toHaveBeenCalledWith(
       `https://friendbot.stellar.org/?addr=${pair.publicKey()}`,
       expect.objectContaining({ method: 'POST' }),
