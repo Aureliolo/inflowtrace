@@ -58,8 +58,11 @@ describe('the fee, finality and token of a plan', () => {
   });
 
   it('refuses a fast fee that can leave less than the minimum, also with no threshold given', () => {
-    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
-    expect(codes(good({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(goodOwn({ amount: '1', maxFee: '0.5', minFinalityThreshold: 1000 }), own)).toEqual([
+      'MAX_FEE_BELOW_MINIMUM',
+    ]);
+    expect(codes(goodOwn({ amount: '1', maxFee: '0.5' }), own)).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual([]);
   });
 
   it('accepts a fee that leaves the minimum, and any fee on a standard transfer', () => {
@@ -142,11 +145,32 @@ describe('checkBurn', () => {
     expect(codes(good({ amount: '0.000' }))).toEqual(['AMOUNT_ZERO']);
   });
 
-  it('refuses AMOUNT_BELOW_MINIMUM just under what the desk attributes, and accepts the minimum', () => {
-    expect(codes(good({ amount: '0.999999' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
-    expect(codes(good({ amount: '0.1' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
-    expect(codes(good({ amount: formatUsdc(MIN_ATTRIBUTABLE) }))).toEqual([]);
-    expect(codes(goodOwn({ amount: '0.5' }), own)).toEqual(['AMOUNT_BELOW_MINIMUM']);
+  it('refuses AMOUNT_BELOW_MINIMUM only on the inflowtrace route, where the desk is', () => {
+    expect(codes(goodOwn({ amount: '0.999999' }), own)).toEqual(['AMOUNT_BELOW_MINIMUM']);
+    expect(codes(goodOwn({ amount: formatUsdc(MIN_ATTRIBUTABLE) }), own)).toEqual([]);
+    expect(codes(good({ amount: '0.1' }))).toEqual([]);
+  });
+
+  it('warns about first bytes that are not zero and about extra bytes, which the forwarder ignores', () => {
+    const marked = new Uint8Array(buildHookData({ recipient: C }));
+    marked.set([99, 99]);
+    const tail = new Uint8Array([...buildHookData({ recipient: C }), 1, 2, 3]);
+    for (const [hookData, code] of [
+      [marked, 'HOOK_PADDING_IGNORED'],
+      [tail, 'HOOK_EXTRA_IGNORED'],
+    ] as const) {
+      const result = checkBurn(good({ hookData }), fwd);
+      expect([result.ok, result.warnings.map((w) => w.code)]).toEqual([true, [code]]);
+    }
+    expect(codes(good({ hookData: marked.subarray(0, -1) }))).toEqual(['HOOK_MALFORMED']);
+    expect(codes(good({ hookData: tail.subarray(0, 40) }))).toEqual(['HOOK_MALFORMED']);
+  });
+
+  it('warns about a source domain Circle does not list, and about more than one burn can hold', () => {
+    const warned = (over: Partial<BurnPlan>) => checkBurn(good(over), fwd).warnings.map((w) => w.code);
+    expect(warned({ sourceDomain: 99 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    expect(warned({ amount: '10000000.000001' })).toEqual(['AMOUNT_OVER_BURN_LIMIT']);
+    expect(warned({ amount: '10000000' })).toEqual([]);
   });
 
   it('refuses AMOUNT_INVALID', () => {
@@ -200,7 +224,12 @@ describe('checkBurn', () => {
     for (const r of result.refusals) expect([r.message, r.fix].every((s) => s.length > 0)).toBe(true);
   });
 
-  it('warns about a trustline for a G recipient without refusing', () => {
+  it('refuses a plan that says the account has no trustline', () => {
+    const plan = good({ hookData: buildHookData({ recipient: G }), hasTrustline: false });
+    expect(codes(plan)).toEqual(['TRUSTLINE_MISSING']);
+  });
+
+  it('warns about an unknown trustline for a G recipient without refusing', () => {
     const plan = good({ hookData: buildHookData({ recipient: G }) });
     const result = checkBurn(plan, fwd);
     expect(result.ok).toBe(true);
@@ -391,7 +420,8 @@ describe('the wallet sentence for a wrong mintRecipient', () => {
 
 describe('checkTrustline', () => {
   it('only concerns G addresses and a missing trustline', () => {
-    expect(checkTrustline(G, false)?.code).toBe('TRUSTLINE_REQUIRED');
+    expect(checkTrustline(G, false)?.code).toBe('TRUSTLINE_MISSING');
+    expect(checkTrustline(G, undefined)?.code).toBe('TRUSTLINE_REQUIRED');
     expect(checkTrustline(G, true)).toBeUndefined();
     expect(checkTrustline(M, false)).toBeUndefined();
     expect(checkTrustline(C, undefined)).toBeUndefined();

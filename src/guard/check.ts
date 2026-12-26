@@ -2,7 +2,7 @@ import { Asset, Networks, StrKey } from '@stellar/stellar-sdk/base';
 import { FAST_FINALITY, STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
-import { parseCustomerHook, parseHookData } from './hook.ts';
+import { parseCustomerHook, parseForwarderHook } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
 
@@ -13,6 +13,13 @@ export const FORWARDERS: Record<Network, string> = {
   testnet: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
   mainnet: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
 };
+
+// Circle's supported domains page. Noble (4) is left out: it has only CCTP V1, which cannot reach Stellar.
+const CCTP_DOMAINS = new Set([
+  0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 25, 26, 27, 28, 29, 30, 31, 32, 33, 37,
+]);
+
+const BURN_LIMIT_USDC = 10_000_000n;
 
 const usdcContract = (network: Network): string =>
   new Asset('USDC', STELLAR_USDC_ISSUER[network]).contractId(
@@ -39,7 +46,7 @@ export type Route = { kind: 'inflowtrace'; receiver: string } | { kind: 'forward
 
 export type LiveFacts = { network: Network; id: string } & (
   | { kind: 'account'; exists: boolean; trustline?: { authorized: boolean; room: bigint } }
-  | { kind: 'contract'; exists: boolean | 'not looked up' }
+  | { kind: 'contract'; exists: boolean }
 );
 
 export type RefusalCode =
@@ -81,7 +88,15 @@ interface Finding<C extends string> {
 
 type Refusal = Finding<RefusalCode>;
 export type Warning = Finding<
-  'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN' | 'BURN_TOKEN_UNCHECKED' | 'UNKNOWN_FIELD' | 'CONTRACT_NOT_LOOKED_UP'
+  | 'TRUSTLINE_REQUIRED'
+  | 'ISSUED_IDS_NOT_GIVEN'
+  | 'BURN_TOKEN_UNCHECKED'
+  | 'UNKNOWN_FIELD'
+  | 'CONTRACT_NOT_LOOKED_UP'
+  | 'SOURCE_DOMAIN_UNKNOWN'
+  | 'AMOUNT_OVER_BURN_LIMIT'
+  | 'HOOK_PADDING_IGNORED'
+  | 'HOOK_EXTRA_IGNORED'
 >;
 
 export interface CheckResult {
@@ -90,16 +105,15 @@ export interface CheckResult {
   warnings: Warning[];
 }
 
-export function checkTrustline(recipient: string, hasTrustline: boolean | undefined): Warning | undefined {
+export function checkTrustline(
+  recipient: string,
+  hasTrustline: boolean | undefined,
+): Finding<'TRUSTLINE_MISSING'> | Finding<'TRUSTLINE_REQUIRED'> | undefined {
   if (!StrKey.isValidEd25519PublicKey(recipient) || hasTrustline === true) return undefined;
-  return {
-    code: 'TRUSTLINE_REQUIRED',
-    message:
-      hasTrustline === false
-        ? 'The recipient account has no USDC trustline.'
-        : 'The recipient account may have no USDC trustline.',
-    fix: 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.',
-  };
+  const fix = 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.';
+  return hasTrustline === false
+    ? { code: 'TRUSTLINE_MISSING', message: 'The recipient account has no USDC trustline.', fix }
+    : { code: 'TRUSTLINE_REQUIRED', message: 'The recipient account may have no USDC trustline.', fix };
 }
 
 function uncheckedCustomer(plan: BurnPlan, customerId: bigint | undefined): Warning[] {
@@ -189,7 +203,7 @@ const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
 const stellarUnits = (whole = '', fraction = ''): bigint =>
   BigInt(whole + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS));
 
-function checkAmount(plan: BurnPlan): Refusal[] {
+function checkAmount(plan: BurnPlan, desk: boolean): Refusal[] {
   const match = DECIMAL.exec(plan.amount);
   if (!match) {
     return [
@@ -204,7 +218,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   const fraction = match[2] ?? '';
   if (/^0*$/.test((match[1] ?? '') + fraction)) {
     refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
-  } else if (stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
+  } else if (desk && stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
     refusals.push({
       code: 'AMOUNT_BELOW_MINIMUM',
       message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
@@ -222,7 +236,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   return refusals;
 }
 
-function checkMaxFee(plan: BurnPlan): Refusal[] {
+function checkMaxFee(plan: BurnPlan, desk: boolean): Refusal[] {
   if (plan.maxFee === undefined) return [];
   const fee = DECIMAL.exec(plan.maxFee);
   const decimals = decimalsFor(plan.sourceDomain);
@@ -249,7 +263,7 @@ function checkMaxFee(plan: BurnPlan): Refusal[] {
     ];
   }
   const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
-  if (slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE) return [];
+  if (!desk || slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE) return [];
   return [
     {
       code: 'MAX_FEE_BELOW_MINIMUM',
@@ -311,9 +325,30 @@ function unknownFields(plan: BurnPlan, route: Route): Warning[] {
   }));
 }
 
+function outsideCircle(plan: BurnPlan): Warning[] {
+  const warnings: Warning[] = [];
+  if (!CCTP_DOMAINS.has(plan.sourceDomain)) {
+    warnings.push({
+      code: 'SOURCE_DOMAIN_UNKNOWN',
+      message: `Source domain ${String(plan.sourceDomain)} is not a CCTP domain the guard knows.`,
+      fix: "Compare sourceDomain with Circle's list of supported domains.",
+    });
+  }
+  const amount = DECIMAL.exec(plan.amount);
+  if (amount && stellarUnits(amount[1], amount[2]) > stellarUnits(String(BURN_LIMIT_USDC))) {
+    warnings.push({
+      code: 'AMOUNT_OVER_BURN_LIMIT',
+      message:
+        "Circle's limit per burn is 10,000,000 USDC on Ethereum and Base, as read on 26 December 2026, so this burn must be split.",
+      fix: 'Send it as several smaller burns.',
+    });
+  }
+  return warnings;
+}
+
 function liveRefusal(plan: BurnPlan, live: LiveFacts): Refusal | undefined {
   if (live.kind === 'contract') {
-    if (live.exists !== false) return undefined;
+    if (live.exists) return undefined;
     return {
       code: 'CONTRACT_NOT_FOUND',
       message: `There is no contract at ${live.id} on ${live.network}.`,
@@ -355,11 +390,11 @@ function checkLive(plan: BurnPlan, id: string | undefined, facts: LiveFacts | un
   const live = facts?.id === id && facts?.network === plan.network ? facts : undefined;
   const refusal = live && liveRefusal(plan, live);
   const warnings: Warning[] =
-    live?.kind === 'contract' && live.exists === 'not looked up'
+    !live && plan.network === 'mainnet' && id !== undefined && StrKey.isValidContract(id)
       ? [
           {
             code: 'CONTRACT_NOT_LOOKED_UP',
-            message: `The contract ${live.id} was not looked up on ${live.network}, so it may not exist.`,
+            message: `The contract ${id} was not looked up on mainnet, so it may not exist.`,
             fix: 'Check on a Stellar explorer that the contract is deployed.',
           },
         ]
@@ -372,10 +407,35 @@ export const accountOf = (recipient: string): string =>
     ? StrKey.encodeEd25519PublicKey(StrKey.decodeMed25519PublicKey(recipient).subarray(0, 32))
     : recipient;
 
-function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; customerId?: bigint | undefined } {
-  const parsed = parseHookData(plan.hookData);
+function ignoredBytes(padding: boolean, extra: boolean): Warning[] {
+  const warnings: Warning[] = [];
+  if (padding) {
+    warnings.push({
+      code: 'HOOK_PADDING_IGNORED',
+      message: 'The first 24 bytes of the hook data are not zero. The forwarder ignores these bytes.',
+      fix: 'Set them to zero, as Circle advises.',
+    });
+  }
+  if (extra) {
+    warnings.push({
+      code: 'HOOK_EXTRA_IGNORED',
+      message: 'The bytes after the recipient are not a customer number. The forwarder ignores them.',
+      fix: 'Leave them out unless your own system reads them.',
+    });
+  }
+  return warnings;
+}
+
+function checkHook(plan: BurnPlan): {
+  refusals: Refusal[];
+  warnings: Warning[];
+  recipient?: string;
+  customerId?: bigint | undefined;
+} {
+  const { parsed, padding, extra } = parseForwarderHook(plan.hookData);
   if (!parsed.ok) {
     return {
+      warnings: [],
       refusals: [
         {
           code: 'HOOK_MALFORMED',
@@ -446,7 +506,7 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
       ),
     );
   }
-  return { refusals, recipient: accountOf(recipient), customerId };
+  return { refusals, warnings: ignoredBytes(padding, extra), recipient: accountOf(recipient), customerId };
 }
 
 export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): CheckResult {
@@ -473,8 +533,9 @@ export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): Chec
     });
   }
   const token = checkBurnToken(plan);
-  refusals.push(...checkAmount(plan), ...checkMaxFee(plan), ...token.refusals);
-  const extra = [...token.warnings, ...unknownFields(plan, route)];
+  const desk = route.kind === 'inflowtrace';
+  refusals.push(...checkAmount(plan, desk), ...checkMaxFee(plan, desk), ...token.refusals);
+  const extra = [...outsideCircle(plan), ...token.warnings, ...unknownFields(plan, route)];
   if (route.kind === 'inflowtrace') {
     const live = checkLive(plan, route.receiver, facts);
     refusals.push(...checkReceiverRoute(plan, route.receiver), ...live.refusals);
@@ -498,11 +559,13 @@ export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): Chec
   const hook = checkHook(plan);
   const live = checkLive(plan, hook.recipient, facts);
   refusals.push(...hook.refusals, ...live.refusals);
-  const warning =
+  const trustline =
     hook.recipient === undefined || live.account ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
+  if (trustline?.code === 'TRUSTLINE_MISSING') refusals.push(trustline);
   const warnings = [
     ...uncheckedCustomer(plan, hook.customerId),
-    ...(warning ? [warning] : []),
+    ...(trustline?.code === 'TRUSTLINE_REQUIRED' ? [trustline] : []),
+    ...hook.warnings,
     ...live.warnings,
     ...extra,
   ];
