@@ -1,6 +1,6 @@
 import './polyfill.ts';
 import * as freighter from '@stellar/freighter-api';
-import { rpc } from '@stellar/stellar-sdk';
+import { Networks, rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
@@ -146,7 +146,6 @@ const readers = Object.fromEntries(
     evmReader(name, receiver, { transport: sourceTransport(name) }),
   ]),
 ) as Record<ChainName, TimedReader>;
-const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 let tab: 'open' | 'done' = 'open';
 let selected: string | undefined;
 let detail = false;
@@ -392,7 +391,7 @@ const hooks: DecisionHooks = {
       new rpc.Server(TESTNET_RPC),
       treasury,
       wallet?.status === 'approver' ? wallet.address : approverOf(config.deployments, treasury),
-      TESTNET_PASSPHRASE,
+      Networks.TESTNET,
     );
   },
   approve: (action) => void approve(action),
@@ -686,7 +685,7 @@ async function connect(fromCard = false): Promise<void> {
   if (button) button.disabled = true;
   looking = true;
   drawCards();
-  wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
+  wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
   looking = false;
   showWallet();
   if (fromCard && wallet.status === 'missing') byId('wallet-status').replaceChildren();
@@ -724,7 +723,7 @@ async function approve(action: StrayAction): Promise<void> {
       createSettler({
         server: new rpc.Server(TESTNET_RPC),
         signer: key,
-        networkPassphrase: TESTNET_PASSPHRASE,
+        networkPassphrase: Networks.TESTNET,
         treasury: settlingTreasury(item.deposit, config.deployments),
       }),
     flying,

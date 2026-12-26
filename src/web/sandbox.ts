@@ -400,8 +400,8 @@ export function mountSandbox(
         }
         onMine(payment, true);
       }
-      if (arrivals.length > 0) saveMine(sessionStorage, mine);
       if (arrivals.length > 0) {
+        saveMine(sessionStorage, mine);
         landed = arrivals;
         const first = arrivedHtml(arrivals, items, read.view.treasury).fresh.find((tx) =>
           cards?.some((c) => c.deposit.txHash === tx),
