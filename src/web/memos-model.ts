@@ -2,6 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { escapeHtml } from '../desk/html.ts';
 import { check } from '../memos/check.ts';
 import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Network, type Payment } from '../memos/horizon.ts';
+import { oddMemos, STROOP } from '../memos/odd.ts';
 import { historyOf, printable, type Owner } from '../memos/owner.ts';
 import { historiesBySender, ownerFrom, readSender, type SenderRead } from '../memos/rows.ts';
 import {
@@ -48,6 +49,7 @@ export interface MemoRead {
   readonly now: number;
   readonly deposits: readonly Payment[];
   readonly owners: ReadonlyMap<bigint, Owner | 'failed'>;
+  readonly oddSent?: ReadonlyMap<bigint, SenderRead>;
   readonly oldestAt?: string;
   readonly capped: boolean;
   readonly limited?: boolean;
@@ -159,7 +161,18 @@ export async function readMemos(
       read = { ...read, unreached: true };
     }
   }
-  return update({ phase: 'done' });
+  const oddSent = new Map<bigint, SenderRead>();
+  for (const { deposit, digits } of oddMemos(week) ?? []) {
+    if (!current()) return read;
+    if (!digits || requests >= budget) continue;
+    try {
+      oddSent.set(deposit.token, await readSender(ledger, account, deposit, STROOP));
+    } catch {
+      read = { ...read, unreached: true };
+      if (status === 429) break;
+    }
+  }
+  return update({ phase: 'done', oddSent });
 }
 
 const count = (n: number): string => n.toLocaleString('en-GB');
@@ -432,7 +445,7 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (failed(read) && read.deposits.length === 0) return notes;
   const odd =
     read.phase === 'checking' || read.phase === 'done'
-      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network))
+      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network), read.oddSent)
       : '';
   return `${notes}${depositsHtml(read, panel)}${odd}${checkHtml(read)}`;
 }

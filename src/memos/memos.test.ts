@@ -201,6 +201,52 @@ describe('what the sender history can carry', () => {
   });
 });
 
+describe('memos lists deposits whose memo does not fit', () => {
+  const sent: Sent[] = [
+    { memo: '399245431', amount: '0.3000000', asset: 'USDC', day: 10 },
+    ...Array.from({ length: 500 }, (_, i) => ({ from: BOB, memo: String(100_000_000 + (i % 50)), day: 19 })),
+    { memo: '3992454321', amount: '20.1372045', asset: 'USDC' },
+  ];
+
+  it('names a possible owner from a payment under 1 unit', async () => {
+    const { code, out } = await runMemos([DESK], ledger(sent).io);
+    expect(code).toBe(0);
+    expect(out).toContain('memo that does not fit: "3992454321" has 10 digits, almost every number here has 9');
+    expect(out).toContain(
+      "possible owner: this sender's only 9 digit number before was 399245431, one typo away. A person confirms.",
+    );
+    expect(out).toContain('1 deposit with a memo that does not fit from 2026-12-16 up to 2026-12-23.');
+  });
+
+  it('adds oddMemos to the JSON beside deposits', async () => {
+    const { out } = await runMemos([DESK, '--json'], ledger(sent).io);
+    expect(JSON.parse(out)).toMatchObject({
+      deposits: [],
+      oddMemos: [
+        {
+          account: DESK,
+          amount: '20.1372045',
+          asset: 'USDC',
+          sender: ALICE,
+          memo: '3992454321',
+          digits: 10,
+          usualDigits: 9,
+          possibleOwner: '399245431',
+          oneTypo: true,
+          transaction: 'tx501',
+        },
+      ],
+    });
+  });
+
+  it('asks the sender of a word memo it cannot name, and counts no small payment as a missing memo', async () => {
+    const words = [...sent.slice(1, -1), { from: CAROL, memo: 'kraken' }, { from: CAROL, amount: '0.3000000' }];
+    const { out } = await runMemos([DESK], ledger(words).io);
+    expect(out).toContain('memo that does not fit: "kraken" is not a number\n  no owner named: ask the sender');
+    expect(out).toContain('0 deposits with no memo');
+  });
+});
+
 describe('memos lists deposits with no memo', () => {
   it('gives each of the four answers', async () => {
     const sent: Sent[] = [
