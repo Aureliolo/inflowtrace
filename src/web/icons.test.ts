@@ -19,6 +19,7 @@ const NAMES: Record<IconName, true> = {
   chev: true,
   gear: true,
   menu: true,
+  memo: true,
   search: true,
   return: true,
   back: true,

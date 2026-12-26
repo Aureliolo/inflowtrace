@@ -30,7 +30,7 @@ export function deskShell(views: DeskViews, sandboxed: boolean): string {
     `
 <p>Public</p>
 <a href="pay.html?id=43&amp;amount=2">${icon('link')}Pay page</a>
-<a href="deposit.html">${icon('search')}Find a deposit</a>
+<a href="deposit.html">${icon('down')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
 </div>` +
@@ -39,9 +39,9 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
     `aria-label="Menu">${icon('menu')}</button>
-<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
     `${icon('search')}</button>
+<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
 <label class="search"><span class="sr">Search customers, invoices, transactions</span>${icon('search')}` +
     `<input id="top-search" type="search" placeholder="Search customers, invoices, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
     `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
@@ -49,11 +49,12 @@ ${THEME_SWITCH}
 ` +
     `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
 ` +
+    `<span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
+` +
     (sandboxed
-      ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
+      ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>`
       : '') +
     `
-<span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
 </header>
 <main class="page" id="main">
 
