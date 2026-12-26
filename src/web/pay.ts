@@ -74,7 +74,7 @@ function start(customerId: string, amount: string): void {
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   const current = (): Session => session ?? { openedAt: Date.now(), held: 0n, base: 0n };
-  let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
+  let network: NetworkId = session?.network ?? sent?.network ?? session?.baseNetwork ?? 'ethereum-sepolia';
   const preferred = (on: NetworkId): Method =>
     phoneQuery.matches && window.ethereum && on !== 'stellar' ? 'wallet' : 'scan';
   let method: Method = preferred(network);
@@ -188,7 +188,7 @@ function start(customerId: string, amount: string): void {
         wallet = { done: 0, busy: paymentOpen, paying: paymentOpen, connected: false, missing: false };
       }
       network = onDisk.network;
-      session = { ...current(), sent };
+      session = { ...current(), network, sent };
       if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
       render();
     }
@@ -272,18 +272,22 @@ function start(customerId: string, amount: string): void {
       open: invoicesOf(config, customerId),
     };
     const askedTx = sent?.tx;
+    const startedOn = networkChanges;
     const polled = await pollOnce(reads, want, session, Date.now());
-    if (polled?.progress) {
-      unreadable.delete(want.network);
-      checkedAt.set(want.network, Date.now());
-    } else unreadable.add(want.network);
-    if (polled) {
-      session = { ...polled.session, sent };
-      save();
-      if (polled.progress && sentNow()?.tx === askedTx) progress = polled.progress;
+    if (startedOn === networkChanges) {
+      if (polled?.progress) {
+        unreadable.delete(want.network);
+        checkedAt.set(want.network, Date.now());
+      } else unreadable.add(want.network);
+      if (polled) {
+        session = { ...polled.session, sent };
+        save();
+        if (polled.progress && sentNow()?.tx === askedTx) progress = polled.progress;
+      }
     }
     if (wallet.account && wallet.balance !== undefined && wallet.balance < payUnits()) void loadBalance(wallet.account);
     render();
+    window.clearTimeout(timer);
     if (progress.stage !== 'credited' && progress.stage !== 'overpaid')
       timer = window.setTimeout(() => void poll(), POLL_MS);
   };
@@ -525,6 +529,8 @@ function start(customerId: string, amount: string): void {
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
+    session = session && { ...session, network };
+    save();
     loadFee();
     void poll();
     render();
@@ -568,6 +574,8 @@ function start(customerId: string, amount: string): void {
         held: base,
         base,
         ...(session?.baseNetwork && { baseNetwork: session.baseNetwork }),
+        ...(session?.bases && { bases: session.bases }),
+        network,
         ...(sent && !sourceMatches(progress, sent.at - CLOCK_MARGIN_MS) && { sent }),
         after: progress.at,
       });
@@ -582,8 +590,10 @@ function start(customerId: string, amount: string): void {
   app.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
+    if (wallet.paying) return;
     method = method === 'scan' ? 'wallet' : 'scan';
     render();
+    document.querySelector<HTMLElement>(`[role="tab"][data-method="${method}"]`)?.focus();
   });
   window.addEventListener('storage', (event) => {
     if (event.key === key || event.key === refusedKey) adopt();

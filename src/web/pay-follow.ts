@@ -54,13 +54,20 @@ export async function pollOnce(
 ): Promise<Polled | undefined> {
   const held = await reads.held(want.network).catch(() => undefined);
   if (held === undefined) return undefined;
-  const switched = previous?.baseNetwork !== undefined && previous.baseNetwork !== want.network;
+  const left = previous?.baseNetwork;
+  const switched = left !== undefined && left !== want.network;
   const known = previous?.ledger === undefined ? undefined : { ...previous, ledger: previous.ledger };
   const startedAt = (latest: number): number =>
     previous?.sent ? Math.max(1, latest - Math.ceil((now - previous.sent.at) / 5000) - LEDGER_MARGIN) : latest;
   const session = known
     ? switched
-      ? { ...known, held, base: held, baseNetwork: want.network }
+      ? {
+          ...known,
+          held,
+          base: known.bases?.[want.network] ?? held,
+          baseNetwork: want.network,
+          bases: { ...known.bases, [left]: known.base },
+        }
       : known
     : await reads.latestLedger().then(
         (ledger): Session & { ledger: number } => ({

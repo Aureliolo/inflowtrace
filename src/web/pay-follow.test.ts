@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { config } from './testing.ts';
 import { pollOnce, readsOf, walletNonce, type Reads, type Want } from './pay-follow.ts';
-import { toStellarUnits, type NetworkId, type Session } from './pay-model.ts';
+import { loadSession, saveSession, toStellarUnits, type NetworkId, type Session } from './pay-model.ts';
 
 const want: Want = {
   requested: toStellarUnits('2'),
@@ -335,6 +335,38 @@ it('does not set a Stellar scan payment aside because of a balance on the Ethere
   );
   const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_090_000);
   expect(later?.progress).toMatchObject({ stage: 'credited', credited: toStellarUnits('2') });
+});
+
+describe('a switch of network and back', () => {
+  const balances = (base: bigint) =>
+    reads({ held: (n: NetworkId) => Promise.resolve(n === 'base-sepolia' ? base : 0n) });
+  const onBase: Want = { ...want, customerId: 43n, network: 'base-sepolia' };
+  const onEthereum: Want = { ...onBase, network: 'ethereum-sepolia' };
+  const reload = (session: Session): Session | undefined => {
+    let raw = '';
+    saveSession({ setItem: (_key, value) => (raw = value) }, 'k', session);
+    return loadSession({ getItem: () => raw }, 'k', 10);
+  };
+
+  it.each([
+    ['in one page', (session: Session) => session],
+    ['with a reload in between', reload],
+  ])('counts a payment sent by QR before the switch, %s', async (_name, carry) => {
+    const picked = await pollOnce(balances(0n), onBase, undefined, 1);
+    const away = await pollOnce(balances(toStellarUnits('2')), onEthereum, picked?.session, 2);
+    const stored = away && carry(away.session);
+    const back = await pollOnce(balances(toStellarUnits('2')), onBase, stored, 3);
+    expect(back?.progress).toEqual({ stage: 'received', received: toStellarUnits('2') });
+  });
+
+  it('still does not count what was there before the network was first picked', async () => {
+    const old = { ledger: 100, openedAt: 1, held: 0n, base: 0n, baseNetwork: 'ethereum-sepolia' as const };
+    const stale = balances(toStellarUnits('5'));
+    const first = await pollOnce(stale, onBase, reload(old), 2);
+    const away = await pollOnce(stale, onEthereum, first?.session, 3);
+    const back = await pollOnce(stale, onBase, away && reload(away.session), 4);
+    expect(back?.progress).toEqual({ stage: 'waiting' });
+  });
 });
 
 describe('a deposit for another invoice of the customer', () => {
