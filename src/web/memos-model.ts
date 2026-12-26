@@ -495,6 +495,7 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
     return `${cut}${notCheckedHtml(read)}${empty('card', `No XLM or USDC deposits ${periodOf(read)}.`)}`;
   const notes = [
     cut,
+    read.phase === 'done' && read.unreached ? message('warn', 'Could not check every sender.', RETRY) : '',
     read.phase === 'busy' ? alertMessage("Stellar's server is busy.", RETRY) : '',
     read.phase === 'offline' ? alertMessage("Could not reach Stellar's server.", RETRY) : '',
     read.limited ? message('info', 'This read used all its sender requests. Some deposits are not checked.') : '',

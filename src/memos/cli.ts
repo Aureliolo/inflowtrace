@@ -376,6 +376,6 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
       return await sendBackResult(account, asked.sendBack, asked, io);
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
-    return { code: 1, out: messageOf(error) };
+    return { code: 1, out: asked.json ? errorJson(messageOf(error)) : messageOf(error) };
   }
 }
