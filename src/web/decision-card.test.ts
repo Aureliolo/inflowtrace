@@ -849,7 +849,7 @@ describe('the faults a trial of the Unmatched page found', () => {
   });
 
   it('keeps a credit approvable when the sender code was not read', () => {
-    const got = read({ ...strong }, { picked: ALICE, check: OK, contract: 'unread' });
+    const got = read(strong, { picked: ALICE, check: OK, contract: 'unread' });
     expect(got.status).not.toContain('Could not check');
     expect(got.off).toBe(false);
   });
