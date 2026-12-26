@@ -1,5 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
+import { U64_MAX } from '../cctp.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 import { lookupRecipient, type LiveIo } from './live.ts';
@@ -18,17 +19,18 @@ function parseRoute(value: unknown): Route {
   throw new TypeError('The route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
 }
 
-function customerId(value: unknown): bigint {
-  if (typeof value === 'number' && !Number.isSafeInteger(value))
-    throw new TypeError('An issuedCustomerIds entry cannot be read exactly as a number. Write it as a string');
-  return BigInt(value as string);
+function customerId(value: unknown, index: number): bigint {
+  if (typeof value === 'string' && /^\d+$/.test(value) && BigInt(value) <= U64_MAX) return BigInt(value);
+  throw new TypeError(`issuedCustomerIds[${String(index)}] must be a whole number in quotes`);
 }
+
+const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   const raw = JSON.parse(json) as Record<string, unknown>;
   const num = (field: string): number => {
     const v = raw[field];
-    if (typeof v !== 'number') throw new TypeError(`The ${field} must be a number`);
+    if (!isWhole(v)) throw new TypeError(`The ${field} must be a whole number`);
     return v;
   };
   const { route, ...fields } = raw;
@@ -41,7 +43,7 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   optional('issuedCustomerIds', issuedCustomerIds, Array.isArray(issuedCustomerIds), 'a list');
   optional('hasTrustline', hasTrustline, typeof hasTrustline === 'boolean', 'true or false');
   optional('maxFee', maxFee, typeof maxFee === 'string', 'a string');
-  optional('minFinalityThreshold', minFinalityThreshold, typeof minFinalityThreshold === 'number', 'a number');
+  optional('minFinalityThreshold', minFinalityThreshold, isWhole(minFinalityThreshold), 'a whole number');
   optional('burnToken', burnToken, typeof burnToken === 'string', 'a string');
   const plan: BurnPlan = {
     ...(fields as Partial<BurnPlan>),
