@@ -41,7 +41,7 @@ interface Signed {
   url: string;
 }
 
-export type FailureKind = 'recorded' | 'disabled' | 'refused' | 'unanswered' | 'failed';
+type FailureKind = 'recorded' | 'disabled' | 'refused' | 'unanswered' | 'failed';
 
 export type Outcome =
   | ({ ok: true } & Signed)
