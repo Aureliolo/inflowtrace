@@ -123,6 +123,53 @@ function settledOnChain(settlements: ScanResult['settlements'], ...deposits: Dep
   });
 }
 
+function refundMint(txHash: string): Reads {
+  const { messageTransmitter, usdc } = CHAINS['base-sepolia'];
+  const log = (address: Hex, topics: unknown, data: Hex): Log => ({
+    address,
+    topics: topics as [Hex, ...Hex[]],
+    data,
+    blockHash: '0x1',
+    blockNumber: 1n,
+    logIndex: 0,
+    transactionHash: EXAMPLE_TX,
+    transactionIndex: 0,
+    removed: false,
+  });
+  const logs = [
+    log(
+      usdc,
+      encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: zeroAddress, to: PAYER } }),
+      encodeAbiParameters([{ type: 'uint256' }], [1n]),
+    ),
+    log(
+      messageTransmitter,
+      encodeEventTopics({
+        abi: [MESSAGE_RECEIVED],
+        eventName: 'MessageReceived',
+        args: { caller: PAYER, nonce: NONCE, finalityThresholdExecuted: 2000 },
+      }),
+      encodeAbiParameters([{ type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes' }], [27, NONCE, '0x']),
+    ),
+  ];
+  return {
+    ...reads(undefined),
+    iris: (url) => Promise.resolve(url.includes('/27?') ? reply(200, { sourceTxHash: txHash }) : reply(404, {})),
+    open: (chain) =>
+      Promise.resolve(
+        chain === 'base-sepolia'
+          ? {
+              block: 1n,
+              logs,
+              head: () => Promise.resolve(1n),
+              sent: () => Promise.resolve([]),
+              balance: () => Promise.resolve(0n),
+            }
+          : undefined,
+      ),
+  };
+}
+
 const shown = async (from: Reads, snapshot: Deposit[] = []): Promise<string> =>
   resultHtml(await lookUp(from, config, EXAMPLE_TX, snapshot));
 
@@ -226,6 +273,8 @@ describe('the lookup', () => {
       `https://sepolia.basescan.org/tx/${EXAMPLE_TX}/${stellar}`,
       'https://sepolia.basescan.org/address/0x22791e2f7230459970DA8c9b8a027c5A52a7f57f',
       'https://',
+      `https://etherscan.io/tx/${EXAMPLE_TX}`,
+      `https://example.com/tx/${EXAMPLE_TX}`,
     ])
       expect(hashInLink(refused)).toBe(refused);
   });
@@ -282,51 +331,13 @@ describe('the lookup', () => {
   it('finds the deposit a refund sent back when only the chain holds it', async () => {
     const txHash = 'c'.repeat(64);
     settledOnChain(new Map([[`6:${NONCE}`, { kind: 'refund', txHash }]]), deposit(999n));
-    const { messageTransmitter, usdc } = CHAINS['base-sepolia'];
-    const log = (address: Hex, topics: unknown, data: Hex): Log => ({
-      address,
-      topics: topics as [Hex, ...Hex[]],
-      data,
-      blockHash: '0x1',
-      blockNumber: 1n,
-      logIndex: 0,
-      transactionHash: EXAMPLE_TX,
-      transactionIndex: 0,
-      removed: false,
-    });
-    const logs = [
-      log(
-        usdc,
-        encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: zeroAddress, to: PAYER } }),
-        encodeAbiParameters([{ type: 'uint256' }], [1n]),
-      ),
-      log(
-        messageTransmitter,
-        encodeEventTopics({
-          abi: [MESSAGE_RECEIVED],
-          eventName: 'MessageReceived',
-          args: { caller: PAYER, nonce: NONCE, finalityThresholdExecuted: 2000 },
-        }),
-        encodeAbiParameters([{ type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes' }], [27, NONCE, '0x']),
-      ),
-    ];
-    const from: Reads = {
-      ...reads(undefined),
-      iris: (url) => Promise.resolve(url.includes('/27?') ? reply(200, { sourceTxHash: txHash }) : reply(404, {})),
-      open: (chain) =>
-        Promise.resolve(
-          chain === 'base-sepolia'
-            ? {
-                block: 1n,
-                logs,
-                head: () => Promise.resolve(1n),
-                sent: () => Promise.resolve([]),
-                balance: () => Promise.resolve(0n),
-              }
-            : undefined,
-        ),
-    };
-    expect(await shown(from)).toContain(`deposit.html?tx=${'b'.repeat(64)}`);
+    expect(await shown(refundMint(txHash))).toContain(`deposit.html?tx=${'b'.repeat(64)}`);
+  });
+
+  it('finds a refunded deposit whose arrival only the saved file still holds', async () => {
+    const txHash = 'c'.repeat(64);
+    settledOnChain(new Map([[`6:${NONCE}`, { kind: 'refund', txHash }]]));
+    expect(await shown(refundMint(txHash), [deposit(999n)])).toContain(`deposit.html?tx=${'b'.repeat(64)}`);
   });
 
   it('never reads a treasury it could not read as not found', async () => {

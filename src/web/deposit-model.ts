@@ -305,7 +305,6 @@ async function stateOf(
 // The most requests at once the public RPC has taken here without answering 429.
 const PARALLEL_READS = 4;
 
-// The current treasuries answer first, so a payment to one of them does not queue behind the earlier ones.
 async function firstOf<T>(
   reads: Reads,
   targets: readonly Target[],
@@ -345,7 +344,7 @@ async function refundedDeposit(
       throw new LookupFailed('rpc-down');
     });
     const key = [...settlements].find(([, settled]) => refunds(settled))?.[0];
-    return deposits.find((d) => settlementKey(d) === key)?.txHash;
+    return [...snapshot, ...deposits].find((d) => settlementKey(d) === key)?.txHash;
   });
 }
 
