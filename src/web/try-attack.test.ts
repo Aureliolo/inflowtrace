@@ -126,6 +126,12 @@ describe('tryAttack', () => {
     expect(html).toContain('docs/deployment.md#attacks-sent-and-refused');
   });
 
+  it('tells each attack in one short line', () => {
+    for (const { story } of TRIES) expect(story.length).toBeLessThanOrEqual(40);
+    for (const told of ['tries to refund twice', 'tries to empty the treasury'])
+      expect(attackPanelHtml()).toContain(told);
+  });
+
   it('gives the RPC server a time limit', () => {
     mountAttacks({ querySelectorAll: () => [], addEventListener: () => undefined } as unknown as HTMLElement, config);
     expect(serverOptions).toContainEqual({ timeout: 20_000 });

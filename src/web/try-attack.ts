@@ -16,21 +16,20 @@ const RPC_TIMEOUT_MS = 20_000;
 export const TRIES: readonly { attack: string; story: string; meaning?: string; unproven?: string }[] = [
   {
     attack: 'settle_refund signed by a key that is not a listed approver',
-    story: 'A thief approves a refund with their own key, which is not an approver.',
+    story: 'A thief approves with their own key.',
   },
   {
     attack: 'settle_refund replayed on a deposit already refunded',
-    story: 'A thief settles a refunded deposit a second time.',
+    story: 'A thief tries to refund twice.',
   },
   {
     attack: 'payout of the whole treasury balance, which holds more than the unrecorded balance',
-    story:
-      'A refund takes no address, so a thief with an approver key tries to pay the whole treasury to an address instead.',
+    story: 'A thief tries to empty the treasury.',
     unproven: 'Either the whole balance is unrecorded, so this proves nothing, or the treasury has lost its cap.',
   },
   {
     attack: 'receive of a delivered message with its nonce changed and its real attestation',
-    story: 'A thief alters a delivered Circle message and keeps its real attestation.',
+    story: 'A thief alters a Circle message.',
     meaning: "Circle's attestation does not match the altered message",
   },
 ];
