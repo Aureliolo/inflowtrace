@@ -165,7 +165,8 @@ function evidenceFor(
 
   const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];
   const memo = deposit.memo?.value;
-  const closeMemo = memo === undefined ? undefined : issued.find((m) => nearMiss(memo, m));
+  const closeMemo =
+    memo === undefined ? undefined : issued.find((m) => !memoIsId(memo, customer.id) && nearMiss(memo, m));
   if (closeMemo !== undefined) {
     found.push({
       kind: 'nearMemo',

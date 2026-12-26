@@ -119,7 +119,7 @@ Of the contract records, the web app, the Worker and `npm run ttl:extend` read o
 4. Build it with `npm run build:web`.
 5. Serve it with `npx vite preview`.
 
-The web build is public. The pay page, the desk and the Find a deposit page each hold the whole `data/customers.json`, with every name, invoice and known sender. Use opaque labels and invoice references and leave `knownSenders` empty, or serve the whole build behind your own login.
+The web build is public. The pay page, the desk and the Find a deposit page each hold the whole `data/customers.json`, with every name, invoice and known sender. Use opaque labels and invoice references and leave `knownSenders` empty. You can serve the whole build behind your own login instead, but that login also stops customers opening pay links.
 
 ## Customers file
 
