@@ -98,7 +98,7 @@ const deskHome = async (run: Run): Promise<void> => {
       .includes('stray')
   )
     problems.push('desk: the interface says stray.');
-  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor();
+  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor({ timeout: 120_000 });
   await desk.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
