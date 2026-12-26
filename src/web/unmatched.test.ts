@@ -167,4 +167,12 @@ describe('a split approval file', () => {
     const view = unmatchedView({ ...strong, disagreement: 'The approvers disagree.' }, facts);
     expect(decisionCard(view, {}, NOW)).toContain('The approvers disagree.');
   });
+
+  it('drops that once the deposit is settled', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'ab'.repeat(32) });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    const view = unmatchedView({ ...done, disagreement: 'The approvers disagree.' }, { ...facts, progress });
+    expect(view.progress).toBeDefined();
+    expect(view).not.toHaveProperty('disagreement');
+  });
 });
