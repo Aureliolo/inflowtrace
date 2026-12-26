@@ -165,6 +165,24 @@ describe('deploy', () => {
     );
   });
 
+  it('says the admin address, and that the identity is new when it made one', () => {
+    const { exec } = fakeStellar({ identityExists: false });
+    const said: string[] = [];
+    deploy(
+      exec,
+      {},
+      '/contracts',
+      () => new Date(),
+      [],
+      APPROVER,
+      undefined,
+      (line) => said.push(line),
+    );
+    expect(said[0]).toBe(
+      `The admin of the new contracts is ${DEPLOYER}, from a new stellar identity inflowtrace-testnet, made and funded just now.`,
+    );
+  });
+
   it('says each contract id and transaction as soon as it exists, even when the deploy then fails', () => {
     const { exec } = fakeStellar({ identityExists: true });
     const failing: Exec = (command, args, cwd) => {
@@ -185,6 +203,7 @@ describe('deploy', () => {
       ),
     ).toThrow('network down');
     expect(said).toEqual([
+      `The admin of the new contracts is ${DEPLOYER}, from the stellar identity inflowtrace-testnet.`,
       `treasury ${TREASURY} deployed in transaction ${'3'.repeat(64)}`,
       `receiver ${RECEIVER} deployed in transaction ${'4'.repeat(64)}`,
     ]);

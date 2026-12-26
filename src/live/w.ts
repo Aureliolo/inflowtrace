@@ -3,7 +3,7 @@ import type { CliResult } from '../result.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { customerOf, unknownOption, usageError } from './args.ts';
 
-export const W_USAGE = 'inflowtrace w <customerId>';
+export const W_USAGE = 'inflowtrace w <customerId> [--deployments <file>]';
 
 export function runW(args: string[], deployments: () => Deployments): CliResult {
   try {

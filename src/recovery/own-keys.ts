@@ -1,9 +1,11 @@
 import approvers from '../../data/approvers.json' with { type: 'json' };
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import relayer from '../../data/sandbox-sender.json' with { type: 'json' };
+import { parseDeployments } from '../deploy/record.ts';
 import { sameAddress } from './address.ts';
 
-const deployers = [deployments.deployer, ...deployments.history.map((d) => d.deployer)];
+const record = parseDeployments(JSON.stringify(deployments));
+const deployers = [record, ...(record.history ?? [])].map((d) => d.deployer);
 
 export const OWN_KEYS: readonly string[] = [relayer.address, relayer.stellar, ...deployers];
 
