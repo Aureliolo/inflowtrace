@@ -19,6 +19,7 @@ import type { Deposit } from '../recovery/types.ts';
 import { viaDepositAddress, type Approver } from '../desk/items.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
+import { root } from '../paths.ts';
 import { plainSettleError, recordedText, type Settler } from './stellar.ts';
 
 export const REFUND_USAGE =
@@ -219,10 +220,10 @@ export interface RefundIo {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
   say: (line: string) => void;
-  demoRecord: string;
 }
 
 const DEFAULT_RECORD = 'refunds.json';
+const DEMO_RECORD = root('test/fixtures/demo/refunds.json');
 
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
   const source = readIfThere(read, path);
@@ -292,7 +293,7 @@ async function execute(
 }
 
 function refundBook(io: RefundIo, file: string, stray: string) {
-  const files = [...new Set([file, DEFAULT_RECORD, io.demoRecord])];
+  const files = [...new Set([file, DEFAULT_RECORD, DEMO_RECORD])];
   const known = new Map(files.map((name) => [name, readRefunds(io.read, name)]));
   return {
     earlier: files.flatMap((name) => known.get(name) ?? []).find((r) => r.stray === stray),
