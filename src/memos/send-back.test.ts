@@ -397,6 +397,7 @@ describe('memos --send-back', () => {
       sent: [DEPOSIT, ...Array.from({ length: times }, () => ({ memo: '7', day: 10 }))],
     });
     expect((await run([], paid(1))).out).not.toContain('Crediting');
+    expect((await run(['--json'], paid(1))).out).not.toContain('Crediting');
     expect((await run([], paid(4))).out).toContain('The sender used memo "7" before. Crediting');
   });
 
