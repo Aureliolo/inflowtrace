@@ -62,7 +62,7 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 
 ### Verify the docs on chain
 
-`npm run verify` checks every transaction that `README.md` and `docs/*.md` link. It needs no key and sends nothing. Each one is looked up on Horizon or a public EVM RPC and must have succeeded. A link under a heading or in a table row that speaks of refused attacks must have failed instead. It also checks that each contract of the current main and Test mode pairs in `data/deployments.json` is on testnet with the recorded wasm hash. It prints one line each and exits 0 only when all are confirmed. A node that does not answer is reported as unread, not as failed.
+`npm run verify` checks every transaction that `README.md` and `docs/*.md` link. It needs no key and sends nothing. Each one is looked up on Horizon or a public EVM RPC and must have succeeded. A link under a heading or in a table row that speaks of refused attacks must have failed instead. Any failed transaction counts as a refusal there, whatever error it gave. It also checks that each contract of the current main and Test mode pairs in `data/deployments.json` is on testnet with the recorded wasm hash. It prints one line each and exits 0 only when all are confirmed. A node that does not answer is reported as unread, not as failed. A reset of Stellar testnet would make the testnet links fail.
 
 ### Attack check
 

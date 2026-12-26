@@ -9,7 +9,7 @@ describe('the transaction link finder', () => {
       `[paid](https://stellar.expert/explorer/testnet/tx/${h('a')}) and a payment that was refused`,
       `[burn](https://sepolia.basescan.org/tx/0x${h('b')}), [main](https://etherscan.io/tx/0x${h('c')})`,
       `[mainnet](https://horizon.stellar.org/transactions/${h('d')}/operations)`,
-      `[contract](https://stellar.expert/explorer/testnet/contract/CDU5) [elsewhere](https://example.com/tx/0x${h('9')})`,
+      `[contract](https://stellar.expert/explorer/testnet/contract/CDU5)`,
       `| The contracts refuse attacks | [again](https://stellar.expert/explorer/public/tx/${h('e')}) |`,
       '## Attacks sent and refused',
       `| A stranger pays | [no](https://stellar.expert/explorer/testnet/tx/${h('f')}) |`,
@@ -29,5 +29,24 @@ describe('the transaction link finder', () => {
       ['stellar-testnet', 'f', true, 1],
       ['stellar-testnet', '1', false, 1],
     ]);
+  });
+
+  it('keeps every explorer link it does not understand, with its address', () => {
+    const odd = [
+      `https://sepolia.etherscan.io/tx/0x${h('a').slice(1)}`,
+      `https://sepolia.etherscan.io/tx/0x${h('a')}a`,
+      `https://stellar.expert/explorer/testnet/tx/${h('a').slice(1)}`,
+      `https://www.etherscan.io/tx/0x${h('b')}`,
+      `https://optimistic.etherscan.io/tx/0x${h('c')}`,
+      `https://testnet.stellarchain.io/transactions/${h('d')}`,
+    ];
+    const ordinary = [
+      'https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos',
+      'https://stellar.expert/explorer/testnet/contract/CDU5',
+      'https://github.com/stellar/stellar-protocol',
+    ];
+    const text = [...odd.map((url) => `[a](${url}).`), ...ordinary].join('\n');
+    const found = citationsIn([{ name: 'README.md', text }]);
+    expect(found.map((c) => [c.network, c.hash])).toEqual(odd.map((url) => ['unknown', url]));
   });
 });
