@@ -214,6 +214,7 @@ describe('the relay route', () => {
   it('refuses a bad hash, an unknown chain, other methods and a visitor over the limit', async () => {
     expect((await call('chain=ethereum-sepolia&tx=nope')).status).toBe(404);
     expect((await call(`chain=mars&tx=${hash}`)).status).toBe(404);
+    expect((await call(`chain=toString&tx=${hash}`)).status).toBe(404);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { method: 'GET' })).status).toBe(404);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { limit: false })).status).toBe(429);
   });

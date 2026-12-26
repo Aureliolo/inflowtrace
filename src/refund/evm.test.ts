@@ -27,7 +27,7 @@ const receipt = (status: string) => ({
   contractAddress: null,
 });
 
-function fakeChain(status = '0x1', readable = true) {
+function fakeChain(status = '0x1', readable = true, fails = '') {
   const calls: { to: string; data: Hex }[] = [];
   const answers: Record<string, unknown> = {
     ...NODE_STUBS,
@@ -39,6 +39,7 @@ function fakeChain(status = '0x1', readable = true) {
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
       if (method === 'eth_call') calls.push((params as { to: string; data: Hex }[])[0] ?? { to: '', data: '0x' });
+      if (method === fails) return Promise.reject(new Error('timed out'));
       return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
     },
   });
@@ -71,6 +72,18 @@ describe('receiveOnEvm', () => {
         transport: fakeChain('0x1', false).transport,
       }),
     ).rejects.toBeInstanceOf(BurnSentError);
+  });
+
+  it.each([
+    ['eth_sendRawTransaction', true],
+    ['eth_estimateGas', false],
+  ])('says the receive may have been sent only when the send itself fails (%s)', async (method, maybe) => {
+    const failed = await receiveOnEvm('base-sepolia', '0x01', '0x02', {
+      env: { EVM_PRIVATE_KEY: KEY },
+      transport: fakeChain('0x1', true, method).transport,
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed instanceof BurnSentError).toBe(maybe);
   });
 
   it('needs EVM_PRIVATE_KEY', async () => {

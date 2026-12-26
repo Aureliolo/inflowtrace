@@ -1,15 +1,17 @@
 import {
   createPublicClient,
   createWalletClient,
+  encodeFunctionData,
   parseAbi,
   type Account,
   type Address,
+  type Chain,
   type Hex,
   type Transport,
 } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
-import { receiptUnread } from '../burn/send.ts';
+import { receiptUnread, sendSigned } from '../burn/send.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { depositAddress, type DepositFactory } from './address.ts';
 
@@ -48,7 +50,8 @@ export interface SweepOptions {
 export function evmSweeps({ chain: name, factory, customerIds, account, transport }: SweepOptions): DepositSweeps {
   const chain = CHAINS[name];
   const client = createPublicClient({ chain: chain.viemChain, transport });
-  const wallet = createWalletClient({ account, chain: chain.viemChain, transport });
+  const viemChain: Chain = chain.viemChain;
+  const wallet = createWalletClient({ account, chain: viemChain, transport });
   return {
     chain: name,
     customerIds,
@@ -61,14 +64,12 @@ export function evmSweeps({ chain: name, factory, customerIds, account, transpor
       }),
     enoughGas: () => hasGas(client, account.address),
     sweep: async (customerId) => {
-      const { request } = await client.simulateContract({
-        account,
-        address: factory.address,
-        abi: factoryAbi,
-        functionName: 'sweep',
-        args: [customerId],
-      });
-      const hash = await wallet.writeContract(request);
+      const call = { abi: factoryAbi, functionName: 'sweep', args: [customerId] } as const;
+      await client.simulateContract({ account, address: factory.address, ...call });
+      const signed = await wallet.signTransaction(
+        await wallet.prepareTransactionRequest({ account, to: factory.address, data: encodeFunctionData(call) }),
+      );
+      const hash = await sendSigned('sweep', client, signed);
       const receipt = await client.waitForTransactionReceipt({ hash }).catch(receiptUnread('sweep', hash));
       if (receipt.status !== 'success') throw new Error(`The sweep transaction ${hash} reverted.`);
       return hash;
