@@ -1,3 +1,4 @@
+import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml } from '../desk/html.ts';
 import { BOM } from '../recovery/format.ts';
 import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
@@ -38,6 +39,18 @@ export function initTheme(): void {
 
 const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
+
+const EXPLORER_HOSTS = new Set(
+  [STELLAR_EXPLORER, ...Object.values(CHAINS).map((c) => c.explorer)].map((url) => new URL(url).hostname),
+);
+
+export function hashInLink(input: string): string {
+  if (!/^https:\/\//i.test(input) || !URL.canParse(input)) return input;
+  const { hostname, pathname } = new URL(input);
+  if (!EXPLORER_HOSTS.has(hostname)) return input;
+  const [hash, ...more] = pathname.split('/').filter((part) => isTxHash(part) || isStellarHash(part));
+  return hash !== undefined && more.length === 0 ? hash : input;
+}
 
 export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
 

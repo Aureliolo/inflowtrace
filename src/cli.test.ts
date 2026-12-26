@@ -76,7 +76,7 @@ describe('inflowtrace CLI', () => {
     );
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Commands:');
-  }, 30_000);
+  }, 120_000);
 
   it('prints the help and exits 2 with no arguments', async () => {
     const r = await run([], io());

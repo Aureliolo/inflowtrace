@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { config } from './testing.ts';
 import { pollOnce, readsOf, walletNonce, type Reads, type Want } from './pay-follow.ts';
-import { toStellarUnits, type NetworkId } from './pay-model.ts';
+import { toStellarUnits, type NetworkId, type Session } from './pay-model.ts';
 
 const want: Want = {
   requested: toStellarUnits('2'),
@@ -335,4 +335,121 @@ it('does not set a Stellar scan payment aside because of a balance on the Ethere
   );
   const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_090_000);
   expect(later?.progress).toMatchObject({ stage: 'credited', credited: toStellarUnits('2') });
+});
+
+describe('a deposit for another invoice of the customer', () => {
+  const open = [
+    { reference: 'INV-4301', amount: 11_000_220n },
+    { reference: 'INV-4302', amount: 13_500_000n },
+  ];
+  const own: Want = { ...want, requested: 11_000_220n, customerId: 43n, network: 'stellar', open };
+  const at = (amount: bigint, ledgerTime: number): ScannedDeposit => ({ ...deposit(43n, amount), ledgerTime });
+  const poll = async (amounts: bigint[], over: Partial<Want> = {}, held = 0n) =>
+    (
+      await pollOnce(
+        reads({
+          held: () => Promise.resolve(held),
+          deposits: () => Promise.resolve(amounts.map((amount, i) => at(amount, 50 + i))),
+        }),
+        { ...own, ...over },
+        { ledger: 1, openedAt: 1, held: 0n, base: 0n },
+        100_000,
+      )
+    )?.progress;
+
+  it.each([[[13_500_000n, 11_000_220n]], [[11_000_220n, 13_500_000n]]])(
+    'is not counted, whichever arrives first: %s',
+    async (amounts) => {
+      expect(await poll(amounts)).toMatchObject({ stage: 'credited', credited: 11_000_220n, received: 11_000_220n });
+    },
+  );
+
+  it('is named while the page keeps asking', async () => {
+    expect(await poll([13_500_000n])).toEqual({ stage: 'waiting', elsewhere: open[1] });
+  });
+
+  it('is not taken for this link while it sits in the deposit address', async () => {
+    const onEvm = { network: 'ethereum-sepolia' as const };
+    expect(await poll([], onEvm, 13_500_000n)).toEqual({ stage: 'waiting' });
+    expect(await poll([13_500_000n], onEvm, 11_000_220n)).toMatchObject({ stage: 'received', received: 11_000_220n });
+  });
+
+  it('counts when it is exactly what the link asks, or the rest of it', async () => {
+    expect(await poll([13_500_000n], { requested: 13_500_000n })).toMatchObject({ stage: 'credited' });
+    expect(await poll([10_000_000n, 13_500_000n], { requested: 23_500_000n })).toMatchObject({ stage: 'credited' });
+  });
+});
+
+describe('money for this link beside another invoice', () => {
+  const open = [{ reference: 'INV-4302', amount: 13_500_000n }];
+  const own: Want = { ...want, requested: 11_000_220n, customerId: 43n, open };
+  const at = (amount: bigint, ledgerTime: number): ScannedDeposit => ({ ...deposit(43n, amount), ledgerTime });
+  const seen = { ledger: 1, openedAt: 1, held: 11_000_220n, base: 0n, receivedAt: 50_000 };
+  const poll = (held: bigint, deposits: ScannedDeposit[], over: Partial<Want> = {}, session: Session = seen) =>
+    pollOnce(
+      reads({ held: () => Promise.resolve(held), deposits: () => Promise.resolve(deposits) }),
+      { ...own, ...over },
+      session,
+      100_000,
+    );
+
+  it('stays received after the sweep when the other invoice was paid from elsewhere', async () => {
+    const polled = await poll(0n, [at(13_500_000n, 60)]);
+    expect(polled?.progress).toMatchObject({ stage: 'received', received: 11_000_220n });
+  });
+
+  it('stays received when the other payment reaches the swept deposit address', async () => {
+    const first = await poll(13_500_000n, []);
+    expect(first?.progress).toMatchObject({ stage: 'received', received: 11_000_220n });
+    expect(first?.session.held).toBe(11_000_220n);
+    const swept = await poll(0n, [at(13_500_000n, 60)], {}, { ...seen, ...first?.session, ledger: 1 });
+    expect(swept?.progress).toMatchObject({ stage: 'received', received: 11_000_220n });
+  });
+
+  const rest: Partial<Want> = { requested: 23_500_000n };
+  const part = { ...seen, held: 10_000_000n };
+
+  it('counts a wallet burn that equals the other invoice', async () => {
+    const polled = await poll(0n, [at(13_500_000n, 60)], { ...rest, burn: 13_500_000n }, part);
+    expect(polled?.progress).toMatchObject({ received: 13_500_000n });
+    expect(polled?.progress).not.toHaveProperty('elsewhere');
+  });
+
+  it('counts the rest while the first part is still in the deposit address', async () => {
+    const polled = await poll(10_000_000n, [at(13_500_000n, 60)], rest, part);
+    expect(polled?.progress).toMatchObject({ received: 13_500_000n, sent: true });
+    expect(polled?.progress).not.toHaveProperty('elsewhere');
+  });
+
+  it('counts the rest that lands before the first part', async () => {
+    const polled = await poll(0n, [at(13_500_000n, 60), at(10_000_000n, 61)], rest, part);
+    expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 23_500_000n });
+  });
+});
+
+describe('a link started again', () => {
+  const at = (amount: bigint, ledgerTime: number): ScannedDeposit => ({ ...deposit(7n, amount), ledgerTime });
+  const again = { ledger: 1, openedAt: 60_000, held: 0n, base: 0n, after: 50_000 };
+  const poll = (deposits: ScannedDeposit[], session = again) =>
+    pollOnce(reads({ deposits: () => Promise.resolve(deposits) }), want, session, 70_000);
+
+  it('does not count the deposit that was already credited', async () => {
+    const polled = await poll([at(20_000_000n, 50)]);
+    expect(polled?.session.after).toBe(50_000);
+    expect(polled?.progress).toEqual({ stage: 'waiting' });
+  });
+
+  it('counts a second payment that landed before the press', async () => {
+    const polled = await poll([at(20_000_000n, 50), at(20_000_000n, 55)]);
+    expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 20_000_000n });
+  });
+
+  it('spends the opening balance on the sweep that carried it, not on the second payment', async () => {
+    const polled = await poll([at(50_000_000n, 40), at(20_000_000n, 50), at(20_000_000n, 55)], {
+      ...again,
+      held: 50_000_000n,
+      base: 50_000_000n,
+    });
+    expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 20_000_000n });
+  });
 });
