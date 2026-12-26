@@ -2,7 +2,7 @@
 
 [![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-Inflowtrace shows whose a deposit likely is when its customer ID is missing or wrong. On Stellar mainnet it lists the deposits that came without an ID. On testnet, for USDC from another chain, a person approves and a contract credits that customer or refunds the sender. It is for a business that credits many customers from one Stellar account, such as an exchange or a wallet.
+Inflowtrace suggests who owns a deposit that arrived with a missing or wrong customer ID. On Stellar mainnet it lists the deposits that came without an ID. On testnet, for USDC from another chain, a person approves and a contract credits that customer or refunds the sender. It is for a business that credits many customers from one Stellar account, such as an exchange or a wallet.
 
 - **Real deposits wait for days.** Of 185 plain Stellar payments we traced to Binance without a nine-digit memo, at least 66 came back to the sender, after a median 67 hours ([list and method](docs/market.md#what-happens-to-such-a-deposit)).
 - **A wrong customer ID, credited to its likely owner.** On testnet, our own 1.35 USDC test payment [arrived](https://stellar.expert/explorer/testnet/tx/5099bf107aa34e5a246f44eea7546fdca63514d08f8b7add69e7b5fdfd425f35) for ID 443, which nobody holds. The desk ranks customer 43 first: one digit off, and the amount matches their recurring demo charge. An approver key signed and the contract [credited 43](https://stellar.expert/explorer/testnet/tx/5460a9319d2dbe92a2e64a973ac8935899ad8b7a50da2c9a6217bd40b27a50c9).
@@ -33,21 +33,21 @@ Its limits:
 
 USDC from another chain almost never names a customer: only [3 of 63,298 deliveries](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder contract did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
 
-Depositors already pay when this happens. Binance kept 1 USDC or 0.004 XLM on each of the 66 returns above. Binance.US takes [5%](docs/market.md). What a trace costs the business is not public.
+Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md). What a trace costs the business is not public.
 
 One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than the 399245431 on its payment 12 minutes before. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. These are plain Stellar payments. The Missing memos page does not flag a wrong digit, and the desk settles only USDC from another chain.
 
-We found five stuck mainnet transfers from other chains, 26.1 USDC. They look like developers testing. Each went to a Stellar address where no contract exists, the largest with [20 USDC](https://stellar.expert/explorer/public/tx/ccffffd34d95b34514f4f4c934bd7c0fa051fb30a7d0196d1ee50da53506f4a3). The guard, our check before sending, refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
+We found five stuck mainnet transfers from other chains, 26.1 USDC. They look like developers testing. Each went to a Stellar address where no contract exists, the largest with 20 USDC. The guard, our check before sending, refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
 
 ## Three links, two minutes
 
 1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit waits for ID 443, which was never issued. The desk ranks Alice Ltd first: its ID 43 is one typo away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link. One press settles it, since 1.35 is under the 1.50 USDC limit. Our server signs with a testnet key. Alice Ltd and its invoices are demo data. The credit moves no USDC, since the treasury already holds it.
    - None waiting? Press "Send test payment", then "Send payment". It arrives in about 1 to 2 minutes.
-   - For two approvers, turn on "Send 2.00 USDC, which needs two approvers", pick one, approve it, then "Approve as second approver" (post-quantum).
+   - For two approvers, press "Send test payment", keep the ID, turn on "Send 2.00 USDC, which needs two approvers" and send. Pick a customer or a refund, approve, then press "Approve as second approver" (post-quantum).
 2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
 
-Test mode is shared by all visitors, so you may meet a limit:
+Test mode is shared, so you may meet a limit:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
 - Five open unmatched deposits at most.
@@ -158,7 +158,7 @@ It does not enforce these:
 
 ## How well the suggestions work
 
-On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775. It was right for 3,745, wrong for 30 and left the rest to a person. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. They are plain Stellar payments, not cross-chain burns, and the rule used only each sender's earlier payments.
+On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775. It was right for 3,745, wrong for 30 and named nobody for the rest. We had not seen those days when we set the rule. Over all the test days, 8 busy senders gave a third of the suggestions. They are plain Stellar payments, not cross-chain burns, and the rule used only each sender's earlier payments.
 
 `npm run eval:ranking` tests harder cases: 216 generated unmatched deposits, 162 of them with an owner ([method](docs/ranking-eval.md)). The desk ranks that owner first in 56% and in the top three in 64%. Where no owner exists, it still names someone in 54% of cases.
 
