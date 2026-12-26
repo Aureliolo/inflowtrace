@@ -1008,11 +1008,15 @@ describe('burns the scan window has left behind', () => {
     expect(receive).toHaveBeenCalledOnce();
   });
 
-  it('treats a bad stored list as empty', async () => {
-    quiet();
+  it.each([
+    ['pending', '', '{"ethereum-sepolia":{"next":"0","pending":[7]}}'],
+    ['unmatched', 'unmatched:', '{'],
+  ])('treats a bad stored %s list as empty and logs it', async (_name, prefix, stored) => {
+    const log = quiet();
     const gate = memory();
-    await gate.remember(main().treasury.id, '{"ethereum-sepolia":{"next":"0","pending":[7]}}');
+    await gate.remember(`${prefix}${main().treasury.id}`, stored);
     await expect(pass(gate, [burn(1)], () => Promise.resolve(ATTESTED as never))).resolves.toHaveBeenCalledOnce();
+    expect(log.mock.calls.flat().join('\n')).toMatch(/pending burns: \w*Error/);
   });
 
   it('keeps a burn whose delivery the network fee ceiling refused', async () => {

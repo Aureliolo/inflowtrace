@@ -779,7 +779,8 @@ async function readDesk(auto: boolean): Promise<boolean> {
     show(current);
     void readSources(current.items);
     return true;
-  } catch {
+  } catch (error) {
+    console.warn(error);
     // Nothing changed, so a repeat failure draws nothing.
     if (repeat) return false;
     const first = current === undefined;
