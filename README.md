@@ -179,11 +179,11 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 
 ## What is not covered
 
-- No outside firm has used it or audited it. In Test mode our server holds both approver keys.
+- No outside firm has used it or audited it. In Test mode our server holds both approver keys and refunds a deposit left open for an hour.
 - There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, at most it names a likely owner and checks a refund.
-- A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck.
-- The hosted relayer reads only recent blocks, and per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
+- A refund is burned back to the burn's sender. A contract payer (a smart wallet or router) gets it there, where it may be stuck.
+- The hosted relayer reads only recent blocks, and per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs [`inflowtrace relay`](docs/reference.md#commands).
 - Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
 
 ## How AI was used
