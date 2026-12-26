@@ -64,10 +64,11 @@ const searchedPickAndArrival = async (run: TestRun): Promise<void> => {
   await page.goto(base + '#sandbox');
   const card = page.locator('#sandbox-card');
   await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().press('Space');
-  await card.locator('[data-f="q"]').fill('a');
+  const search = card.locator('[data-f="q"]');
   const id = await card.locator('[role="option"]').nth(1).getAttribute('data-c');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+  await search.press('ArrowDown');
+  await search.press('ArrowDown');
+  await search.press('Enter');
   const picked = `credit:${id ?? ''}`;
   const checked = card.locator('input[type="radio"]:checked');
   if ((await checked.inputValue()) !== picked)
@@ -202,7 +203,7 @@ const doubleTapAndNarrowPages = async (run: TestRun): Promise<void> => {
 
 const searchExportAndHome = async (run: TestRun): Promise<void> => {
   const { base, problems } = run;
-  const settled = snapshot.find((d) => d.chain.settled)?.txHash ?? '';
+  const settled = snapshot.find((d) => d.chain.settled?.kind === 'credit')?.txHash ?? '';
   const page = await newPage(run, 'desk: search and export');
   await page.goto(base);
   const search = page.locator('#top-search');
