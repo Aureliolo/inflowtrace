@@ -58,6 +58,12 @@ describe('the live strays', () => {
     expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
   });
 
+  const onlyRecent = async (fetchFn: RpcFetch) => {
+    const budget = STRAY_SCAN_BUDGET;
+    await expect(liveStrays(withSandbox, {}, { fetchFn, budget }).list()).rejects.toThrow('more than 30 requests');
+    return liveStrays(withSandbox, {}, { fetchFn, budget, recentLedgers: STRAY_SCAN_LEDGERS }).list();
+  };
+
   it('fits a scan of the whole ledger span the RPC keeps inside the send budget', async () => {
     const LATEST = 120_000;
     let requests = 0;
@@ -91,16 +97,7 @@ describe('the live strays', () => {
           : { events: [], cursor: `${String(Math.min(at + SPAN, 1_000_000) * 2 ** 32)}-0`, latestLedger: 1_000_000 };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, { fetchFn: history, budget: STRAY_SCAN_BUDGET }).list()).rejects.toThrow(
-      'more than 30 requests',
-    );
-    await expect(
-      liveStrays(
-        withSandbox,
-        {},
-        { fetchFn: history, budget: STRAY_SCAN_BUDGET, recentLedgers: STRAY_SCAN_LEDGERS },
-      ).list(),
-    ).resolves.toEqual([]);
+    await expect(onlyRecent(history)).resolves.toEqual([]);
   });
 
   it('keeps the test payment scan inside the budget when deposits arrive faster than the live sandbox gets them', async () => {
@@ -134,16 +131,7 @@ describe('the live strays', () => {
             : { events, cursor: `${String(next * 2 ** 32)}-0`, latestLedger: LATEST };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, { fetchFn: history, budget: STRAY_SCAN_BUDGET }).list()).rejects.toThrow(
-      'more than 30 requests',
-    );
-    await expect(
-      liveStrays(
-        withSandbox,
-        {},
-        { fetchFn: history, budget: STRAY_SCAN_BUDGET, recentLedgers: STRAY_SCAN_LEDGERS },
-      ).list(),
-    ).resolves.toBeDefined();
+    await expect(onlyRecent(history)).resolves.toBeDefined();
   });
 
   it('stops a scan that needs more requests than its budget', async () => {
