@@ -2,6 +2,7 @@ import { Networks, TransactionBuilder, type Transaction } from '@stellar/stellar
 import { describe, expect, it } from 'vitest';
 import { runMemos } from './cli.ts';
 import { horizon, NETWORKS, type Network, type Payment } from './horizon.ts';
+import { checkSendBack as exported } from './index.ts';
 import {
   DEPOSIT,
   fakeWorld,
@@ -140,6 +141,19 @@ describe('checking a refund', () => {
       'The sender used 2 memos at one address, so it may pay for several customers.',
     ],
     [
+      'two memos at this account, one older than the last 200 payments',
+      {
+        sent: [
+          { memo: 'a', day: 10 },
+          ...Array.from({ length: 199 }, () => ({ to: OTHER, day: 11 })),
+          DEPOSIT,
+          { memo: 'b', day: 22 },
+        ],
+      },
+      'shared',
+      'The sender used 2 memos at one address, so it may pay for several customers.',
+    ],
+    [
       'two memos received',
       { sent: [DEPOSIT, ...two(OTHER).map((sent) => ({ ...sent, to: SENDER }))] },
       'shared',
@@ -167,11 +181,145 @@ describe('checking a refund', () => {
       'a history that stops short',
       { sent: [DEPOSIT, ...Array.from({ length: 200 }, () => ({ to: OTHER, day: 22 }))] },
       'busy',
-      "The sender's recent payments do not include this deposit, so an earlier refund could be missed.",
+      "The sender's recent payments do not include this deposit, so an earlier refund could be missed. Trying again will not help. Check by hand.",
+    ],
+    [
+      'a refund from another account (c30f10c6)',
+      {
+        sent: [{ ...DEPOSIT, amount: '15712.6866561' }, back({ from: OTHER, amount: '15712.6826561', tx: 'aa29' })],
+      },
+      'maybe',
+      `Another account, ${OTHER}, paid the sender 15712.6826561 XLM on 2026-12-21 10:00 UTC, after the deposit. That may be the refund. Check transaction aa29.`,
+    ],
+    [
+      'another account naming this deposit in its return memo',
+      { sent: [DEPOSIT, back({ from: OTHER, amount: '3.0000000', memoType: 'return', memo: HASH_BASE64 })] },
+      'maybe',
+      `Another account, ${OTHER}, paid the sender 3.00 XLM on 2026-12-21 10:00 UTC, after the deposit. That may be the refund. Check transaction back.`,
+    ],
+    [
+      'the closest of two later payments (e85e8816)',
+      {
+        sent: [
+          { ...DEPOSIT, amount: '998.9001166' },
+          back({ amount: '998.8001166', tx: 'caad' }),
+          back({ amount: '299.9994100', day: 22 }),
+        ],
+      },
+      'maybe',
+      'This account paid the sender 998.8001166 XLM on 2026-12-21 10:00 UTC, after the deposit. That may be the refund. Check transaction caad. 1 other later payment may be it too.',
+    ],
+    [
+      'a contract transfer (869281a9)',
+      { sent: [{ tx: HASH, type: 'invoke_host_function', amount: '87.5000000', asset: 'USDC' }] },
+      'not-found',
+      'This money came by a contract call, which this check does not cover.',
+    ],
+    [
+      'an account merge',
+      { sent: [{ tx: HASH, type: 'account_merge' }] },
+      'not-found',
+      'This money came by an account merge, which this check does not cover.',
+    ],
+    [
+      'a sender marked malicious',
+      { directory: listing(['malicious']) },
+      'malicious',
+      'StellarExpert marks the sender as malicious.',
+    ],
+    [
+      'a sender marked unsafe',
+      { directory: listing(['unsafe']) },
+      'malicious',
+      'StellarExpert marks the sender as malicious.',
+    ],
+    [
+      'a sender under the domain of this account',
+      {
+        directory: { status: 200, body: { name: 'Withdrawals', domain: 'bitpanda.com' } },
+        pooledListing: { status: 200, body: { name: 'Deposits', domain: 'bitpanda.com' } },
+      },
+      'own',
+      'StellarExpert lists the sender and this account under bitpanda.com. This may be your own transfer.',
     ],
   ])('refuses %s', async (_, changes, code, text) => {
     const { result } = await check(changes);
     expect(result).toMatchObject({ ok: false, code, text });
+  });
+
+  it.each(['malicious', 'own'])('offers no question for %s', async (kind) => {
+    const domain = { status: 200, body: { name: 'A', domain: 'a.com', tags: kind === 'own' ? [] : [kind] } };
+    const { result } = await check({ directory: domain, ...(kind === 'own' && { pooledListing: domain }) });
+    expect(result).toMatchObject({ ok: false, code: kind, ask: false });
+  });
+
+  it.each<[string, Partial<World>]>([
+    ['listed', { directory: listing() }],
+    ['flagged', { accounts: { [SENDER]: record([], { 'config.memo_required': 'MQ==' }) } }],
+    ['closed', { accounts: { [POOL]: record() } }],
+    ['shared', { sent: [DEPOSIT, ...two(SENDER), back({ amount: '4.0000000' })] }],
+    ['without a trustline', { sent: [{ ...DEPOSIT, asset: 'USDC' }, back({ asset: 'USDC', from: OTHER })] }],
+  ])('says money went back before it says the sender is %s', async (_, changes) => {
+    const { result } = await check({ sent: [DEPOSIT, back()], ...changes });
+    expect(result).toMatchObject({ ok: false, code: 'maybe', ask: false });
+  });
+
+  it('keeps the question for a listed sender when another account paid it', async () => {
+    const { result } = await check({ sent: [DEPOSIT, back({ from: OTHER })], directory: listing() });
+    expect(result).toMatchObject({ ok: false, code: 'maybe', ask: true });
+  });
+
+  it('asks about a listed sender when the later payment from this account is another amount', async () => {
+    const { result } = await check({ sent: [DEPOSIT, back({ amount: '1.0000000' })], directory: listing() });
+    expect(result).toMatchObject({ ok: false, code: 'listed' });
+  });
+
+  it.each<[string, Sent]>([
+    ['more than the deposit', back({ from: OTHER, amount: '5.0000001' })],
+    ['more than 1 unit less', back({ from: OTHER, amount: '3.9999999' })],
+    ['in the other asset', back({ from: OTHER, asset: 'USDC' })],
+    ['before the deposit', back({ from: OTHER, day: 19 })],
+    [
+      'for another transaction',
+      back({ from: OTHER, memoType: 'return', memo: Buffer.alloc(32, 7).toString('base64') }),
+    ],
+  ])('passes when another account paid %s', async (_, sent) => {
+    const { result } = await check({ sent: [DEPOSIT, sent] });
+    expect(result.ok).toBe(true);
+  });
+
+  it('names a memo the sender used only after the deposit (f24ef447)', async () => {
+    const paid = (day: number, amount: string): Sent => ({ amount, asset: 'USDC', memo: '402487233', day });
+    const line = {
+      asset_code: 'USDC',
+      asset_issuer: DEFAULT.usdcIssuer,
+      balance: '0',
+      limit: '100',
+      buying_liabilities: '0',
+      is_authorized: true,
+    };
+    const changes = {
+      sent: [{ ...DEPOSIT, asset: 'USDC' as const }, paid(21, '5.0000000'), paid(22, '20.0000000')],
+      accounts: { [POOL]: record(), [SENDER]: record([line]) },
+    };
+    const { out } = await runMemos([POOL, '--send-back', HASH], fakeWorld(changes).io);
+    expect(out).toContain(
+      'The sender used memo "402487233" after this deposit, maybe for a new order. Crediting that customer may be the better step. Ask first.',
+    );
+  });
+
+  it.each<[string, Sent[]]>([
+    [
+      'a memo before',
+      [
+        { memo: '7', day: 10 },
+        { memo: '7', day: 21 },
+      ],
+    ],
+    ['one memo after, at another address', [{ memo: '8', day: 22, to: OTHER }]],
+  ])('adds no later memo after %s', async (_, sent) => {
+    const { result } = await check({ sent: [DEPOSIT, ...sent] });
+    expect(result).not.toHaveProperty('after');
   });
 
   it.each<[string, Sent]>([
@@ -245,8 +393,9 @@ describe('memos --send-back', () => {
     expect(out).toContain(`Pay to: ${SENDER}\nAsset: XLM\nAmount: 5.00\nReturn memo: ${HASH}\nEnter these`);
     expect(out).not.toContain('Unsigned transaction');
     expect(out).not.toContain('AAAA');
-    expect(out).toContain('apart from any refund whose return memo names another transaction.');
-    expect(out).toContain('This check does not see claimable balances');
+    expect(out).toContain('apart from any payment whose return memo names another transaction.');
+    expect(out).toContain('no account has paid it the same amount or up to 1 XLM less');
+    expect(out).toContain('This check does not see claimable balances or refunds to other accounts.');
   });
 
   it('keeps an earlier memo on its own line', async () => {
@@ -262,6 +411,16 @@ describe('memos --send-back', () => {
     expect((await run([], paid(1))).out).not.toContain('Crediting');
     expect((await run(['--json'], paid(1))).out).not.toContain('Crediting');
     expect((await run([], paid(4))).out).toContain('The sender used memo "7" before. Crediting');
+  });
+
+  it('names no earlier memo under the bar without the account history', async () => {
+    const changes = { sent: [DEPOSIT, { memo: '7', day: 10 }] };
+    const json = await run(['--json'], changes);
+    expect(json.out).not.toContain('Crediting');
+    const { fetch } = fakeWorld(changes).io;
+    const result = await exported({ account: POOL, hash: HASH }, { fetch, sleep: () => Promise.resolve() });
+    expect(result).toMatchObject({ ok: true, owner: { answer: 'unnamed' } });
+    expect(result).not.toHaveProperty('owner.owner');
   });
 
   it('ends at the unsigned transaction on testnet', async () => {

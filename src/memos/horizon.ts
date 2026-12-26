@@ -23,6 +23,7 @@ export interface NetIo {
 
 export interface Listing {
   name: string;
+  domain?: string;
   tags?: string[];
 }
 
@@ -90,6 +91,8 @@ export interface Operation extends Asset {
   account?: string;
   from?: string;
   to?: string;
+  into?: string;
+  asset_balance_changes?: { to?: string }[];
   from_muxed?: string;
   to_muxed?: string;
   amount?: string;
