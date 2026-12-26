@@ -105,11 +105,18 @@ Every command: [docs/reference.md](docs/reference.md). Testnet ids, recorded cas
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit, and is run separately.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. Run separately, `npm run check:web` loads the pages in a headless browser with an axe-core audit.
 
 A mutation tool changed the contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
 
-`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
+`npm run attack` [simulates attacks](docs/reference.md#attack-check) on the deployed testnet contracts, submits nothing and needs no secret.
+
+### Where the code is
+
+- `contracts/`: receiver, treasury and EVM deposit factory. Start with `treasury/src/lib.rs`.
+- `src/recovery/`: who a deposit likely belongs to. `src/guard/`: the check before a transfer.
+- `src/web/` and `pages/`: desk, pay page and Test mode. `src/worker/`: relayer and test payments.
+- `dist/`: built code, committed so `npx` works from GitHub.
 
 ## How it works
 
@@ -173,7 +180,7 @@ We read 17 other entries. None had ranked likely owners or the guard's full chec
 
 ## What is not covered
 
-- There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
+- There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP or `pay`. For a missing memo at another account, such as the 114, at most it names a likely owner and checks a refund.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck.
 - The hosted relayer reads the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and 2 to 5 hours on the other three. Per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
