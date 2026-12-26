@@ -1,26 +1,67 @@
-import { StrKey } from '@stellar/stellar-sdk/base';
-import { FAST_FINALITY, TESTNET_USDC } from "../cctp.js";
+import { Asset, Networks, StrKey } from '@stellar/stellar-sdk/base';
+import { FAST_FINALITY, STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from "../cctp.js";
 import { MIN_ATTRIBUTABLE } from "../minimum.js";
 import { formatUsdc } from "../recovery/usdc.js";
-import { parseCustomerHook, parseHookData } from "./hook.js";
-const STELLAR_DOMAIN = 27;
+import { parseCustomerHook, parseForwarderHook } from "./hook.js";
 // Circle: Stellar USDC has 7 decimals, other CCTP domains 6.
-const STELLAR_DECIMALS = 7;
 const decimalsFor = (domain) => (domain === STELLAR_DOMAIN ? STELLAR_DECIMALS : 6);
 export const FORWARDERS = {
     testnet: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
     mainnet: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
 };
+// Circle's supported domains page. Noble, Sui and Aptos are left out: they need CCTP V1, which cannot reach Stellar.
+const CCTP_DOMAINS = {
+    0: 'Ethereum',
+    1: 'Avalanche',
+    2: 'OP Mainnet',
+    3: 'Arbitrum',
+    5: 'Solana',
+    6: 'Base',
+    7: 'Polygon PoS',
+    10: 'Unichain',
+    11: 'Linea',
+    12: 'Codex',
+    13: 'Sonic',
+    14: 'World Chain',
+    15: 'Monad',
+    16: 'Sei',
+    17: 'BNB Smart Chain',
+    18: 'XDC',
+    19: 'HyperEVM',
+    21: 'Ink',
+    22: 'Plume',
+    25: 'Starknet',
+    26: 'Arc',
+    27: 'Stellar',
+    28: 'EDGE',
+    29: 'Injective',
+    30: 'Morph',
+    31: 'Pharos',
+    32: 'Cronos',
+    33: 'Plasma',
+    37: 'X Layer',
+};
+const BURN_LIMIT_USDC = 10000000n;
+const usdcContract = (network) => new Asset('USDC', STELLAR_USDC_ISSUER[network]).contractId(network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET);
+export const TESTNET_RECEIVERS = [
+    'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4',
+    'CDH7HIUCLEO376FO4P47RYTCW3YJ572WJWVXZP67JP32SLNZ7HKWVBBK',
+    'CCE4IRT25RF22B7SOSBCW65P3D2BAA23UNYWP3BF5MEWJLU54DZN7NCA',
+    'CCLICVL2ZCGHM4SFJ4KTJY6CK3EXY3MWIXEZIW6MIMFALKSCEBK2X2CR',
+    'CATLQXH737C7AMCDHXRZCFDV3V72G6JX4JBHONGYZO76QJKS7IVMO5XG',
+    'CCG4PMZKB477Z4BHK436GRUWRWBABFK4GRXDMZSA23M2JDJAJILBIA3C',
+    'CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43',
+    'CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6',
+    'CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M',
+];
+const OWN_ROUTE = 'use the inflowtrace route: a receiver contract you deployed as mint recipient, with its own hook data.';
 export function checkTrustline(recipient, hasTrustline) {
     if (!StrKey.isValidEd25519PublicKey(recipient) || hasTrustline === true)
         return undefined;
-    return {
-        code: 'TRUSTLINE_REQUIRED',
-        message: hasTrustline === false
-            ? 'The recipient account has no USDC trustline.'
-            : 'The recipient account may have no USDC trustline.',
-        fix: 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.',
-    };
+    const fix = `Add a USDC trustline to the account before the mint, or ${OWN_ROUTE}`;
+    return hasTrustline === false
+        ? { code: 'TRUSTLINE_MISSING', message: 'The recipient account has no USDC trustline.', fix }
+        : { code: 'TRUSTLINE_REQUIRED', message: 'The recipient account may have no USDC trustline.', fix };
 }
 function uncheckedCustomer(plan, customerId) {
     if (plan.issuedCustomerIds || customerId === undefined)
@@ -51,7 +92,7 @@ function walletAsRecipient(value) {
         return '';
     if (isForwarder(value, 'testnet') || isForwarder(value, 'mainnet'))
         return '';
-    return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, there is no contract to move the USDC.`;
+    return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, the USDC does not reach it.`;
 }
 function receiverMismatch(field, value, receiver) {
     if (sameBytes(value, receiver))
@@ -72,6 +113,13 @@ function checkReceiverRoute(plan, receiver) {
             code: 'RECEIVER_IS_FORWARDER',
             message: "The route receiver is Circle's CctpForwarder. It rejects an 8-byte hook, so the message could never be delivered and the funds would strand.",
             fix: 'Set the route receiver to the Inflowtrace receiver contract, or use the forwarder route.',
+        });
+    }
+    if (plan.network === 'mainnet' && TESTNET_RECEIVERS.includes(receiver)) {
+        refusals.push({
+            code: 'RECEIVER_IS_TESTNET',
+            message: 'The route receiver is the Inflowtrace receiver on testnet. There is none on mainnet, so the USDC would strand.',
+            fix: 'On mainnet, use the forwarder route or a receiver you deployed there.',
         });
     }
     const fields = [
@@ -103,7 +151,7 @@ const unknownCustomer = (message) => ({
 });
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
 const stellarUnits = (whole = '', fraction = '') => BigInt(whole + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS));
-function checkAmount(plan) {
+function checkAmount(plan, desk) {
     const match = DECIMAL.exec(plan.amount);
     if (!match) {
         return [
@@ -119,7 +167,7 @@ function checkAmount(plan) {
     if (/^0*$/.test((match[1] ?? '') + fraction)) {
         refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
     }
-    else if (stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
+    else if (desk && stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
         refusals.push({
             code: 'AMOUNT_BELOW_MINIMUM',
             message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
@@ -136,7 +184,7 @@ function checkAmount(plan) {
     }
     return refusals;
 }
-function checkMaxFee(plan) {
+function checkMaxFee(plan, desk) {
     if (plan.maxFee === undefined)
         return [];
     const fee = DECIMAL.exec(plan.maxFee);
@@ -165,7 +213,7 @@ function checkMaxFee(plan) {
         ];
     }
     const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
-    if (slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE)
+    if (!desk || slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE)
         return [];
     return [
         {
@@ -197,21 +245,40 @@ function checkBurnToken(plan) {
     };
     return { refusals: [refusal], warnings: [] };
 }
+const whole = ['a whole number', Number.isInteger];
+const bytes = ['a Uint8Array of bytes, not a hex string', (value) => value instanceof Uint8Array];
+const text = ["a string, such as '12.5'", (value) => typeof value === 'string'];
+const optional = ([wanted, holds]) => [wanted, (value) => value === undefined || holds(value)];
 const PLAN_FIELDS = {
-    sourceDomain: true,
-    destinationDomain: true,
-    mintRecipient: true,
-    destinationCaller: true,
-    amount: true,
-    sourceDecimals: true,
-    hookData: true,
-    network: true,
-    issuedCustomerIds: true,
-    hasTrustline: true,
-    maxFee: true,
-    minFinalityThreshold: true,
-    burnToken: true,
+    network: ["'testnet' or 'mainnet'", (value) => value === 'testnet' || value === 'mainnet'],
+    sourceDomain: whole,
+    destinationDomain: whole,
+    mintRecipient: bytes,
+    destinationCaller: bytes,
+    amount: text,
+    sourceDecimals: whole,
+    hookData: bytes,
+    issuedCustomerIds: optional([
+        'a list of bigint values, such as [43n]',
+        (value) => Array.isArray(value) && value.every((id) => typeof id === 'bigint'),
+    ]),
+    hasTrustline: optional(['true or false', (value) => typeof value === 'boolean']),
+    maxFee: optional(text),
+    minFinalityThreshold: optional(whole),
+    burnToken: optional(['a string', text[1]]),
 };
+function must(holds, field, wanted) {
+    if (!holds)
+        throw new TypeError(`${field} must be ${wanted}.`);
+}
+export function checkInputs(plan, route) {
+    const given = (plan ?? {});
+    for (const [field, [wanted, holds]] of Object.entries(PLAN_FIELDS))
+        must(holds(given[field]), `plan.${field}`, wanted);
+    const { kind, receiver } = (route ?? {});
+    must(kind === 'inflowtrace' || kind === 'forwarder', 'route.kind', "'inflowtrace' or 'forwarder'");
+    must(kind === 'forwarder' || (typeof receiver === 'string' && StrKey.isValidContract(receiver)), 'route.receiver', 'a contract address, C and 55 more capital letters or digits');
+}
 function unknownFields(plan, route) {
     const routeFields = route.kind === 'inflowtrace' ? ['kind', 'receiver'] : ['kind'];
     const names = [
@@ -226,10 +293,107 @@ function unknownFields(plan, route) {
         fix: 'Remove it or correct its name.',
     }));
 }
+function outsideCircle(plan) {
+    const warnings = [];
+    const chain = CCTP_DOMAINS[plan.sourceDomain];
+    if (chain === undefined) {
+        warnings.push({
+            code: 'SOURCE_DOMAIN_UNKNOWN',
+            message: `Source domain ${String(plan.sourceDomain)} is not a CCTP domain the guard knows.`,
+            fix: "Compare sourceDomain with Circle's list of supported domains.",
+        });
+    }
+    const amount = DECIMAL.exec(plan.amount);
+    if (amount && stellarUnits(amount[1], amount[2]) > stellarUnits(String(BURN_LIMIT_USDC))) {
+        warnings.push({
+            code: 'AMOUNT_OVER_BURN_LIMIT',
+            message: `Circle limits a burn to 10,000,000 USDC on the chains we read. This one from ${chain ?? `source domain ${String(plan.sourceDomain)}`} is larger, so it must be split.`,
+            fix: 'Send it as several smaller burns.',
+        });
+    }
+    return warnings;
+}
+function liveRefusal(plan, live) {
+    if (live.kind === 'contract') {
+        if (live.exists)
+            return undefined;
+        return {
+            code: 'CONTRACT_NOT_FOUND',
+            message: `There is no contract at ${live.id} on ${live.network}.`,
+            fix: 'Check the address and deploy the contract before the burn.',
+        };
+    }
+    if (!live.exists) {
+        return {
+            code: 'RECIPIENT_ACCOUNT_MISSING',
+            message: `The recipient account ${live.id} does not exist on ${live.network}.`,
+            fix: 'Create the account and add a USDC trustline before the burn, or use another recipient.',
+        };
+    }
+    if (!live.trustline) {
+        return {
+            code: 'TRUSTLINE_MISSING',
+            message: `The recipient account ${live.id} has no trustline to Circle's USDC.`,
+            fix: 'Add a USDC trustline to the account before the burn.',
+        };
+    }
+    if (!live.trustline.authorized) {
+        return {
+            code: 'TRUSTLINE_NOT_AUTHORIZED',
+            message: "The recipient account's USDC trustline is not authorized.",
+            fix: 'Have the USDC issuer authorize the trustline before the burn, or use another recipient.',
+        };
+    }
+    const amount = DECIMAL.exec(plan.amount);
+    if (!amount || stellarUnits(amount[1], amount[2]) <= live.trustline.room)
+        return undefined;
+    return {
+        code: 'TRUSTLINE_LIMIT_TOO_LOW',
+        message: `The recipient can take only ${formatUsdc(live.trustline.room)} more USDC under its trustline limit.`,
+        fix: 'Raise the trustline limit or burn a smaller amount.',
+    };
+}
+function checkLive(plan, id, facts) {
+    // Facts about another address or network say nothing about this plan.
+    const live = facts?.id === id && facts?.network === plan.network ? facts : undefined;
+    const refusal = live && liveRefusal(plan, live);
+    const warnings = !live && plan.network === 'mainnet' && id !== undefined && StrKey.isValidContract(id)
+        ? [
+            {
+                code: 'CONTRACT_NOT_LOOKED_UP',
+                message: `The contract ${id} was not looked up on mainnet, so it may not exist.`,
+                fix: 'Check on a Stellar explorer that the contract is deployed.',
+            },
+        ]
+        : [];
+    return { account: live?.kind === 'account', refusals: refusal ? [refusal] : [], warnings };
+}
+export const accountOf = (recipient) => StrKey.isValidMed25519PublicKey(recipient)
+    ? StrKey.encodeEd25519PublicKey(StrKey.decodeMed25519PublicKey(recipient).subarray(0, 32))
+    : recipient;
+function ignoredBytes(padding, extra) {
+    const warnings = [];
+    if (padding) {
+        warnings.push({
+            code: 'HOOK_PADDING_IGNORED',
+            message: 'The first 24 bytes of the hook data are not zero. The forwarder ignores these bytes.',
+            fix: 'Set them to zero, as Circle advises.',
+        });
+    }
+    if (extra) {
+        warnings.push({
+            code: 'HOOK_EXTRA_IGNORED',
+            message: 'The forwarder ignores the bytes after the recipient.',
+            fix: 'Leave them out unless your own system reads them.',
+        });
+    }
+    return warnings;
+}
 function checkHook(plan) {
-    const parsed = parseHookData(plan.hookData);
+    const { parsed, padding, extra } = parseForwarderHook(plan.hookData);
     if (!parsed.ok) {
         return {
+            warnings: [],
             refusals: [
                 {
                     code: 'HOOK_MALFORMED',
@@ -239,13 +403,16 @@ function checkHook(plan) {
             ],
         };
     }
-    const { recipient, customerId } = parsed.hook;
+    const { recipient, customerId: hookId } = parsed.hook;
+    const muxed = StrKey.isValidMed25519PublicKey(recipient) ? StrKey.decodeMed25519PublicKey(recipient) : undefined;
+    const addressId = muxed && parseCustomerHook(muxed.subarray(32));
+    const customerId = addressId ?? hookId;
     const refusals = [];
     if (StrKey.isValidMuxedContract(recipient)) {
         refusals.push({
             code: 'W_TO_FORWARDER',
             message: "The hook recipient is a W address. Circle's forwarder rejects it and the funds would strand.",
-            fix: 'Set the hook recipient to the receiver contract and put the customer id in the payload.',
+            fix: `Use an M address as the hook recipient, or ${OWN_ROUTE}`,
         });
     }
     else if (!StrKey.isValidEd25519PublicKey(recipient) &&
@@ -261,7 +428,50 @@ function checkHook(plan) {
         refusals.push({
             code: 'HOOK_RECIPIENT_IS_FORWARDER',
             message: 'The hook recipient is the forwarder itself. The forwarder rejects it on every redeem and the funds would strand.',
-            fix: 'Set the hook recipient to the receiver contract or the destination account.',
+            fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
+        });
+    }
+    if (plan.network === 'mainnet' && TESTNET_RECEIVERS.includes(recipient)) {
+        refusals.push({
+            code: 'RECEIVER_IS_TESTNET',
+            message: 'The hook recipient is the Inflowtrace receiver on testnet. There is none on mainnet, so the USDC would strand.',
+            fix: 'On mainnet, use a G or M address, or the inflowtrace route with a receiver you deployed there.',
+        });
+    }
+    else if (TESTNET_RECEIVERS.includes(recipient)) {
+        refusals.push({
+            code: 'HOOK_RECIPIENT_IS_RECEIVER',
+            message: 'The hook recipient is an Inflowtrace receiver. The forwarder only moves the tokens, so the arrival is never booked.',
+            fix: `Use an M address as the hook recipient, or ${OWN_ROUTE}`,
+        });
+    }
+    if (recipient === usdcContract(plan.network)) {
+        refusals.push({
+            code: 'HOOK_RECIPIENT_IS_USDC',
+            message: 'The hook recipient is the USDC token contract. The forwarder rejects it on every redeem and the funds would strand.',
+            fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
+        });
+    }
+    const issuer = accountOf(recipient) === STELLAR_USDC_ISSUER[plan.network];
+    if (issuer) {
+        refusals.push({
+            code: 'HOOK_RECIPIENT_IS_USDC',
+            message: 'The hook recipient is the USDC issuer. A payment to the issuer burns the money.',
+            fix: `Set the hook recipient to the destination account, or ${OWN_ROUTE}`,
+        });
+    }
+    if (hookId !== undefined && StrKey.isValidEd25519PublicKey(recipient)) {
+        refusals.push({
+            code: 'CUSTOMER_ID_IGNORED',
+            message: 'The forwarder ignores the id bytes after a G address, so the customer number would be lost.',
+            fix: 'Use the muxed address, which carries the number.',
+        });
+    }
+    if (hookId !== undefined && addressId !== undefined && hookId !== addressId) {
+        refusals.push({
+            code: 'CUSTOMER_ID_MISMATCH',
+            message: `The muxed address carries customer id ${String(addressId)} but the hook bytes carry ${String(hookId)}. The forwarder uses the address and ignores the bytes.`,
+            fix: 'Make both numbers the same, or leave the id bytes out of the hook data.',
         });
     }
     if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
@@ -269,9 +479,16 @@ function checkHook(plan) {
             ? 'The hook carries no customer id.'
             : `Customer id ${String(customerId)} has not been issued.`));
     }
-    return { refusals, recipient, customerId };
+    return {
+        refusals,
+        warnings: ignoredBytes(padding, extra || (hookId !== undefined && StrKey.isValidContract(recipient))),
+        // The issuer can hold no trustline to its own token, so none is asked for.
+        recipient: issuer ? undefined : accountOf(recipient),
+        customerId,
+    };
 }
-export function checkBurn(plan, route) {
+export function checkBurn(plan, route, facts) {
+    checkInputs(plan, route);
     const refusals = [];
     if (plan.destinationDomain !== STELLAR_DOMAIN) {
         refusals.push({
@@ -295,11 +512,13 @@ export function checkBurn(plan, route) {
         });
     }
     const token = checkBurnToken(plan);
-    refusals.push(...checkAmount(plan), ...checkMaxFee(plan), ...token.refusals);
-    const extra = [...token.warnings, ...unknownFields(plan, route)];
+    const desk = route.kind === 'inflowtrace';
+    refusals.push(...checkAmount(plan, desk), ...checkMaxFee(plan, desk), ...token.refusals);
+    const extra = [...outsideCircle(plan), ...token.warnings, ...unknownFields(plan, route)];
     if (route.kind === 'inflowtrace') {
-        refusals.push(...checkReceiverRoute(plan, route.receiver));
-        const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...extra];
+        const live = checkLive(plan, route.receiver, facts);
+        refusals.push(...checkReceiverRoute(plan, route.receiver), ...live.refusals);
+        const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...live.warnings, ...extra];
         return { ok: refusals.length === 0, refusals, warnings };
     }
     const fields = [
@@ -318,8 +537,17 @@ export function checkBurn(plan, route) {
         });
     }
     const hook = checkHook(plan);
-    refusals.push(...hook.refusals);
-    const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-    const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : []), ...extra];
+    const live = checkLive(plan, hook.recipient, facts);
+    refusals.push(...hook.refusals, ...live.refusals);
+    const trustline = hook.recipient === undefined || live.account ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
+    if (trustline?.code === 'TRUSTLINE_MISSING')
+        refusals.push(trustline);
+    const warnings = [
+        ...uncheckedCustomer(plan, hook.customerId),
+        ...(trustline?.code === 'TRUSTLINE_REQUIRED' ? [trustline] : []),
+        ...hook.warnings,
+        ...live.warnings,
+        ...extra,
+    ];
     return { ok: refusals.length === 0, refusals, warnings };
 }

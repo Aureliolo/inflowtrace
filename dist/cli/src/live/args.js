@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
+import { U64_MAX } from "../cctp.js";
 import { messageOf } from "../result.js";
-const U64_MAX = 2n ** 64n - 1n;
 export function customerOf(text) {
     if (text === undefined)
         throw new Error('The customer id is missing.');
