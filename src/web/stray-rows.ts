@@ -201,8 +201,8 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
   ].join('\n');
 }
 
-export const sharedSenders = ({ candidates }: StrayItem): number =>
-  candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
+export const sharedSenders = ({ candidates, senders }: StrayItem): number =>
+  senders ?? candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
 
 function strayRow(item: StrayItem, treasury: Treasury, now: number, leg: RefundLeg | undefined): string {
   const settled = item.state === 'done';
@@ -296,6 +296,7 @@ export function openView(
     now,
     query = '',
     legs = new Map(),
+    stays,
   }: {
     treasury: Treasury;
     customers: readonly Customer[];
@@ -303,10 +304,13 @@ export function openView(
     now: number;
     query?: string;
     legs?: ReadonlyMap<string, RefundLeg>;
+    stays?: string;
   },
 ): { chips: string; empty: string; rows: string; shown: readonly StrayItem[] } {
   if (items.length === 0) return { chips: '', empty: emptyCard('check', 'No open deposits'), rows: '', shown: [] };
-  const shown = listOrder(searched(visibleOpen(items, picks, now), query, treasury, customers));
+  const visible = new Set(visibleOpen(items, picks, now));
+  const listed = items.filter((i) => visible.has(i) || i.deposit.txHash === stays);
+  const shown = listOrder(searched(listed, query, treasury, customers));
   return {
     chips: chipsHtml(strayFacets(items, picks), picks),
     empty: shown.length === 0 ? emptyCard('search', 'No open deposits match') : '',

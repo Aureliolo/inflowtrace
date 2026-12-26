@@ -11,6 +11,7 @@ import { cachePut } from './cache.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
 import { dateOf, dayOf, settlingTreasury } from './payments.ts';
+import { issuedBy } from './unmatched.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup, type KeyValueStore } from './iris.ts';
 
@@ -46,6 +47,7 @@ export async function arrange(
     approvals,
     approvers,
     depositFactories: depositFactoriesOf(deployments),
+    issued: (d) => issuedBy(deployments, settlingTreasury(d, deployments)),
   });
   return lookup ? addSourceLinks(items, lookup) : items;
 }

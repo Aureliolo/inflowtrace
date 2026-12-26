@@ -1,4 +1,5 @@
 import { parseDestination, sameAddress } from './address.ts';
+import { memoIsId } from './classify.ts';
 import type { Customer, Deposit, Exception, Invoice } from './types.ts';
 import { formatUsdc } from './format.ts';
 import { isOwnKey } from './own-keys.ts';
@@ -164,7 +165,8 @@ function evidenceFor(
 
   const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];
   const memo = deposit.memo?.value;
-  const closeMemo = memo === undefined ? undefined : issued.find((m) => nearMiss(memo, m));
+  const closeMemo =
+    memo === undefined ? undefined : issued.find((m) => !memoIsId(memo, customer.id) && nearMiss(memo, m));
   if (closeMemo !== undefined) {
     found.push({
       kind: 'nearMemo',
@@ -185,12 +187,12 @@ function evidenceFor(
   if (
     exception.reason === 'MEMO_WRONG_TYPE' &&
     deposit.memo?.type === 'text' &&
-    deposit.memo.value === String(customer.id)
+    memoIsId(deposit.memo.value, customer.id)
   ) {
     found.push({
       kind: 'exactId',
       score: SCORE.exactId,
-      text: `The memo "${deposit.memo.value}" is exactly this customer's issued id, but it is not an id memo.`,
+      text: `The memo "${deposit.memo.value}" is ${deposit.memo.value === String(customer.id) ? 'exactly ' : ''}this customer's issued id, but it is not an id memo.`,
     });
   }
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
