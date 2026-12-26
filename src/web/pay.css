@@ -70,11 +70,17 @@
 }
 
 .co .mark.xlm {
-  fill: light-dark(#000, #fff);
+  fill: #fff;
+}
+
+.co .mark.xlm .disc {
+  fill: #000;
 }
 
 .co .mark.eth .disc {
   fill: #fff;
+  stroke: var(--border-2);
+  stroke-width: 96px;
 }
 
 .co .mark.eth .c1 {
@@ -238,7 +244,6 @@
 }
 
 .co .nets button[aria-pressed='true'] {
-  position: relative;
   border-color: var(--accent);
   background: var(--accent-soft);
   box-shadow: 0 0 0 1px var(--accent);
@@ -683,22 +688,30 @@
   padding-top: var(--s5);
 }
 
-.co .mt {
+#said {
+  top: 0;
+}
+
+.co .mth {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s2);
-  border: 0;
+}
+
+.co .mt {
+  display: flex;
+  gap: var(--s5);
+  border-bottom: 1px solid var(--border-2);
 }
 
 .co .mt button {
   background: none;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r);
-  text-align: left;
+  margin-bottom: -1px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
   font: 600 var(--t-sm) var(--f);
-  color: var(--head);
+  color: var(--muted);
   cursor: pointer;
   display: flex;
   gap: 6px;
@@ -711,13 +724,7 @@
 
 .co .mt button[aria-selected='true'] {
   color: var(--head);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
-.co .mt button[aria-selected='true'] small {
-  color: var(--text);
+  border-bottom-color: var(--accent);
 }
 
 .co .mt button:disabled {
@@ -762,7 +769,6 @@
 
 .co .kvl {
   display: grid;
-  grid-template-rows: auto 1fr;
   border: 1px solid var(--border-2);
   border-radius: var(--r);
   min-width: 0;
@@ -771,7 +777,7 @@
 
 .co .kr {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 8px 12px 8px 16px;
@@ -897,19 +903,6 @@
 
 .co .row:hover {
   background: transparent;
-}
-
-.co .mark .fg {
-  fill: var(--on-accent);
-}
-
-.co .mark.letter .bg {
-  fill: var(--accent);
-}
-
-.co .mark.letter text {
-  font-size: 9px;
-  font-weight: 700;
 }
 
 .co .how li.done .n {
@@ -1136,26 +1129,9 @@
   height: 28px;
 }
 
-.co .mt b,
-.co .mt small {
-  display: block;
-}
-
-.co .mt small {
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.co .mt + .hint {
-  margin-top: calc(-1 * var(--s2));
-}
-
 .co .nets button .ic {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  border-radius: 50%;
-  background: var(--surface);
+  margin-left: auto;
+  flex: none;
   color: var(--accent);
 }
 
@@ -1259,6 +1235,10 @@
 
   .co .netd[open] .nets {
     margin-top: var(--s2);
+  }
+
+  .co .netd .nets button[aria-pressed='true'] {
+    display: none;
   }
 
   .co .kr.ad .cp {
