@@ -137,11 +137,13 @@ export function customersHtml(
 
 export function payLinkDialog({ deployments, customers }: WebConfig): string {
   const choices = issuedOf(deployments, customers)
-    .map(
-      (c) =>
+    .map((c) => {
+      const { customer, name } = who(c.id, customers);
+      return (
         `<button type="button" data-customer="${String(c.id)}" aria-pressed="false">` +
-        `${escapeHtml(c.label === '' ? `Customer ${String(c.id)}` : c.label)}</button>`,
-    )
+        `${escapeHtml(name === undefined ? customer : `${name} (${String(c.id)})`)}</button>`
+      );
+    })
     .join('');
   return (
     `<dialog id="pay-link-dialog" aria-labelledby="pay-link-title"><div class="plink">` +

@@ -3,7 +3,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { mountMemos } from './memos.ts';
 import { DEMO_ACCOUNT, EXAMPLES } from './memos-model.ts';
 import { FakeElement as BaseElement, elementsById } from './testing.ts';
-import { fakeWorld, HASH, record, SENDER as DEPOSITOR } from '../memos/send-back.fake.ts';
+import { fakeWorld, HASH, record, SENDER as DEPOSITOR, address, type Sent } from '../memos/send-back.fake.ts';
 
 const SENDER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
 
@@ -123,11 +123,15 @@ const button = (attributes: Record<string, string> = {}): FakeElement =>
 const POOLED = EXAMPLES[0][1];
 const TOKEN = String(20n << 32n);
 
-async function withDeposit(directory = { status: 404, body: {} as object }) {
+async function withDeposit(directory = { status: 404, body: {} as object }, earlier: Sent[] = []) {
   vi.setSystemTime('2026-12-22T15:00:00Z');
   const page = mount();
   await page.shows('Done. 0 deposits read');
-  const fake = fakeWorld({ directory, sent: [{ tx: HASH, to: POOLED }], accounts: { [DEPOSITOR]: record() } });
+  const fake = fakeWorld({
+    directory,
+    sent: [{ tx: HASH, to: POOLED }, ...earlier],
+    accounts: { [DEPOSITOR]: record() },
+  });
   vi.stubGlobal('fetch', async (url: string) => {
     const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
     return Response.json(await response.json(), { status: response.status });
@@ -151,6 +155,20 @@ describe('checking a refund on the page', () => {
       expect(body).toContain(`aria-label="Copy ${label}"`);
     expect(body).not.toContain('Copy unsigned transaction');
     expect(body).not.toContain('AAAA');
+  });
+
+  it('suggests no customer where every order gets a new memo', async () => {
+    const orders = Array.from({ length: 30 }, (_, i) => ({
+      from: address(10 + i),
+      to: POOLED,
+      memo: `order${String(i)}`,
+      day: 19,
+    }));
+    const { byId, click, shows } = await withDeposit(undefined, [...orders, { to: POOLED, memo: 'old', day: 18 }]);
+    expect(byId('memo-body').innerHTML).toContain('No owner named');
+    click('memoCheck', TOKEN);
+    await shows('No sign against a refund');
+    expect(byId('memo-body').innerHTML).not.toContain('Crediting');
   });
 
   it('announces the check and then its answer', async () => {
