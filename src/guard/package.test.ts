@@ -40,7 +40,7 @@ const results = {
 let approved = false;
 function answer({ id, method, params }) {
   let result = results[method];
-  if (method === 'eth_call') result = '0x' + (approved ? 'f' : '0').padStart(64, '0');
+  if (method === 'eth_call') result = '0x' + (approved ? 'f' : '0').repeat(64);
   if (method === 'eth_sendRawTransaction') {
     approved = true;
     const tx = parseTransaction(params[0]);
@@ -71,7 +71,7 @@ function save(source: string): string {
 }
 
 function run(source: string, ...args: string[]): string {
-  return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8' }).trim();
+  return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
 describe('the guard and the memo checks as a package', () => {
@@ -114,7 +114,8 @@ describe('the guard and the memo checks as a package', () => {
 
   it('stops --send before any transaction for an unknown customer or a missing trustline', () => {
     const refused = (source: string, customer: string): string => {
-      const done = spawnSync(process.execPath, [save(source), account, '1', customer, '--send'], { encoding: 'utf8' });
+      const args = [save(source), account, '1', customer, '--send'];
+      const done = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
       expect(done.status).toBe(1);
       return done.stdout;
     };
@@ -127,7 +128,7 @@ describe('the guard and the memo checks as a package', () => {
   it('signs exactly the approval and the burn docs/guard.md describes', () => {
     const usdc = '0x036cbd53842c5426634e7929541ec2318f3dcf7e';
     const messenger = '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa';
-    const forwarder = `0x${StrKey.decodeContract('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ').toString('hex')}`;
+    const forwarder = `0x${Buffer.from(StrKey.decodeContract('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ')).toString('hex')}`;
     const hook = `0x${'00'.repeat(28)}00000045${Buffer.from(muxed).toString('hex')}`;
     const sent = run(chain + burn, account, '1', '43', '--send')
       .split('\n')

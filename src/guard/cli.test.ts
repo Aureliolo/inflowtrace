@@ -64,6 +64,54 @@ describe('guard CLI', () => {
     expect(rows.filter((cells) => StrKey.isValidContract(cells[1] ?? ''))).toHaveLength(contracts.size);
   });
 
+  const real = (name: string): string =>
+    readFileSync(fileURLToPath(new URL(`../../test/fixtures/guard/${name}.json`, import.meta.url)), 'utf8');
+  const codesOf = (out: string): string[] => out.match(/(?<=^- (warning )?)[A-Z_]+/gm) ?? [];
+
+  it.each([
+    ['p02', 0, ['HOOK_PADDING_IGNORED']],
+    ['p03', 0, ['HOOK_PADDING_IGNORED']],
+    ['p05', 0, ['HOOK_EXTRA_IGNORED']],
+    ['p07', 0, []],
+    ['p08', 0, []],
+    ['v01', 0, ['SOURCE_DOMAIN_UNKNOWN']],
+    ['v02', 1, ['TRUSTLINE_MISSING']],
+    ['v04', 0, ['AMOUNT_OVER_BURN_LIMIT']],
+    ['v06', 0, ['CONTRACT_NOT_LOOKED_UP']],
+  ])('reads the real plan %s', async (name, code, expected) => {
+    const r = await run(['check', 'p.json'], real(name));
+    const usual = ['ISSUED_IDS_NOT_GIVEN', 'TRUSTLINE_REQUIRED'];
+    expect([r.code, codesOf(r.out).filter((c) => !usual.includes(c))]).toEqual([code, expected]);
+  });
+
+  it('asks for the big customer id of a real plan in quotes, since a number is rounded', async () => {
+    const r = await run(['check', 'p.json'], real('v03'));
+    expect([r.code, r.out]).toEqual([2, 'Cannot read the plan: issuedCustomerIds[0] must be a whole number in quotes']);
+  });
+
+  it.each(['', ' 7', '0x7', '-7', '18446744073709551616', 7, null])('exits 2 on the issued id %j', async (id) => {
+    const r = await run(['check', 'p.json'], plan({ issuedCustomerIds: ['7', id] }));
+    expect([r.code, r.out]).toEqual([2, 'Cannot read the plan: issuedCustomerIds[1] must be a whole number in quotes']);
+  });
+
+  it.each(['sourceDomain', 'destinationDomain', 'sourceDecimals', 'minFinalityThreshold'])(
+    'exits 2 when %s is not a whole number that reads exactly',
+    async (field) => {
+      for (const value of [6.5, -1, 2 ** 53]) {
+        const r = await run(['check', 'p.json'], plan({ [field]: value }));
+        expect([r.code, r.out]).toEqual([2, `Cannot read the plan: The ${field} must be a whole number`]);
+      }
+    },
+  );
+
+  it('says that nothing was looked up when the plan already fails', async () => {
+    const line = 'The recipient was not looked up, because the plan already fails.';
+    expect((await run(['check', 'p.json', '--live'], real('v02'))).out.split('\n').at(-1)).toBe(line);
+    expect((await run(['check', 'p.json'], real('v02'))).out).not.toContain(line);
+    const json = await run(['check', 'p.json', '--live', '--json'], real('v02'));
+    expect((JSON.parse(json.out) as { note: string }).note).toBe(line);
+  });
+
   it('prints ok and exits 0', async () => {
     const r = await run(['check', 'p.json'], plan());
     expect(r.code).toBe(0);
@@ -127,14 +175,14 @@ describe('guard CLI', () => {
     ).toContain('DESTINATION_CALLER_NOT_RECEIVER');
   });
 
-  it('refuses a wrong burnToken and a fast fee under the minimum', async () => {
+  it('refuses a wrong burnToken and has no desk minimum on the forwarder route', async () => {
     const r = await run(
       ['check', 'p.json'],
       plan({ amount: '1', maxFee: '0.5', minFinalityThreshold: 1000, burnToken: '0x' + '11'.repeat(20) }),
     );
     expect(r.code).toBe(1);
     expect(r.out).toContain('BURN_TOKEN_NOT_USDC');
-    expect(r.out).toContain('MAX_FEE_BELOW_MINIMUM');
+    expect(r.out).not.toContain('MAX_FEE_BELOW_MINIMUM');
   });
 
   it('reports a field it does not read and does not call the burn safe', async () => {

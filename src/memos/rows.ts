@@ -18,8 +18,9 @@ export function historiesBySender(deposits: readonly Payment[]): Map<string, His
 
 export type SenderRead = Awaited<ReturnType<Ledger['deposits']>>;
 
-export function readSender(ledger: Ledger, account: string, deposit: Payment): Promise<SenderRead> {
-  return ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
+export function readSender(ledger: Ledger, account: string, deposit: Payment, least?: bigint): Promise<SenderRead> {
+  const options = { cursor: deposit.token, maxPages: SENDER_PAGES, ...(least !== undefined && { least }) };
+  return ledger.deposits(deposit.sender, account, options);
 }
 
 export function unlessNewMemos(found: Owner, { transactions: { size }, memos: distinct }: History): Owner {
