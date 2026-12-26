@@ -133,7 +133,7 @@ describe('the export for reconciliation', () => {
   it('adds the reconciliation columns after the ones a reader already has', () => {
     const [head = ''] = paymentsCsv([]).split('\n');
     expect(head).toMatch(
-      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
+      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Credited to customer ID,Credited to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
     );
   });
 
@@ -143,7 +143,7 @@ describe('the export for reconciliation', () => {
       'Exact amount (USDC)': '1.0000200',
       'Source transaction': burnTx,
       'Customer ID first named': '999',
-      'Booked to customer ID': '43',
+      'Credited to customer ID': '43',
       'Unmatched reason': 'Unknown customer ID 999',
       Decision: 'Matched by hand',
       'Approved by': G,
@@ -205,8 +205,8 @@ describe('the export for reconciliation', () => {
 
   it('says who a paid and a released arrival were booked to', () => {
     const released = creditedThenReleased(G);
-    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Booked to customer ID']).toBe('7');
-    expect(read([released])[0]?.['Booked to customer ID']).toBe('43');
+    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Credited to customer ID']).toBe('7');
+    expect(read([released])[0]?.['Credited to customer ID']).toBe('43');
   });
 
   it('shows the credit of a released payment that was credited first', () => {
@@ -220,8 +220,8 @@ describe('the export for reconciliation', () => {
   it('leaves a value the desk does not know empty', () => {
     const [row] = read([open]);
     expect(row).toMatchObject({
-      'Booked to customer ID': '',
-      'Booked to customer name': '',
+      'Credited to customer ID': '',
+      'Credited to customer name': '',
       Decision: '',
       'Approved by': '',
       'Settlement transaction': '',
@@ -231,12 +231,12 @@ describe('the export for reconciliation', () => {
 
   it('never lets a cell run as a formula, and keeps signed amounts as numbers', () => {
     const named = config.customers.map((c) => ({ ...c, label: c.id === 43n ? '=1+1' : '@sum' }));
-    expect(read([item], named)[0]?.['Booked to customer name']).toBe("'=1+1");
+    expect(read([item], named)[0]?.['Credited to customer name']).toBe("'=1+1");
     const sigil = config.customers.map((c) => ({ ...c, label: '@sum' }));
-    expect(read([item], sigil)[0]?.['Booked to customer name']).toBe("'@sum");
+    expect(read([item], sigil)[0]?.['Credited to customer name']).toBe("'@sum");
     expect(read([refunded]).map((row) => row['Amount (USDC)'])).toContain('-0.3000');
     const tabbed = config.customers.map((c) => ({ ...c, label: '\t=1' }));
-    expect(read([item], tabbed)[0]?.['Booked to customer name']).toBe("'\t=1");
+    expect(read([item], tabbed)[0]?.['Credited to customer name']).toBe("'\t=1");
   });
 
   it('shows the exact value of a rounded amount in the opened row', () => {
