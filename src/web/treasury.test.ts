@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { treasuriesOf } from '../deploy/record.ts';
 import { treasuryList } from './treasury.ts';
 import { paymentRows } from './payments.ts';
 import { config, plain, stray } from './testing.ts';
@@ -20,8 +22,8 @@ describe('treasury page', () => {
   const html = treasuryList(config.deployments, config.treasury, rows);
   const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
-  it('has the statement, the balance at the end of each day and the money out', () => {
-    expect(html).toContain('aria-label="Reconciliation"');
+  it('has the balance at the end of each day and the money out, with no second sum', () => {
+    expect(html).not.toContain('aria-label="Reconciliation"');
     expect(text).toContain('Balance by day');
     expect(text).toContain('0.00 USDC 2.00 USDC 3.00 USDC');
     expect(text).toContain('5.00 USDC 0.00 USDC 5.00 USDC');
@@ -42,6 +44,20 @@ describe('treasury page', () => {
     expect(closed).toContain('Current contract');
     expect(closed).not.toContain('Stellar testnet');
     expect(html).not.toContain('<details open');
+  });
+
+  it('leaves the amount off the only contract, since the balance above says it', () => {
+    const [current] = treasuriesOf(config.deployments);
+    const read = [{ treasury: current?.treasury ?? '', balance: 30_000_000n }];
+    const once = treasuryList(config.deployments, config.treasury, rows, undefined, read);
+    expect(once).toContain('<dt>Current contract</dt><dd><a class="ext"');
+  });
+
+  it('puts the balance card across both columns, over the two tables', () => {
+    expect(html).toContain('<div class="tre"><div class="card">');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
+      '.tre > section:only-of-type {\n    grid-column: 1 / -1;',
+    );
   });
 
   it('draws no empty tables without payments', () => {

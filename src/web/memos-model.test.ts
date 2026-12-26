@@ -1,6 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
 import { NETWORKS, type HorizonIo } from '../memos/horizon.ts';
+import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
 
@@ -103,6 +104,7 @@ describe('the missing memos page', () => {
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit with a memo. Confirm before crediting.');
     expect(shown).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit with a memo from this sender was seen. Ask the sender.');
+    expect(body).toContain(`${icon('user')}Unknown sender`);
     expect(shown).toContain(
       'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
     );
