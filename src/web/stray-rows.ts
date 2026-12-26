@@ -122,17 +122,21 @@ function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released
   return settled.kind === 'credit' ? 'credited' : settled.kind === 'release' ? 'released' : undefined;
 }
 
+const paidEarlier = ({ deposit }: StrayItem, items: readonly DeskItem[]): DeskItem[] =>
+  items.filter(
+    ({ deposit: other }) =>
+      other.txHash !== deposit.txHash &&
+      other.ledgerTime <= deposit.ledgerTime &&
+      sameAddress(other.sender, deposit.sender),
+  );
+
 function evidenceOf(
   item: StrayItem,
   candidate: StrayItem['candidates'][number],
   items: readonly DeskItem[],
   customers: readonly Customer[],
 ): string {
-  const kinds = items
-    .filter(
-      (other) => other.deposit.txHash !== item.deposit.txHash && sameAddress(other.deposit.sender, item.deposit.sender),
-    )
-    .map((other) => earlierKind(other, candidate.customerId));
+  const kinds = paidEarlier(item, items).map((other) => earlierKind(other, candidate.customerId));
   const earlier = kinds.filter((kind) => kind !== undefined);
   if (earlier.length > 0) {
     const split = (['credited', 'released'] as const).flatMap((kind) => {
@@ -148,13 +152,11 @@ function evidenceOf(
 }
 
 export function pastDeposits(item: StrayItem, earlier: readonly DeskItem[]): PastDeposit[] {
-  return earlier
-    .filter((o) => o.deposit.txHash !== item.deposit.txHash && sameAddress(o.deposit.sender, item.deposit.sender))
-    .flatMap((o) =>
-      item.candidates
-        .filter((c) => earlierKind(o, c.customerId) !== undefined)
-        .map((c) => ({ sender: o.deposit.sender, customerId: c.customerId, txHash: o.deposit.txHash })),
-    );
+  return paidEarlier(item, earlier).flatMap((o) =>
+    item.candidates
+      .filter((c) => earlierKind(o, c.customerId) !== undefined)
+      .map((c) => ({ sender: o.deposit.sender, customerId: c.customerId, txHash: o.deposit.txHash })),
+  );
 }
 
 export const PQ_LABEL = 'Post-quantum key';

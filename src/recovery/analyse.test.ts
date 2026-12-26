@@ -239,3 +239,14 @@ describe('matchInvoices', () => {
     expect(both.open).toEqual([]);
   });
 });
+
+describe('a sender the ledger does not name', () => {
+  const sender = `unknown (arrived through ${contract})`;
+
+  it('is never a payer, however often it matched before', () => {
+    const paid = [1, 2, 3, 4].map((n) => deposit({ txHash: String(n), sender, destination: muxedAccount(bob.id) }));
+    const listed = { ...bob, knownSenders: [sender] };
+    const item = analyse([...paid, deposit({ txHash: 'stray', sender })], [listed], treasury).at(-1);
+    expect(item?.status === 'exception' ? item.candidates : undefined).toEqual([]);
+  });
+});

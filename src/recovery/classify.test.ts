@@ -53,6 +53,10 @@ describe('attribution', () => {
 });
 
 describe('asset forms', () => {
+  it('reads an id memo with leading zeros as the same id', () => {
+    expect(run({ memo: { type: 'id', value: '00258' } })).toMatchObject({ status: 'attributed', customerId: 258n });
+  });
+
   it('attributes USDC given as its contract id', () => {
     const [code = '', issuer = ''] = (treasury.assets[0] ?? '').split(':');
     const sac = new Asset(code, issuer).contractId(Networks.TESTNET);
