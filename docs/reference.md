@@ -18,7 +18,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, then those whose memo does not fit, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network. Days are written like 2026-12-16, are UTC, and `--to` is the day to stop before. `--json` gives [machine output](#memo-output-as-json). `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. `--before-sending <address>` [checks a withdrawal](#check-a-withdrawal) before you send it. It only reads. See [real deposits](real-deposits.md). |
-| `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
+| `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. The second file is [the customers file](#customers-file). Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. Two approvers share one approvals file, `--replace` renews only your own record, and `refund` and `credit` refuse while their newest choices differ. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. It refuses a burn the treasury did not send. A refund that had already arrived is reported as such and exits 0. `refund` does the same when its record holds no receive, and refuses with exit 1 one its record already finished. Reads the same keys as `refund`. |
 | `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or the check cannot run. An attack with nothing to test is reported as skipped, not refused, and does not change the exit code. |
@@ -128,10 +128,55 @@ The Worker reads your customers from `data/customers.json`, so list every issued
 Of the contract records, the web app, the Worker and `npm run ttl:extend` read only `data/deployments.json`, so keep your record there. The web app also embeds `data/desk-snapshot.json`, `data/customers.json` and `data/approvers.json`, which hold our run. To point it at your pair:
 
 1. Replace the snapshot with `node bin/inflowtrace.js scan --out data/desk-snapshot.json`.
-2. List your customers in `data/customers.json`.
+2. List your customers in `data/customers.json`, as [the customers file](#customers-file) describes.
 3. List your approvers in `data/approvers.json`.
 4. Build it with `npm run build:web`.
 5. Serve it with `npx vite preview`.
+
+The web build is public. The pay page, the desk and the Find a deposit page each hold the whole `data/customers.json`, with every name, invoice and known sender. Use opaque labels and invoice references and leave `knownSenders` empty. You can serve the whole build behind your own login instead, but that login also stops customers opening pay links.
+
+## Customers file
+
+`recover`, `burn --customers`, the web app and the Worker read this JSON file.
+
+```json
+{
+  "treasury": {
+    "assets": [
+      "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    ]
+  },
+  "customers": [
+    {
+      "id": "43",
+      "label": "Customer A",
+      "knownSenders": ["0x7777777777777777777777777777777777777777"],
+      "usualAmounts": ["100000000"],
+      "openInvoices": [
+        { "amount": "500000000", "reference": "INV-4301" },
+        { "amount": "13500000", "reference": "INV-4302", "recurring": true }
+      ]
+    }
+  ]
+}
+```
+
+Amounts are strings of whole units of 0.0000001 USDC, so 50 USDC is `"500000000"`.
+
+| Field | Meaning |
+| --- | --- |
+| `treasury.assets` | The assets that count. These two are testnet USDC. |
+| `id` | The customer ID, a whole number in a string that fits in 64 bits. Each ID is listed once, and `"007"` is the same ID as `"7"`. |
+| `label` | The name shown for the customer. |
+| `knownSenders` | Addresses the customer has paid from. May be empty. |
+| `usualAmounts` | Amounts the customer often pays. May be empty. |
+| `openInvoices` | The unpaid invoices. May be empty. |
+| `openInvoices[].amount` | The amount owed. |
+| `openInvoices[].reference` | The invoice reference, as a payer writes it in a memo. Two customers cannot share one. |
+| `openInvoices[].recurring` | Optional. `true` for a charge that stays open after it is paid. |
+
+A customer or an invoice with any other key is refused.
 
 ## Approval limits
 

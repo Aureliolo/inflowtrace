@@ -1,11 +1,14 @@
 import { U64_MAX } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { messageOf } from '../result.ts';
 import { isSupportedChain } from './address.ts';
+import { joinList } from './format.ts';
 import {
   SETTLED_KINDS,
   type ChainRecord,
   type Customer,
   type Deposit,
+  type Invoice,
   type Memo,
   type RecordedDecision,
   type Settled,
@@ -47,6 +50,19 @@ function whole(value: unknown, what: string): number {
 export function chain(value: unknown): SourceChain {
   if (isSupportedChain(value)) return value;
   throw new Error('sourceChain must be "stellar" or a supported CCTP domain number.');
+}
+
+export function named<T>(where: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new Error(`${where}: ${messageOf(error)}`, { cause: error });
+  }
+}
+
+function knownKeys(value: Fields, keys: readonly string[], path = ''): void {
+  const extra = Object.keys(value).find((key) => !keys.includes(key));
+  if (extra !== undefined) throw new Error(`${path}${extra} is not a known key. Use only ${joinList(keys)}.`);
 }
 
 function memo(value: unknown): Memo | null {
@@ -134,22 +150,55 @@ function decision(value: unknown): RecordedDecision {
   };
 }
 
-function customer(value: unknown): Customer {
-  const c = fields(value, 'customer');
+function invoice(value: unknown, index: number): Invoice {
+  const path = `openInvoices[${String(index)}]`;
+  const i = fields(value, path);
+  knownKeys(i, ['amount', 'reference', 'recurring'], `${path}.`);
+  const recurring = i['recurring'];
+  if (recurring !== undefined && typeof recurring !== 'boolean')
+    throw new Error(`${path}.recurring must be true or false.`);
   return {
-    id: big(c['id'], 'customer id'),
-    label: text(c['label'], 'customer label'),
-    knownSenders: list(c['knownSenders'], 'knownSenders').map((s) => text(s, 'sender')),
-    usualAmounts: list(c['usualAmounts'], 'usualAmounts').map((a) => big(a, 'amount')),
-    openInvoices: list(c['openInvoices'], 'openInvoices').map((i) => {
-      const invoice = fields(i, 'invoice');
-      return {
-        amount: big(invoice['amount'], 'invoice amount'),
-        reference: text(invoice['reference'], 'invoice reference'),
-        ...(invoice['recurring'] === true && { recurring: true as const }),
-      };
-    }),
+    amount: big(i['amount'], `${path}.amount`),
+    reference: text(i['reference'], `${path}.reference`),
+    ...(recurring === true && { recurring }),
   };
+}
+
+const placeOf = (index: number, id: unknown): string =>
+  `customers[${String(index)}]${typeof id === 'string' || typeof id === 'bigint' ? ` (id ${String(id)})` : ''}`;
+
+function customer(value: unknown, index: number): Customer {
+  const c = fields(value, placeOf(index, undefined));
+  return named(placeOf(index, c['id']), () => {
+    knownKeys(c, ['id', 'label', 'knownSenders', 'usualAmounts', 'openInvoices']);
+    return {
+      id: big(c['id'], 'id'),
+      label: text(c['label'], 'label'),
+      knownSenders: list(c['knownSenders'], 'knownSenders').map((s, i) => text(s, `knownSenders[${String(i)}]`)),
+      usualAmounts: list(c['usualAmounts'], 'usualAmounts').map((a, i) => big(a, `usualAmounts[${String(i)}]`)),
+      openInvoices: list(c['openInvoices'], 'openInvoices').map(invoice),
+    };
+  });
+}
+
+function refuseShared(customers: readonly Customer[]): void {
+  const ids = new Map<bigint, number>();
+  const references = new Map<string, Customer & { index: number }>();
+  for (const [index, c] of customers.entries()) {
+    const here = placeOf(index, c.id);
+    const twin = ids.get(c.id);
+    if (twin !== undefined)
+      throw new Error(`${here}: customer ${String(c.id)} is listed twice, also at ${placeOf(twin, c.id)}.`);
+    ids.set(c.id, index);
+    for (const { reference } of c.openInvoices) {
+      const holder = references.get(reference);
+      if (holder !== undefined && holder.index !== index)
+        throw new Error(
+          `${here}: invoice reference "${reference}" is also held by ${placeOf(holder.index, holder.id)}. Two customers cannot share one.`,
+        );
+      references.set(reference, { ...c, index });
+    }
+  }
 }
 
 function deposit(value: unknown): Deposit {
@@ -181,20 +230,24 @@ export function mergeDeposits(recorded: readonly Deposit[], live: readonly Depos
   return [...recorded.filter((d) => !seen.has(keyOf(d))), ...live];
 }
 
+const parsed = (json: string): unknown => JSON.parse(json.replace(/^\u{FEFF}/u, ''));
+
 export function parseDeposits(json: string): Deposit[] {
-  return list(JSON.parse(json), 'The deposits file').map(deposit);
+  return list(parsed(json), 'The deposits file').map(deposit);
 }
 
 export function parseCustomers(json: string): { customers: Customer[]; treasury: Treasury } {
-  const file = fields(JSON.parse(json), 'The customers file');
+  const file = fields(parsed(json), 'The customers file');
   const treasury = fields(file['treasury'], 'treasury');
   if (treasury['minAmount'] !== undefined && big(treasury['minAmount'], 'treasury minAmount') !== MIN_ATTRIBUTABLE) {
     throw new Error(
       `treasury minAmount is fixed at ${MIN_ATTRIBUTABLE.toString()}, the same minimum the burn guard enforces. Remove it from the customers file.`,
     );
   }
+  const customers = list(file['customers'], 'customers').map(customer);
+  refuseShared(customers);
   return {
-    customers: list(file['customers'], 'customers').map(customer),
+    customers,
     treasury: {
       assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')),
       minAmount: MIN_ATTRIBUTABLE,
