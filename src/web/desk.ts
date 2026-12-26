@@ -1173,14 +1173,12 @@ if (sandboxed)
     if (current) showHome();
   });
 if (sandboxed)
-  sandboxRefresh = mountSandbox(
-    byId('sandbox-body'),
-    config,
+  sandboxRefresh = mountSandbox(byId('sandbox-body'), config, {
     lookup,
-    () => {
+    sent: () => {
       go('sandbox', true);
     },
-    (payment, arrived) => {
+    onMine: (payment, arrived) => {
       const next = onTestPayment(mine, payment, arrived, tried);
       if (!next) return;
       mine = next;
@@ -1195,7 +1193,7 @@ if (sandboxed)
           Math.min((payment.sentAt + GIVE_UP_S) * 1000 - Date.now(), GIVE_UP_S * 1000),
         );
     },
-    () => {
+    recovered: () => {
       if (failed) void refresh();
     },
-  );
+  });
