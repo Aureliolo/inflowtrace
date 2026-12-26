@@ -188,7 +188,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 
 ## How AI was used
 
-The code was written by AI coding agents (Claude Code) under human direction. A person set the design and the invariants in `docs/invariants.md`. Separate agents reviewed the work, and `npm run gate` passes before anything merges.
+The code was written by AI coding agents (Claude Code) under human direction. A person set the design and the invariants in `docs/invariants.md`. Separate agents reviewed the work, and `npm run gate` runs before every push to `main`.
 
 ## Licence
 
