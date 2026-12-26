@@ -198,7 +198,7 @@ Before you send USDC or XLM to an address a customer typed in, ask whether the p
 npx --allow-git=root github:Aureliolo/inflowtrace memos --before-sending <address> --memo <memo> --asset USDC --amount 25
 ```
 
-Mainnet is the default and `--testnet` reads testnet. `--asset` defaults to USDC. The command exits 0 when clear, 1 when refused and 2 on a usage error. A read that fails also exits 2 and prints "The lookup failed and nothing was confirmed", so it is never a pass.
+Mainnet is the default and `--testnet` reads testnet. `--asset` defaults to USDC. The command exits 0 when clear, 1 when refused and 2 on a usage error. A read that fails also exits 2 and prints "The lookup failed and nothing was confirmed", so it is never a pass. With `--json`, a usage error or a failed read prints one object with an `error` string and nothing else.
 
 In your own withdrawals page, install the package with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and call it on your server:
 
@@ -215,23 +215,24 @@ try {
 }
 ```
 
-The result is `{ ok, refusals: [{ code, text }], warnings: [{ code, text }] }`, and `--json` prints the same. Pass `{ network: 'testnet' }` as a second argument to read testnet. A failed read throws. So does an asset other than USDC or XLM, an amount that is zero or not a plain decimal, a memo that is not a string and a `memoType` other than `text` or `id`. A null memo, or one with no visible character, is no memo. A memo is read as text. Pass `memoType: 'id'` to check it as a number.
+The result is `{ ok, refusals: [{ code, text }], warnings: [{ code, text }], listedAs }`, and `--json` prints the same. `listedAs` is there only when the directory lists the address, and holds its name there. Pass `{ network: 'testnet' }` as a second argument to read testnet. A failed read throws. So does an asset other than USDC or XLM, an amount that is zero, not a plain decimal or over 922337203685.4775807 (the most one Stellar operation holds), a memo that is not a string and a `memoType` other than `text` or `id`. A null memo, or one with no visible character, is no memo. A memo is read as text. Pass `memoType: 'id'` to check it as a number.
 
 | Code | Why the payment is held |
 | --- | --- |
 | `MEMO_REQUIRED` | No memo was given, and the account sets `config.memo_required` or the directory tags it `memo-required`. |
 | `MEMO_WITH_MUXED_ADDRESS` | An M address already carries a customer number, and a memo was given too. |
-| `BAD_MEMO` | A text memo over 28 bytes or with a space or line break at either end, or an id that is not a whole number that fits in 64 bits. |
-| `BAD_ADDRESS` | Not a Stellar address. |
+| `BAD_MEMO` | A text memo over 28 bytes or with a space or line break at either end, an id that is not a whole number that fits in 64 bits, or a memo with an invisible character. |
+| `BAD_ADDRESS` | Not a Stellar address, or one with a space, line break or invisible character at either end. |
 | `CONTRACT_ADDRESS` | A C or W address. A payment operation cannot reach a contract. Only a token contract transfer can, and this check does not cover such a transfer. |
 | `LISTED_AS_UNSAFE` | The directory tags the address `malicious` or `unsafe`, with or without a memo. |
 | `POOLED_WITHOUT_MEMO` | No memo was given, and the directory tags the address `exchange`, `custodian`, `anchor` or `wallet`. |
-| `ACCOUNT_MISSING` | The account does not exist. |
+| `ACCOUNT_MISSING` | The account does not exist, and the payment is USDC, under 1 XLM or to an M address. |
+| `ISSUER_ADDRESS` | The payment is USDC and the address issues Circle's USDC, so the USDC would be destroyed. |
 | `TRUSTLINE_MISSING` | The account has no trustline to Circle's USDC. |
 | `TRUSTLINE_NOT_AUTHORIZED` | The USDC trustline is not authorized. |
 | `TRUSTLINE_LIMIT_TOO_LOW` | The trustline can take nothing more, or less than the amount. |
 
-The one warning, `MUXED_ADDRESS_MAY_BE_UNSUPPORTED`, means an M address of an account that needs a memo or that the directory lists as pooled. The exchange may not support M addresses, so ask the recipient. It does not refuse the payment, and the command prints it in place of "Clear". A pass covers only the checks above. It does not prove that the address, the memo or the number in an M address is the right one. The directory does not list every exchange, and testnet asks no directory.
+A warning does not refuse the payment, and the command prints it in place of "Clear". `NEW_ACCOUNT` means an XLM payment of 1 XLM or more, or of no stated amount, to a G address whose account does not exist yet. A plain payment to it fails. XLM opens it only through a create account operation of at least 1 XLM. `ISSUER_ADDRESS` is a warning for an XLM payment to the account that issues Circle's USDC, which is not a customer's deposit address. `MUXED_ADDRESS_MAY_BE_UNSUPPORTED` means an M address of an account that needs a memo or that the directory lists as pooled. The exchange may not support M addresses, so ask the recipient. A pass covers only the checks above. It does not prove that the address, the memo or the number in an M address is the right one. A clear answer names the listing when there is one. The directory does not list every exchange, and testnet asks no directory.
 
 ## Check a refund
 
@@ -269,7 +270,7 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 | `deposit.credited` | A payment matched a customer. |
 | `deposit.released` | The admin paid out a payment that was matched, automatically or by hand. |
 | `deposit.approval_recorded` | One approver chose what to do with a payment, and a second approver is still needed. |
-| `unmatched_deposit.received` | A payment matched no customer. |
+| `unmatched_deposit.received` | A payment matched no customer or, on the main treasury, only its memo names one. |
 | `unmatched_deposit.refunded` | An approver refunded it. |
 | `unmatched_deposit.credited` | An approver matched it to a customer by hand. |
 
