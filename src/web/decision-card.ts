@@ -324,21 +324,31 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
 export const usesPostQuantum = (view: DecisionView, switched = false): boolean =>
   view.approvals ? view.approvals.second === 'postQuantum' : switched;
 
+const awaitsSecond = (view: DecisionView, postQuantum: boolean): boolean | undefined =>
+  !view.approvals && (postQuantum ? (view.pqNeedsSecond ?? view.needsSecond) : view.needsSecond);
+
+function willHtml(view: DecisionView, choice: Choice, postQuantum: boolean): string {
+  const id = creditId(choice);
+  const goes = id === undefined ? 'back to the sender' : `to ${escapeHtml(nameOf(view, id))}`;
+  const tail = awaitsSecond(view, postQuantum) ? 'Needs a second approver.' : 'Cannot be undone.';
+  return `<p class="dc-will">${view.amount} USDC ${goes}. ${tail}</p>`;
+}
+
 function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean, unread: boolean): Status {
   const { approvals } = view;
   if (approvals && choiceOf(approvals.choice) !== choice)
     return line('warn', 'alert', 'You chose differently. Two approvers must pick the same.');
   const id = creditId(choice);
-  const needsSecond = postQuantum ? (view.pqNeedsSecond ?? view.needsSecond) : view.needsSecond;
   const second = view.bothYours
     ? 'Two approvers must agree. In Test mode you press for both.'
     : 'A second approver must agree.';
-  const tail = !approvals && needsSecond ? second : 'Cannot be undone.';
+  const tail = awaitsSecond(view, postQuantum) ? second : 'Cannot be undone.';
   const goes =
     id === undefined
       ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
       : `${view.amount} USDC will be credited to ${escapeHtml(nameOf(view, id))}.`;
-  const checked = postQuantum && !approvals ? 'Checked with the Stellar test key.' : 'Checked.';
+  const checked =
+    postQuantum && !approvals ? 'Checked with the Stellar test key. The post-quantum key will sign.' : 'Checked.';
   const unknown = id === undefined && unread ? ` ${CODE_UNREAD}` : '';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}${unknown}`);
 }
@@ -680,7 +690,8 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
   const approve =
     second === 'postQuantum' || second === 'stellar' ? 'Approve as second approver' : `Approve ${nounOf(ui.picked)}`;
   const label = busy === '' ? approve : `${spinIcon}${busy}`;
-  return `<button type="button" class="btn primary main-act" data-a="approve" data-f="main"${off}>${label}</button>`;
+  const will = off === '' && ui.picked ? willHtml(view, ui.picked, usesPostQuantum(view, ui.postQuantum)) : '';
+  return `${will}<button type="button" class="btn primary main-act" data-a="approve" data-f="main"${off}>${label}</button>`;
 }
 
 function settledWhy(view: DecisionView): string {

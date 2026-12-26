@@ -3285,6 +3285,10 @@ tr:has(.xb) {
   }
 }
 
+.dc-will {
+  display: none;
+}
+
 :is(.dc, .plink) .btn[aria-disabled='true'],
 :is(.dc, .plink) .btn[aria-disabled='true']:hover {
   background: var(--neu-bg);
@@ -3543,7 +3547,7 @@ tr:has(.xb) {
 
 @media (width <= 860px) {
   html:has(.dc) {
-    scroll-padding: 64px 0 88px;
+    scroll-padding: 64px 0 112px;
   }
 
   body[data-open] :is(.top .mbtn, .top .brand, .top .sbtn, .top .tsend, .unm .titlerow, .unm .tabs, .unm .chips) {
@@ -3574,6 +3578,16 @@ tr:has(.xb) {
     border-radius: 0 0 8px 8px;
   }
 
+  .dc-will {
+    display: block;
+    order: -1;
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--t-sm);
+    color: var(--head);
+    text-align: center;
+  }
+
   .dc-foot:not(:has(.main-act)) {
     position: static;
   }
@@ -3601,7 +3615,7 @@ tr:has(.xb) {
   }
 
   body:has(.dc) .toast {
-    bottom: 84px;
+    bottom: 108px;
   }
 }
 

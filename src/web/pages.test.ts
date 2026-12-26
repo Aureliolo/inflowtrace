@@ -114,6 +114,12 @@ it('shortens Send test payment on a phone and keeps the top bar buttons square',
   expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 
+it('shows the line about the press in the action bar on a phone only', () => {
+  const css = read('./styles.css');
+  expect(css).toContain('.dc-will {\n  display: none;\n}');
+  expect(css).toContain('  .dc-will {\n    display: block;');
+});
+
 it('offers one Send test payment button on Test mode, in the top bar', () => {
   const desk = read('./desk-shell.ts');
   expect(desk).not.toContain('data-send-test');

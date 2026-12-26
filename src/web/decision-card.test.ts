@@ -233,7 +233,7 @@ const STATES: Row[] = [
     'a second approver needed by the post-quantum key alone',
     { ...strong, needsSecond: false, pqNeedsSecond: true, pqSwitch: true },
     { picked: ALICE, check: OK, postQuantum: true },
-    'Checked with the Stellar test key. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
+    'Checked with the Stellar test key. The post-quantum key will sign. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -628,7 +628,16 @@ describe('a card while an approval is failed or running', () => {
   it('names the key it checked when the post-quantum key is switched on', () => {
     const view = { ...strong, pqSwitch: true };
     const status = read(view, { picked: defaultPick(view), check: OK, postQuantum: true }).status;
-    expect(status).toMatch(/^Checked with the Stellar test key\. /);
+    expect(status).toMatch(/^Checked with the Stellar test key\. The post-quantum key will sign\. /);
+  });
+
+  it('says beside the button what the press does, only while it can be pressed', () => {
+    const line = (view: DecisionView, picked: Choice): string | undefined =>
+      /<p class="dc-will">(.*?)<\/p>/.exec(read(view, { picked, check: OK }).html)?.[1];
+    expect(line(strong, ALICE)).toBe('1.35 USDC to Alice Ltd. Cannot be undone.');
+    expect(line(strong, 'refund')).toBe('1.35 USDC back to the sender. Cannot be undone.');
+    expect(line({ ...strong, needsSecond: true }, ALICE)).toBe('1.35 USDC to Alice Ltd. Needs a second approver.');
+    expect(line({ ...strong, busy: true }, ALICE)).toBeUndefined();
   });
 
   it('turns the button off and says another approval is running', () => {
