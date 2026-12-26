@@ -121,8 +121,10 @@ it('keeps the phone search button ahead of the app name, which Unmatched drops',
 
 it('leaves the wallet out of the top bar while the open card offers to connect', () => {
   const css = read('./styles.css');
-  expect(css).toContain("body:has([data-tab='open']:not([hidden]) [data-a='connect']) #wal {\n  display: none;");
-  expect(css).toContain("body:has([data-tab='open']:not([hidden]) .split[data-m='list']) #wal {");
+  expect(css).toContain(
+    "body:has([data-tab='open']:not([hidden]) .split:not([hidden]) :is([data-a='connect'], [data-wallet-wait])) #wal {\n  display: none;",
+  );
+  expect(css).toContain("body:has([data-tab='open']:not([hidden]) .split:not([hidden])[data-m='list']) #wal {");
 });
 
 it('gives the three searching places their own icons', () => {

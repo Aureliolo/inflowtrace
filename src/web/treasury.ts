@@ -26,10 +26,10 @@ const contractRow = (
   { treasury }: { treasury: string },
   i: number,
   chain: readonly ChainBalance[] | undefined,
-  total: bigint,
+  sole: bigint | undefined,
 ): string => {
   const read = chain?.find((item) => item.treasury === treasury);
-  const amount = read === undefined || read.balance === total ? '' : `${amountHtml(read.balance)} USDC `;
+  const amount = read === undefined || read.balance === sole ? '' : `${amountHtml(read.balance)} USDC `;
   const note =
     i === 0 ? '' : '<div class="kpi-c">The older treasury keeps its balance. New payments go to the current one.</div>';
   return (
@@ -99,7 +99,7 @@ export function treasuryList(
       (item, i) =>
         i === 0 || booked.includes(item.treasury) || chain?.some(({ treasury }) => treasury === item.treasury),
     )
-    .map((item, i) => contractRow(item, i, chain, balance))
+    .map((item, i, listed) => contractRow(item, i, chain, listed.length === 1 ? balance : undefined))
     .join('');
   return (
     `<div class="tre"><div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div>` +
