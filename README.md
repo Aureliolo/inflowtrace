@@ -105,7 +105,7 @@ Every command: [docs/reference.md](docs/reference.md). Testnet ids, recorded cas
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. Run separately, `npm run check:web` loads the pages in a headless browser with an axe-core audit.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. Run separately, `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit.
 
 A mutation tool changed the contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
 
@@ -116,7 +116,7 @@ A mutation tool changed the contracts in 164 ways, and [the tests caught every o
 - `contracts/`: receiver, treasury and EVM deposit factory. Start with `treasury/src/lib.rs`.
 - `src/recovery/`: who a deposit likely belongs to. `src/guard/`: the check before a transfer.
 - `src/web/` and `pages/`: desk, pay page and Test mode. `src/worker/`: relayer and test payments.
-- `dist/`: built code, committed so `npx` works from GitHub.
+- `dist/`: built code, committed for `npx`.
 
 ## How it works
 
