@@ -1,5 +1,5 @@
 import { formatUnits, parseUnits, type Address } from 'viem';
-import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
+import { CHAINS, USDC_ASSET, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
 import { U64_MAX } from '../cctp.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
@@ -146,11 +146,11 @@ const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain)
 
 export type NetworkId = ChainName | 'stellar';
 
+export const LEDGER_LAG_SECONDS = 30;
+
 export const NETWORKS: readonly NetworkId[] = [...(Object.keys(CHAINS) as ChainName[]), 'stellar'];
 
 export const networkLabel = (network: NetworkId): string => (network === 'stellar' ? 'Stellar' : chainLabel(network));
-
-const USDC_DECIMALS = 6;
 
 export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * BURN_TO_STELLAR;
 
