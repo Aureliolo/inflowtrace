@@ -119,8 +119,9 @@ describe('guard CLI', () => {
   });
 
   it('does not call a burn safe when the result carries a warning', async () => {
-    const hookData = hex(buildHookData({ recipient: StrKey.encodeContract(new Uint8Array(32)), customerId: 1n }));
-    const one = await run(['check', 'p.json'], plan({ hookData }));
+    const unchecked = StrKey.encodeMed25519PublicKey(Buffer.alloc(40, 1));
+    const hookData = hex(buildHookData({ recipient: unchecked }));
+    const one = await run(['check', 'p.json'], plan({ hookData, hasTrustline: true }));
     expect(one.code).toBe(0);
     expect(one.out.split('\n')[0]).toBe('Passed with a warning: read it before you send this burn.');
     expect(one.out).toContain('ISSUED_IDS_NOT_GIVEN');
