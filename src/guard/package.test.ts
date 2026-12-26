@@ -10,7 +10,13 @@ const scratch = join(dist, 'package-test');
 const doc = readFileSync(join(root, 'docs', 'guard.md'), 'utf8');
 const example = /## Use the guard in your own sender[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
 const ownAccount = /## On the account you already have[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
+const withdrawal =
+  /## Check a withdrawal[\s\S]*?```js\n([\s\S]*?)```/u.exec(
+    readFileSync(join(root, 'docs', 'reference.md'), 'utf8'),
+  )?.[1] ?? '';
+const recorded = join(root, 'test', 'fixtures', 'withdrawal', 'mainnet.json');
 const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
+const kraken = 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM';
 
 function run(source: string, ...args: string[]): string {
   const file = join(scratch, 'example.mjs');
@@ -83,6 +89,17 @@ console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' +
     walk(join(root, 'src', 'guard', 'index.ts'));
     expect(bare).toContain('@stellar/stellar-sdk/base');
     expect(bare.filter((name) => name.startsWith('viem'))).toEqual([]);
+  });
+
+  it('runs the withdrawal example of docs/reference.md against recorded answers', () => {
+    expect(withdrawal).toContain("from 'inflowtrace/memos'");
+    const stub = `
+import { readFileSync } from 'node:fs';
+const { kraken } = JSON.parse(readFileSync(${JSON.stringify(recorded)}, 'utf8'));
+globalThis.fetch = async (url) => Response.json(String(url).includes('stellar.expert') ? kraken.listing : kraken.account);
+`;
+    expect(run(stub + withdrawal, kraken, '7')).toBe('send');
+    expect(run(stub + withdrawal, kraken).split('\n')).toEqual([expect.stringMatching(/^MEMO_REQUIRED /u), 'hold']);
   });
 
   it('checks a refund when imported as inflowtrace/memos, and refuses bad input before any read', () => {
