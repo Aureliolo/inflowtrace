@@ -59,7 +59,7 @@ describe('the CLI from an install', () => {
       ]);
       expect(refused.stderr).toContain('git clone https://github.com/Aureliolo/inflowtrace.git');
     }
-  }, 60_000);
+  });
 
   it.each(['memo', '--json', 'toString'])('calls %s unknown and lists the commands, as a clone does', (name) => {
     const refused = attempt(name);
@@ -126,7 +126,7 @@ describe('the CLI from an install', () => {
     expect(filesIn(join(root, 'dist', 'cli')), 'run npm run build:cli and commit dist').toEqual(
       freshBuild('tsconfig.cli.json'),
     );
-  }, 120_000);
+  });
 });
 
 describe('a clone after npm ci', () => {
@@ -162,7 +162,7 @@ describe('a clone after npm ci', () => {
     } finally {
       rmSync(clone, { recursive: true, force: true });
     }
-  }, 120_000);
+  });
 });
 
 describe('filesIn', () => {
