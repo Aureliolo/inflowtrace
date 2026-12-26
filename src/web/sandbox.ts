@@ -147,13 +147,17 @@ function askSettlement(treasury: string, deposit: string, action: StrayAction, p
   });
 }
 
+interface SandboxOptions {
+  lookup?: IrisLookup | undefined;
+  sent?: () => void;
+  onMine?: (payment: PendingPayment, arrived: boolean) => void;
+  recovered?: () => void;
+}
+
 export function mountSandbox(
   app: HTMLElement,
   config: WebConfig,
-  lookup?: IrisLookup,
-  sent: () => void = () => undefined,
-  onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
-  recovered: () => void = () => undefined,
+  { lookup, sent = () => undefined, onMine = () => undefined, recovered = () => undefined }: SandboxOptions = {},
 ): ((auto?: boolean) => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   mountPage(app, config);

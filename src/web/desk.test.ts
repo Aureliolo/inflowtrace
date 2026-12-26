@@ -48,7 +48,7 @@ vi.mock('./polyfill.ts', () => ({}));
 vi.mock('./memos.ts', () => ({ mountMemos: vi.fn() }));
 vi.mock('./sandbox.ts', () => ({
   mountSandbox: (...args: unknown[]) => {
-    desk.mine = args[4];
+    desk.mine = (args[2] as { onMine: unknown }).onMine;
     return desk.test;
   },
 }));
