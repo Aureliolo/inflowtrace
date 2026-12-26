@@ -70,7 +70,7 @@ export async function checkAttestation(
   return body === undefined ? undefined : readComplete(body);
 }
 
-const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
+export const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
 
 export interface Attested {
   attestations: Attestation[];

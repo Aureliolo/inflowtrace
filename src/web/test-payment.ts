@@ -1,5 +1,6 @@
 import { formatUnits } from 'viem';
 import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
+import { U64_MAX } from '../cctp.ts';
 import { escapeHtml } from '../desk/html.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
@@ -132,7 +133,7 @@ export const testLeft = (left?: number): string =>
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();
-  return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
+  return /^\d{1,20}$/.test(id) && BigInt(id) <= U64_MAX ? BigInt(id) : undefined;
 };
 
 export function testAmount(customerId: bigint | undefined, large = false): string {
