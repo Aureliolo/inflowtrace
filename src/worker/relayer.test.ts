@@ -192,8 +192,11 @@ const ownMessage = (): string => {
 describe('the relay route', () => {
   const hash = `0x${'ab'.repeat(32)}`;
   const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
+  const attestOnce = vi.fn(() =>
+    Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }),
+  );
   const wire = (() => ({
-    attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }),
+    attestOnce,
     receiveClient: () => ({ receive }),
   })) as unknown as Parameters<typeof fetchPublic>[5];
   const call = (
@@ -256,7 +259,11 @@ describe('the relay route', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect(await response.json()).toEqual({ done: true });
-    expect(receive).toHaveBeenCalledTimes(1);
+    expect(attestOnce).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', hash);
+    expect(receive).toHaveBeenCalledExactlyOnceWith(
+      Uint8Array.from(Buffer.from(ownMessage().slice(2), 'hex')),
+      Uint8Array.from([2]),
+    );
   });
 
   it('hands the relay work to keepAlive so a dropped request still releases the send gate', async () => {
