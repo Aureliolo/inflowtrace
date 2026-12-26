@@ -101,7 +101,7 @@ interface Facts {
 }
 
 type Row<S extends PaymentStatus, K extends keyof Facts = never> = RowBase & { status: S } & Pick<Facts, K> &
-  Partial<Record<Exclude<keyof Facts, K>, undefined>>;
+  Partial<Record<Exclude<keyof Facts, K>, never>>;
 
 type Arrival = 'sender' | 'fee' | 'stellarTx' | 'memo' | 'unrecorded';
 type Judged = Arrival | 'belowMinimum';
