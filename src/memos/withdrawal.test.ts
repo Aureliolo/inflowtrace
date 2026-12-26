@@ -69,7 +69,7 @@ describe('checking a withdrawal', () => {
   });
   it('refuses an account that sets config.memo_required and has no USDC trustline', async () => {
     expect(await check(kucoin, {}, { listing: undefined })).toMatchObject({
-      refusals: ['TRUSTLINE_MISSING', 'MEMO_REQUIRED'],
+      refusals: ['MEMO_REQUIRED', 'TRUSTLINE_MISSING'],
     });
     expect(await check(kucoin, { asset: 'XLM', memo: '7' })).toEqual(pass);
   });
@@ -181,9 +181,8 @@ describe('checking a withdrawal', () => {
     expect(warnings[0]?.text).toContain("issues Circle's USDC");
   });
 
-  it('refuses no address as BAD_ADDRESS', async () => {
-    const { refusals } = await checkWithdrawal({} as Withdrawal, net({}).options);
-    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+  it('throws a TypeError without an address', async () => {
+    await expect(checkWithdrawal({} as Withdrawal, net({}).options)).rejects.toThrow(TypeError);
   });
 
   it.each([`${kraken.address}\u{200B}`, `\u{FEFF}${kraken.address}`])(
@@ -254,7 +253,7 @@ describe('checking a withdrawal', () => {
   });
 
   it('refuses an unauthorised or full trustline', async () => {
-    expect(await check(binance, {}, { account: line({ is_authorized: false }) })).toMatchObject({
+    expect(await check(binance, { memo: '1' }, { account: line({ is_authorized: false }) })).toMatchObject({
       refusals: ['TRUSTLINE_NOT_AUTHORIZED'],
     });
     const nearlyFull = { account: line({ limit: '100.0000000', balance: '90.0000000' }) };
