@@ -81,3 +81,54 @@ export function withSandboxTreasury(id: string): WebConfig {
 }
 
 export const SANDBOX_TREASURY = StrKey.encodeContract(Buffer.alloc(32, 7));
+
+export class FakeElement {
+  hidden = false;
+  value = '';
+  dataset: Record<string, string> = {};
+  children: FakeElement[] = [];
+  readonly held = new Map<string, FakeElement>();
+  querySelectorAll: (selector: string) => FakeElement[] = () => [];
+  private html = '';
+  private text = '';
+  get innerHTML(): string {
+    return this.html;
+  }
+  set innerHTML(html: string) {
+    this.html = html;
+  }
+  get textContent(): string {
+    return this.text;
+  }
+  set textContent(text: string) {
+    this.text = text;
+  }
+  get firstElementChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
+  holds<E extends FakeElement>(selector: string, child: E): E {
+    this.held.set(selector, child);
+    return child;
+  }
+  querySelector(selector: string): FakeElement | null {
+    return this.held.get(selector) ?? null;
+  }
+}
+
+export function elementsById<E>(make: () => E): (id: string) => E {
+  const elements = new Map<string, E>();
+  return (id) => {
+    const found = elements.get(id) ?? make();
+    elements.set(id, found);
+    return found;
+  };
+}
+
+export function fakeStorage(data = new Map<string, string>()) {
+  return {
+    data,
+    getItem: (key: string): string | null => data.get(key) ?? null,
+    setItem: (key: string, value: string): void => void data.set(key, value),
+    removeItem: (key: string): void => void data.delete(key),
+  };
+}

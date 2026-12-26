@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { config } from './testing.ts';
+import { FakeElement as BaseElement, config, fakeStorage } from './testing.ts';
 
 const hold = vi.hoisted(() => ({
   requests: [] as string[],
@@ -90,23 +90,22 @@ vi.mock('./pay-follow.ts', () => ({
     ),
 }));
 
-class FakeElement {
-  textContent = 'Check now';
-  readonly label = {
-    textContent: 'Copy',
-    get innerHTML(): string {
-      return this.textContent;
-    },
-    set innerHTML(html: string) {
-      this.textContent = html;
-    },
-  };
-  readonly dataset: Record<string, string>;
-  constructor(dataset: Record<string, string>) {
-    this.dataset = dataset;
+class Label extends BaseElement {
+  override get innerHTML(): string {
+    return this.textContent;
   }
-  querySelector(): { textContent: string } {
-    return this.label;
+  override set innerHTML(html: string) {
+    this.textContent = html;
+  }
+}
+
+class FakeElement extends BaseElement {
+  readonly label = this.holds('span', new Label());
+  constructor(dataset: Record<string, string>) {
+    super();
+    this.dataset = dataset;
+    this.textContent = 'Check now';
+    this.label.textContent = 'Copy';
   }
   closest(selector: string): FakeElement | null {
     const name = /\[data-(\w+)\]/.exec(selector)?.[1];
@@ -144,11 +143,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search, hostname: 'inflowtrace.paradisia.ch' });
   vi.stubGlobal('history', { length: 2 });
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, value),
-    removeItem: (key: string) => store.delete(key),
-  });
+  vi.stubGlobal('localStorage', fakeStorage(store));
   vi.stubGlobal('matchMedia', (query: string) => ({
     get matches() {
       return query.includes('pointer') ? hold.touch : hold.phone;

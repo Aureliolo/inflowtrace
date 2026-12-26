@@ -5,6 +5,7 @@ import { createPublicClient, type Transport } from 'viem';
 import { arbitrumSepolia, avalancheFuji, sepolia } from 'viem/chains';
 import { CHAINS } from '../burn/chains.ts';
 import { DELAYED_AFTER, isDelayed, readTransit, sourceTransport } from './transit.ts';
+import { fakeStorage } from './testing.ts';
 
 const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
 const reader = (burns: { block: bigint; n: number; customerId?: bigint }[], head = 5000n): TimedReader => ({
@@ -105,8 +106,8 @@ describe('readTransit log cache', () => {
     setItem: (k: string, v: string) => void;
     size: () => number;
   } => {
-    const map = new Map<string, string>();
-    return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), size: () => map.size };
+    const kept = fakeStorage();
+    return { ...kept, size: () => kept.data.size };
   };
   const counting = (inner: TimedReader): { reader: TimedReader; reads: () => number } => {
     let reads = 0;
