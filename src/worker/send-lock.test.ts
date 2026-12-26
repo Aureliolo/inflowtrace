@@ -5,6 +5,8 @@ import {
   INFLIGHT_MS,
   KEEP_SENT,
   namespaceGate,
+  QUIET_CAP_MS,
+  QUIET_MS,
   namespaceHooks,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
@@ -224,6 +226,46 @@ describe('the shared send guard', () => {
     await lock.release(false);
     await guarded(lock, () => Promise.resolve(1), true);
     expect(await lock.claim()).toBe(false);
+  });
+});
+
+describe('the quiet time after an approval', () => {
+  const clocked = (): { lock: SendLock; pass: (ms: number) => void } => {
+    let now = 5_000_000;
+    return { lock: new SendLock(memoryStorage(), () => now), pass: (ms) => (now += ms) };
+  };
+
+  it('lasts 10 minutes from the last approval', async () => {
+    const { lock, pass } = clocked();
+    expect(await lock.justApproved()).toBe(false);
+    await lock.approved();
+    pass(QUIET_MS - 1);
+    expect(await lock.justApproved()).toBe(true);
+    pass(1);
+    expect(await lock.justApproved()).toBe(false);
+  });
+
+  it('ends 20 minutes into a steady run of approvals, and starts again after a gap', async () => {
+    const { lock, pass } = clocked();
+    await lock.approved();
+    for (let passed = 300_000; passed < QUIET_CAP_MS; passed += 300_000) {
+      pass(300_000);
+      await lock.approved();
+      expect(await lock.justApproved()).toBe(true);
+    }
+    pass(300_000);
+    await lock.approved();
+    expect(await lock.justApproved()).toBe(false);
+    pass(QUIET_MS);
+    await lock.approved();
+    expect(await lock.justApproved()).toBe(true);
+  });
+
+  it('reads an unreadable stored value as no approval', async () => {
+    const storage = memoryStorage();
+    await storage.put('approvedAt', 'soon');
+    await storage.put('approvalsFrom', 'soon');
+    expect(await new SendLock(storage).justApproved()).toBe(false);
   });
 });
 

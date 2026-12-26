@@ -272,7 +272,10 @@ describe('the public test payment route', () => {
     const response = await ask(d);
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('12');
-    expect(await response.json()).toEqual({ error: 'One test payment every 10 minutes.', retryAfter: 12 });
+    expect(await response.json()).toEqual({
+      error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+      retryAfter: 12,
+    });
     expect(d.send).not.toHaveBeenCalled();
     forgetLimit();
     const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
@@ -569,7 +572,11 @@ describe('asking whether a test payment can be sent', () => {
     [
       'the gap',
       { visitorBurns: () => Promise.resolve([HEAD - 20n]) },
-      { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 360 },
+      {
+        status: 429,
+        error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+        retryAfter: 360,
+      },
     ],
     [
       'the shared limit',
