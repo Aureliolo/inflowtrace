@@ -92,7 +92,7 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 
 - The movement: Amount, Exact amount, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
 - The transactions: Stellar transaction, Source transaction, Sender, Reference.
-- The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Decision.
+- The decision: Customer ID first named, Credited to customer ID, Credited to customer name, Unmatched reason, Decision.
 - The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
 

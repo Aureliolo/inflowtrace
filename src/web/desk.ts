@@ -770,7 +770,7 @@ async function readDesk(auto: boolean): Promise<boolean> {
     const version = approvalsVersion;
     const readFrom = Math.floor(Date.now() / 1000);
     const [read, chain] = await readAgreeing(
-      () => loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot),
+      () => loadDesk(rpcFetch, config, { signed: { approvals, approvers, lookup }, snapshot }),
       readChain,
       agrees,
     );
