@@ -266,7 +266,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
         ...(covers({ amount: paid + (seen.burn ?? 0n), fee }, requested, margin) && { sent: true as const }),
       };
     return {
-      stage: received > requested ? 'overpaid' : 'credited',
+      stage: received - requested >= BURN_TO_STELLAR ? 'overpaid' : 'credited',
       received,
       credited: paid,
       at: last.at,
