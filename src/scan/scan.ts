@@ -233,7 +233,7 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   const postQuantum = name === 'refunded_pq' || name === 'credited_pq';
   const what = postQuantum ? name.slice(0, -3) : name;
   if (what !== 'refunded' && what !== 'credited' && what !== 'released') return undefined;
-  const data = SETTLE_PARSERS[what](eventData(topics, event.value));
+  const data = SETTLE_PARSERS[what](String(name), eventData(topics, event.value));
   const approver = data.approver instanceof Uint8Array ? Buffer.from(data.approver).toString('hex') : data.approver;
   const proof = {
     ...onChain(event, data.amount, approver, data.to),

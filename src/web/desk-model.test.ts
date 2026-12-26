@@ -166,7 +166,7 @@ describe('a settlement read live for a recorded deposit', () => {
         amount: 9n,
         customer_id: 43n,
         nonce: new Uint8Array(32).fill(7),
-        source_domain: 0,
+        source_domain: nativeToScVal(0, { type: 'u32' }),
       }).toXdr('base64'),
     };
     const fetchFn: RpcFetch = (url, init) => {
