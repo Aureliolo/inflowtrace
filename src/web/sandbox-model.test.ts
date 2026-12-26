@@ -360,7 +360,8 @@ describe('the sandbox desk', () => {
   it('points the empty state at the Send test payment button', () => {
     expect(emptyHtml()).toContain(EMPTY_SANDBOX);
     expect(emptyHtml()).toContain('is sent within about 15 minutes, later while others are approving');
-    expect(emptyHtml()).toContain('press "Send test payment", the flask button at the top');
+    expect(emptyHtml()).toContain('press "Send test payment".');
+    expect(emptyHtml()).toContain('data-try-send>Send test payment</button>');
   });
 
   describe('the balance breakdown', () => {

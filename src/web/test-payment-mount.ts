@@ -15,6 +15,7 @@ import {
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
+  TEST_CUSTOMER,
   sendNote,
   testLeft,
   testRefusal,
@@ -39,7 +40,7 @@ export function mountTestPayment(
   pair: NonNullable<WebConfig['deployments']['sandbox']>,
   host: TestPaymentHost,
 ): () => void {
-  document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
+  document.body.insertAdjacentHTML('beforeend', testPaymentDialog(''));
   const dialog = control('test-payment-dialog', HTMLDialogElement);
   const customer = control('test-payment-customer', HTMLInputElement);
   const large = control('test-payment-large', HTMLInputElement);
@@ -72,6 +73,7 @@ export function mountTestPayment(
     const stray = id !== undefined && !known.includes(String(id));
     const refusal = testRefusal(availability?.refused, stray, false);
     const open = host.openDeposit();
+    const unfilled = !typed && customer.value === '';
     const note = sendNote(availability, held, stray, open !== undefined, (Date.now() - checkedAt) / 1000);
     toSettle = !held && !host.acting() && refusal !== '' && availability?.refused?.status === 409 ? open : undefined;
     const refused = byId('test-payment-refused');
@@ -85,11 +87,11 @@ export function mountTestPayment(
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
         : '';
     byId('test-payment-two').hidden = !twice();
-    byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
+    byId('test-payment-amount').textContent = unfilled ? '' : testAmount(id, twice() && large.checked);
     customer.setAttribute('aria-invalid', String(id === undefined));
     hint.className = id === undefined ? 'hint bad' : 'hint';
     const advice =
-      id === undefined || (!held && refusal === '')
+      !unfilled && (id === undefined || (!held && refusal === ''))
         ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, host.customers()))
         : '';
     if (hint.textContent !== advice) hint.textContent = advice;
@@ -104,7 +106,7 @@ export function mountTestPayment(
   }
 
   function checkAgain(waited = false): void {
-    freeAt = undefined;
+    if (freeAt !== undefined && Date.now() >= freeAt) freeAt = undefined;
     checkedAt = Date.now();
     updateSend();
     const turn = ++checks;
@@ -116,7 +118,7 @@ export function mountTestPayment(
       availability = answer;
       const wait = answer.refused?.retryAfter;
       freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
-      if (answer.customerId !== undefined && !typed) customer.value = answer.customerId;
+      if (!typed && customer.value === '') customer.value = answer.customerId ?? TEST_CUSTOMER;
       if (waited) {
         // A click aimed at the button as it was must not send a payment.
         restUntil = Date.now() + 1000;
@@ -133,7 +135,8 @@ export function mountTestPayment(
         rejected = false;
       }
       dialog.showModal();
-      availability = undefined;
+      const waiting = availability?.refused?.status === 429 && freeAt !== undefined && Date.now() < freeAt;
+      if (!waiting) availability = undefined;
       checkAgain();
       clearInterval(ticking);
       ticking = setInterval(() => {
@@ -200,6 +203,7 @@ export function mountTestPayment(
         };
         dialog.close();
         answer.textContent = '';
+        if (!typed) customer.value = '';
         host.paid(payment);
         void pokeRelay((url, init) => fetch(url, init), RELAY_ENDPOINT, result.txHash, wait).then((done) =>
           done ? host.refresh() : undefined,
