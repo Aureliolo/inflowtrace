@@ -3,6 +3,7 @@ import { parse, usageError } from '../live/args.ts';
 import { short } from '../recovery/format.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { messageOf, type CliResult } from '../result.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
@@ -161,7 +162,7 @@ async function sendBackText(account: string, hash: string, network: Network, io:
   } else {
     const unsigned = unsignedOf(result, account, network, io.now());
     lines.push(
-      ...passLines(result, network),
+      ...passLines(result, network, STEADY_FROM),
       ...fieldsOf(result.deposit).map(([name, value]) => `${name}: ${value}`),
       ...(unsigned ? ['Unsigned transaction:', unsigned.xdr, unsigned.note] : [MAINNET_NEXT]),
     );

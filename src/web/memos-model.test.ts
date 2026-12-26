@@ -100,7 +100,7 @@ describe('the missing memos page', () => {
     const shown = text(body);
     expect(shown).toContain('Likely owner Memo "a". All 4 earlier deposits from this sender used it.');
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
-    expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(shown).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
     expect(shown).toContain(
       'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
@@ -129,7 +129,7 @@ describe('the missing memos page', () => {
 
   it('withdraws a name when a later deposit uses a second memo', async () => {
     const { body } = await read([{ memo: 'a', day: 18 }, { day: 20 }, { memo: 'b', day: 21 }]);
-    expect(text(body)).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(text(body)).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
   });
 
   it('withdraws a name when a memo from before the week is contradicted later in it', async () => {
@@ -192,6 +192,11 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('We hid the memo of 2 deposits from the last 3 days');
     expect(text(body)).toContain('Likely owner 1 0');
     expect(text(body)).toContain('We named nobody for the other 1.');
+  });
+
+  it('shows no check when it had no deposit to hide', async () => {
+    const { body } = await read([{ memo: 'a', day: 19 }]);
+    expect(body).not.toContain('memo hidden');
   });
 
   it('counts a deposit on an account of new memos among those it named nobody for', async () => {
