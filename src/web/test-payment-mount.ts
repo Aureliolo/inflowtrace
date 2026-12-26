@@ -52,6 +52,7 @@ export function mountTestPayment(
   let checkedAt = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let typed = false;
+  let guessed = false;
   let toSettle: string | undefined;
   let sending = false;
   let heldUntil = 0;
@@ -118,7 +119,10 @@ export function mountTestPayment(
       availability = answer;
       const wait = answer.refused?.retryAfter;
       freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
-      if (!typed && customer.value === '') customer.value = answer.customerId ?? TEST_CUSTOMER;
+      if (!typed && (customer.value === '' || (guessed && answer.customerId !== undefined))) {
+        guessed = answer.customerId === undefined;
+        customer.value = answer.customerId ?? TEST_CUSTOMER;
+      }
       if (waited) {
         // A click aimed at the button as it was must not send a payment.
         restUntil = Date.now() + 1000;
@@ -136,7 +140,7 @@ export function mountTestPayment(
       }
       dialog.showModal();
       const waiting = availability?.refused?.status === 429 && freeAt !== undefined && Date.now() < freeAt;
-      if (!waiting) availability = undefined;
+      if (!waiting) availability = freeAt = undefined;
       checkAgain();
       clearInterval(ticking);
       ticking = setInterval(() => {
