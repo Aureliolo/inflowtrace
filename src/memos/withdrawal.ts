@@ -1,8 +1,8 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { parseUnits } from 'viem';
+import { formatUnits, parseUnits } from 'viem';
 import { STELLAR_DECIMALS, U64_MAX } from '../cctp.ts';
 import { accountOf, type Network as NetworkName } from '../guard/check.ts';
-import { formatUsdc } from '../recovery/usdc.ts';
+import { formatUsdc, UNIT } from '../recovery/usdc.ts';
 import { asksForMemo, listingOf, netLedger, NETWORKS, usdcLine, type NetIo } from './horizon.ts';
 import { printable } from './owner.ts';
 
@@ -27,6 +27,7 @@ export type WithdrawalCode =
   | 'MEMO_WITH_MUXED_ADDRESS'
   | 'MEMO_REQUIRED'
   | 'ACCOUNT_MISSING'
+  | 'ISSUER_ADDRESS'
   | 'TRUSTLINE_MISSING'
   | 'TRUSTLINE_NOT_AUTHORIZED'
   | 'TRUSTLINE_LIMIT_TOO_LOW';
@@ -39,10 +40,12 @@ interface Finding<C extends string> {
 export interface WithdrawalResult {
   ok: boolean;
   refusals: Finding<WithdrawalCode>[];
-  warnings: Finding<'MUXED_ADDRESS_MAY_BE_UNSUPPORTED'>[];
+  warnings: Finding<'MUXED_ADDRESS_MAY_BE_UNSUPPORTED' | 'NEW_ACCOUNT' | 'ISSUER_ADDRESS'>[];
+  listedAs?: string;
 }
 
 const AMOUNT = /^\d+(?:\.\d{1,7})?$/;
+const MAX_STROOPS = 2n ** 63n - 1n;
 const MEMO_BYTES = 28;
 const UNSAFE_TAGS = ['malicious', 'unsafe'];
 const POOLED_TAGS = ['exchange', 'custodian', 'anchor', 'wallet'];
@@ -57,6 +60,8 @@ export function paymentOf(asset = 'USDC', amount?: string): 'USDC' | 'XLM' {
   if (amount !== undefined && !AMOUNT.test(amount))
     throw new TypeError('The amount must be a plain decimal number with at most 7 decimals, such as 12.5.');
   if (amount !== undefined && !/[1-9]/.test(amount)) throw new TypeError('The amount must be above zero.');
+  if (amount !== undefined && parseUnits(amount, STELLAR_DECIMALS) > MAX_STROOPS)
+    throw new TypeError(`The amount must be at most ${formatUnits(MAX_STROOPS, STELLAR_DECIMALS)}.`);
   return asset;
 }
 
@@ -68,6 +73,8 @@ function memoOf({ memo, memoType }: { memo?: unknown; memoType?: unknown }): str
 }
 
 function memoProblem(memo: string, type: Withdrawal['memoType']): string | undefined {
+  if (/[\p{Cc}\p{Cf}]/u.test(memo.replace(/^[\t\n\r]+|[\t\n\r]+$/g, '')))
+    return 'The memo holds an invisible character. Type it again.';
   if (type === 'id') {
     if (/^\d+$/.test(memo) && BigInt(memo) <= U64_MAX) return undefined;
     return `A memo of type id is a whole number from 0 to ${String(U64_MAX)}. Ask the recipient for the memo again.`;
@@ -81,7 +88,20 @@ function memoProblem(memo: string, type: Withdrawal['memoType']): string | undef
 const result = (
   refusals: WithdrawalResult['refusals'],
   warnings: WithdrawalResult['warnings'] = [],
-): WithdrawalResult => ({ ok: refusals.length === 0, refusals, warnings });
+  listedAs?: string,
+): WithdrawalResult => ({
+  ok: refusals.length === 0,
+  refusals,
+  warnings,
+  ...(listedAs === undefined ? {} : { listedAs }),
+});
+
+function addressProblem(address: string): string {
+  if (/^[^\P{C}\t\n\r]|[^\P{C}\t\n\r]$/u.test(address))
+    return 'The address has an invisible character at its start or end. Remove it.';
+  if (/^\s|\s$/u.test(address)) return 'The address has a space or a line break at its start or end. Remove it.';
+  return 'This is not a Stellar address. Check it for typos and a correct checksum.';
+}
 
 const contractText = (kind: string): string =>
   `This is ${kind}. A payment operation cannot reach a contract. Only a token contract transfer can, and this check does not cover such a transfer. Ask the recipient for a G or M address.`;
@@ -96,9 +116,7 @@ export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOpti
     return result([{ code: 'CONTRACT_ADDRESS', text: contractText('a muxed contract address (W)') }]);
   const muxed = StrKey.isValidMed25519PublicKey(address);
   if (!muxed && !StrKey.isValidEd25519PublicKey(address))
-    return result([
-      { code: 'BAD_ADDRESS', text: 'This is not a Stellar address. Check it for typos and a correct checksum.' },
-    ]);
+    return result([{ code: 'BAD_ADDRESS', text: addressProblem(address) }]);
 
   const refusals: WithdrawalResult['refusals'] = [];
   const refuse = (code: WithdrawalCode, text: string): void => {
@@ -119,47 +137,76 @@ export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOpti
   const id = accountOf(address);
   const name = 'passphrase' in reader ? 'testnet' : 'mainnet';
   const record = await ledger.account(id);
-  if (record === undefined) {
-    refuse('ACCOUNT_MISSING', `The account ${id} does not exist on ${name}, so a payment to it fails.`);
-    return result(refusals);
-  }
-  if (asset === 'USDC') {
-    const line = usdcLine(record, reader);
-    if (line === undefined)
-      refuse('TRUSTLINE_MISSING', "The account has no trustline to Circle's USDC, so it cannot receive it.");
-    else if (!line.authorized)
-      refuse('TRUSTLINE_NOT_AUTHORIZED', "The account's USDC trustline is not authorized, so it cannot receive it.");
-    else if (line.room <= 0n || (amount !== undefined && parseUnits(amount, STELLAR_DECIMALS) > line.room))
-      refuse(
-        'TRUSTLINE_LIMIT_TOO_LOW',
-        `The account can take only ${formatUsdc(line.room > 0n ? line.room : 0n)} more USDC under its trustline limit.`,
-      );
-  }
   const listing = 'directory' in reader ? await listingOf(io.fetch, reader.directory, id) : undefined;
   const tags = listing?.tags ?? [];
-  const listed = listing ? printable(listing.name) : '';
+  const listed = listing ? printable(listing.name) : undefined;
   if (tags.some((tag) => UNSAFE_TAGS.includes(tag)))
-    refuse('LISTED_AS_UNSAFE', `StellarExpert lists the address as ${listed} and marks it unsafe. Do not send to it.`);
-  if (memo === undefined && !muxed) {
-    if (asksForMemo(record))
+    refuse(
+      'LISTED_AS_UNSAFE',
+      `StellarExpert lists the address as ${String(listed)} and marks it unsafe. Do not send to it.`,
+    );
+  const warnings: WithdrawalResult['warnings'] = [];
+  const toIssuer = id === reader.usdcIssuer;
+  const toUsdcIssuer = toIssuer && asset === 'USDC';
+  if (memo === undefined && !muxed && !toUsdcIssuer) {
+    if (record !== undefined && asksForMemo(record))
       refuse('MEMO_REQUIRED', 'The account asks for a memo and none was given. Ask the recipient for it.');
     else if (tags.includes('memo-required'))
       refuse(
         'MEMO_REQUIRED',
-        `StellarExpert lists the address as ${listed}, which needs a memo, and none was given. Ask the recipient for it.`,
+        `StellarExpert lists the address as ${String(listed)}, which needs a memo, and none was given. Ask the recipient for it.`,
       );
     else if (tags.some((tag) => POOLED_TAGS.includes(tag)))
       refuse(
         'POOLED_WITHOUT_MEMO',
-        `StellarExpert lists the address as ${listed}, an account that may hold money for many people, and no memo was given. Ask the recipient for it.`,
+        `StellarExpert lists the address as ${String(listed)}, an account that may hold money for many people, and no memo was given. Ask the recipient for it.`,
       );
   }
-  const warnings: WithdrawalResult['warnings'] = [];
+  if (record === undefined) {
+    const missing = `The account ${id} does not exist yet on ${name}`;
+    const opening = 'a create account operation of at least 1 XLM';
+    if (asset === 'XLM' && muxed)
+      refuse(
+        'ACCOUNT_MISSING',
+        `${missing}. A create account operation cannot carry the customer number in an M address, so do not send.`,
+      );
+    else if (asset === 'XLM' && (amount === undefined || parseUnits(amount, STELLAR_DECIMALS) >= UNIT))
+      warnings.push({
+        code: 'NEW_ACCOUNT',
+        text: `${missing}. A plain payment to it fails. XLM opens it only through ${opening}.`,
+      });
+    else if (asset === 'XLM')
+      refuse('ACCOUNT_MISSING', `${missing}, so a payment to it fails. Opening it takes ${opening}.`);
+    else refuse('ACCOUNT_MISSING', `The account ${id} does not exist on ${name}, so a payment to it fails.`);
+    return result(refusals, warnings, listed);
+  }
+  if (toUsdcIssuer)
+    refuse('ISSUER_ADDRESS', `This account issues Circle's USDC on ${name}. USDC sent to its issuer is destroyed.`);
+  else if (asset === 'USDC') {
+    const line = usdcLine(record, reader);
+    if (line === undefined)
+      refuse('TRUSTLINE_MISSING', `The account has no trustline to Circle's USDC on ${name}, so it cannot receive it.`);
+    else if (!line.authorized)
+      refuse(
+        'TRUSTLINE_NOT_AUTHORIZED',
+        `The account's USDC trustline on ${name} is not authorized, so it cannot receive it.`,
+      );
+    else if (line.room <= 0n || (amount !== undefined && parseUnits(amount, STELLAR_DECIMALS) > line.room))
+      refuse(
+        'TRUSTLINE_LIMIT_TOO_LOW',
+        `The account can take only ${formatUsdc(line.room > 0n ? line.room : 0n)} more USDC under its trustline limit on ${name}.`,
+      );
+  }
+  if (toIssuer && asset === 'XLM')
+    warnings.push({
+      code: 'ISSUER_ADDRESS',
+      text: `This account issues Circle's USDC on ${name}. It is not a customer's deposit address.`,
+    });
   const needsMemo = asksForMemo(record) || tags.includes('memo-required');
   if (muxed && (needsMemo || tags.some((tag) => POOLED_TAGS.includes(tag))))
     warnings.push({
       code: 'MUXED_ADDRESS_MAY_BE_UNSUPPORTED',
       text: 'The recipient may not support M addresses. Ask the recipient before you send.',
     });
-  return result(refusals, warnings);
+  return result(refusals, warnings, listed);
 }
