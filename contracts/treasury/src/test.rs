@@ -524,14 +524,7 @@ fn only_a_paid_arrival_is_released_to_the_address_the_admin_names() {
         customer_id: 43,
         to: to.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
     assert_eq!(f.balance(&to), 300);
     assert_eq!(f.balance(&f.treasury.address), 700);
     assert_eq!(f.release(1, &to), refused(Error::AlreadySettled));
