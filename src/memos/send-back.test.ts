@@ -251,6 +251,12 @@ describe('checking a refund', () => {
     const domain = { status: 200, body: { name: 'A', domain: 'a.com', tags: kind === 'own' ? [] : [kind] } };
     const { result } = await check({ directory: domain, ...(kind === 'own' && { pooledListing: domain }) });
     expect(result).toMatchObject({ ok: false, code: kind, ask: false });
+    const muxed = await check({
+      directory: domain,
+      sent: [{ ...DEPOSIT, muxed: MUXED }],
+      ...(kind === 'own' && { pooledListing: domain }),
+    });
+    expect(muxed.result).toMatchObject({ ok: false, code: 'muxed', ask: false });
   });
 
   it.each<[string, Partial<World>]>([

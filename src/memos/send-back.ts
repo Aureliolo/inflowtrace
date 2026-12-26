@@ -225,8 +225,14 @@ export async function checkSendBack(
     }
     if (found.length > 1)
       return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
+    const malicious = listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe') === true;
     if (muxed !== undefined)
-      return refuse('muxed', `The sender paid from ${muxed}, one customer of a shared account.`, `account/${muxed}`);
+      return refuse(
+        'muxed',
+        `The sender paid from ${muxed}, one customer of a shared account.`,
+        `account/${muxed}`,
+        !malicious && ownDomain === undefined,
+      );
     const gap = (p: Counted): bigint => deposit.amount - p.amount;
     const named = (p: Counted): boolean => p.returns === deposit.hash;
     const near = (p: Counted): boolean => named(p) || (gap(p) >= 0n && gap(p) <= UNIT);
@@ -241,7 +247,6 @@ export async function checkSendBack(
       )
       .toSorted((a, b) => Number(near(b)) - Number(near(a)) || Number(distance(a) - distance(b)));
     const [closest] = suspects;
-    const malicious = listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe') === true;
     const askable = listing !== undefined && !malicious && ownDomain === undefined;
     const maybe = (paid: Counted): SendBack =>
       refuse(
