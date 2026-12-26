@@ -393,8 +393,25 @@ describe('the missing memos page', () => {
     expect((await read([], () => 429)).body).toContain('role="alert"');
   });
 
-  it('offers the four examples, Kraken first', () => {
-    expect(EXAMPLES.map(([name]) => name)).toEqual(['Kraken', 'Coinbase', 'Bitpanda', 'Gate.io']);
+  it('shows the wrong digit payments before any read, between the lead and the form', () => {
+    const shell = memosShellHtml();
+    const panel = shell.slice(shell.indexOf('about the owner.</p>'), shell.indexOf('id="memo-form"'));
+    for (const part of [
+      'One wrong digit, 13 December 2026',
+      '0.30 USDC, memo 399245431',
+      '20.14 USDC, memo 3992454321, one digit too many',
+      '19.14 USDC came back, 1 USDC less',
+      'names 399245431 as the possible owner',
+      'docs/reference.md#memos-that-do-not-fit"',
+      '/public/tx/fad696a6e128cbcc9737f861acd2275a2afc597ab95b96e2cf735e65897394d1"',
+      '/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54"',
+      '/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28"',
+    ])
+      expect(panel).toContain(part);
+  });
+
+  it('offers the four examples, Coinbase first', () => {
+    expect(EXAMPLES.map(([name]) => name)).toEqual(['Coinbase', 'Bitpanda', 'Gate.io', 'Kraken']);
     for (const [, account] of EXAMPLES) expect(StrKey.isValidEd25519PublicKey(account)).toBe(true);
     expect(memosShellHtml()).toContain('No address is sent to us.');
   });

@@ -41,7 +41,15 @@ The commands that work on a deployed pair read `data/deployments.json`. All but 
 
 `oddMemos` holds the deposits whose text or ID memo does not fit the account: `[{ account, time, amount, asset, sender, memo, digits?, usualDigits?, possibleOwner?, oneTypo?, transaction }]`. It lists memos that are not a number on accounts with at least 20 memos of which at least 95% are numbers. It also lists numbers with an unusual number of digits where one length covers at least 99% of at least 500 number memos read, and then `digits` and `usualDigits` are set. For a number of another length, `possibleOwner` is the only number of the usual length the sender used before the deposit, given only when the sender's history was read back to the opening of its account. For a memo that is not a number it is the only number the sender used in the deposits read. `oneTypo` says that one digit added or dropped turns the memo into it. A wrong digit that keeps the length is not seen.
 
-Without `--json` each one follows the missing memo totals, and then a count. One row and the count look like this:
+With `--check-from` it prints `{ from, readFrom, to, checkFrom, accounts, total }`.
+
+### Memos that do not fit
+
+Without `--json` each memo that does not fit follows the missing memo totals, and then a count. One row and the count look like this. This command lists that row and takes about two minutes:
+
+```sh
+npx inflowtrace memos GABFQIK63R2NETJM7T673EAMZN4RJLLGP3OFUEJU5SZVTGWUKULZJNL6 --from 2026-12-13 --to 2026-12-14
+```
 
 ```text
 2026-12-13T06:26:30Z  20.1372045 USDC  from <short sender> to <short account>
@@ -52,8 +60,6 @@ Without `--json` each one follows the missing memo totals, and then a count. One
 ```
 
 Without a name the third line reads `no owner named: ask the sender`. A word memo reads `memo that does not fit: "kraken" is not a number`.
-
-With `--check-from` it prints `{ from, readFrom, to, checkFrom, accounts, total }`.
 
 ### Live use
 
