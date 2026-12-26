@@ -1564,6 +1564,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "receiver-lib"
+version = "0.0.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "ref-cast"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2262,6 +2269,7 @@ version = "0.0.0"
 dependencies = [
  "ml-dsa",
  "proptest",
+ "receiver-lib",
  "soroban-sdk",
 ]
 
