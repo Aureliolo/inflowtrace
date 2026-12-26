@@ -392,3 +392,5 @@ To try it, open the Test mode page, pick a decision ("Refund sender" or a credit
 ## Trademarks
 
 "Stellar" is a trademark of the Stellar Development Foundation. All rights reserved. Inflowtrace is independent and not affiliated with or endorsed by Stellar or Circle.
+
+The Base, Arbitrum and Avalanche marks on the pay page come from [web3icons](https://github.com/0xa3k5/web3icons) (MIT, copyright 2024 0xa3k5). Every network mark belongs to its owner and only names the network.

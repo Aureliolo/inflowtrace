@@ -356,7 +356,7 @@ const external = (path: string, text: string, network: Network): string =>
 
 const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
 
-type Glyph = 'check' | 'alert' | 'wallet' | 'search' | 'clock';
+type Glyph = 'check' | 'alert' | 'wallet' | 'user' | 'clock';
 
 interface Told {
   readonly tone: string;

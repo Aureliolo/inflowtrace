@@ -21,7 +21,8 @@ it('names the demo shop on the 404 page, with the logo file, a Demo tag and the 
   const missing = merchantName.transformIndexHtml(read('./404.html'));
   expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
   expect(missing).toMatch(/<span class="badge tm"><svg [^>]*><path d="[^"]+"\/><\/svg>Testnet<\/span>/);
-  expect(missing).toContain('src="./favicon.svg"');
+  expect(missing).toContain('src="./merchant.svg"');
+  expect(read('./public/merchant.svg')).toContain('<svg');
 });
 
 it('draws the 404 page in two parts, with the flask of the other pages', () => {
