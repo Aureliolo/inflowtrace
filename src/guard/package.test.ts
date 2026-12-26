@@ -174,9 +174,9 @@ describe('the guard and the memo checks as a package', () => {
     const sample = `
 const t = Math.floor(Date.now() / 1000);
 const v1 = createHmac('sha256', 's').update(t + '.{}').digest('hex');
-console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' + t + ',v1=' + v1));
+console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' + t + ',v1=' + v1), verify('s', '{}', undefined));
 `;
-    expect(run(verify + sample)).toBe('true false');
+    expect(run(verify + sample)).toBe('true false false');
   });
 
   it('loads no viem on import, only on the first lookup', () => {

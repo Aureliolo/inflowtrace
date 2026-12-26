@@ -255,7 +255,7 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 | `deposit.credited` | A payment matched a customer. |
 | `deposit.released` | The admin paid out a payment that was matched, automatically or by hand. |
 | `deposit.approval_recorded` | One approver chose what to do with a payment, and a second approver is still needed. |
-| `unmatched_deposit.received` | A payment matched no customer. |
+| `unmatched_deposit.received` | A payment matched no customer or, on the main treasury, only its memo names one. |
 | `unmatched_deposit.refunded` | An approver refunded it. |
 | `unmatched_deposit.credited` | An approver matched it to a customer by hand. |
 
