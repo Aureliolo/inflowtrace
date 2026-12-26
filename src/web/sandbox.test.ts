@@ -261,7 +261,7 @@ describe('the decision card on Test mode', () => {
   it('takes a 2.00 USDC deposit to the second key, which settles it on the same button', async () => {
     chain.limit = '15000000';
     const answers = [
-      { ok: false, message: RECORDED, signed: 'b'.repeat(64) },
+      { ok: false, message: RECORDED, signed: { hash: 'b'.repeat(64), url: 'https://example.org' } },
       { ok: true, hash: 'c'.repeat(64) },
     ];
     const sent: { postQuantum?: boolean }[] = [];
@@ -291,7 +291,7 @@ describe('the decision card on Test mode', () => {
     [
       'a first approval',
       { ok: false, message: RECORDED },
-      'First approval recorded. A second approver must approve too.',
+      'First approval recorded. Press again as the second approver.',
     ],
     [
       'a refusal',

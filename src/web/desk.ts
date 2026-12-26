@@ -120,7 +120,8 @@ const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let failed = false;
-let sandboxRefresh: (() => Promise<void>) | undefined;
+let sandboxRefresh: ((auto?: boolean) => Promise<void>) | undefined;
+let rereadAt = Date.now();
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
@@ -1125,7 +1126,8 @@ const openTestCard = (): boolean => {
   return slot?.hidden === false && slot.dataset['over'] !== 'true';
 };
 const idle = idleClock(window);
-const rereadNow = (idleMs: number): void => {
+const rereadNow = (idleMs: number, returned = false): void => {
+  if (returned && Date.now() - rereadAt < REREAD_MS) return;
   const state = {
     hidden: document.hidden,
     view,
@@ -1136,14 +1138,15 @@ const rereadNow = (idleMs: number): void => {
     idleMs,
   };
   if (!rereadDue(state)) return;
-  if (view === 'sandbox') void sandboxRefresh?.();
-  else if (!waits.skips()) void reread();
+  rereadAt = Date.now();
+  if (view === 'sandbox') void sandboxRefresh?.(returned);
+  else if (!(returned ? waits.waiting() : waits.skips())) void reread();
 };
 window.setInterval(() => {
   rereadNow(idle());
 }, REREAD_MS);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) rereadNow(0);
+  if (!document.hidden) rereadNow(0, true);
 });
 window.addEventListener('hashchange', () => {
   arrive(location.hash);

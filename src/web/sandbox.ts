@@ -27,7 +27,9 @@ import {
   isLate,
   isOpenCard,
   legWaiting,
+  loadFacts,
   loadMine,
+  saveFacts,
   saveMine,
   matchPending,
   openSandboxStrays,
@@ -84,7 +86,7 @@ function recordedRunHtml({ treasury }: WebConfig): string {
 
 function spokenOutcome(action: StrayAction, outcome: Outcome): string {
   if (outcome.ok) return `Approved. The ${action.kind === 'refund' ? 'refund is sent' : 'payment is credited'}.`;
-  if (outcome.message === RECORDED) return 'First approval recorded. A second approver must approve too.';
+  if (outcome.message === RECORDED) return 'First approval recorded. Press again as the second approver.';
   // A link in a hidden region would still take keyboard focus.
   return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
@@ -154,7 +156,7 @@ export function mountSandbox(
   sent: () => void = () => undefined,
   onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
   recovered: () => void = () => undefined,
-): (() => Promise<void>) | undefined {
+): ((auto?: boolean) => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   mountPage(app, config);
   const desk = byId('sandbox-desk');
@@ -188,7 +190,8 @@ export function mountSandbox(
   let done: StrayItem[] = [];
   let shownResolved = RESOLVED_SHOWN;
   const mine = loadMine(sessionStorage);
-  const approved = new Map<string, Approval>();
+  const facts = loadFacts(sessionStorage);
+  const { approved, paidTxs, voteTxs } = facts;
   const unansweredOnce = new Set<string>();
   let shownNextAt = 0;
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
@@ -204,8 +207,6 @@ export function mountSandbox(
 
   const known = config.deployments.sandbox.customerIds ?? [];
   const unheard = new Map<string, { action: StrayAction; signer: string }>();
-  const paidTxs = new Map<string, string>();
-  const voteTxs = new Map<string, string>();
 
   function tickPending(): void {
     const now = nowSeconds();
@@ -249,6 +250,7 @@ export function mountSandbox(
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     cardHost.hidden = !current;
     for (const [tx, approval] of approved) if (legs.get(tx)?.answer?.kind === 'received') approval.doneAt ??= now;
+    saveFacts(sessionStorage, facts);
     let below = '';
     if (current) {
       const tx = current.deposit.txHash;
@@ -586,5 +588,5 @@ export function mountSandbox(
     if (!document.hidden) watcher.again();
   });
   void showSaved().then(() => refresh());
-  return () => refresh();
+  return refresh;
 }

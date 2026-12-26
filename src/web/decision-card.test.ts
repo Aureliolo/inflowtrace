@@ -360,6 +360,11 @@ describe('the decision card', () => {
       const got = read({ ...both, approvals: { ...approvals, second, tx: 'e'.repeat(64) } });
       expect(text(got.html)).toContain(`Your turn again: press as the second approver, with ${key}`);
       expect(got.button).toBe('Approve as second approver');
+      const flipped = read(
+        { ...both, approvals: { ...approvals, second } },
+        { picked: defaultPick({ ...both, approvals }), check: OK, postQuantum: true },
+      );
+      expect(flipped.status).not.toContain('Checked with the Stellar test key');
       expect(got.html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${'e'.repeat(64)}"`);
     }
   });
