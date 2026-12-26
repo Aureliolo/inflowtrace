@@ -10,7 +10,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | Command | What it does |
 | --- | --- |
 | `guard check <plan.json>` | Checks a burn plan. `--tx <hash> --chain <name>` [checks a testnet burn already sent](guard.md#check-a-burn-that-was-already-sent). `--live` also [looks the recipient up](guard.md#look-the-recipient-up). `--json` for machine output. |
-| `w <customerId>` | Prints the customer's W address on the treasury. |
+| `w <customerId> [--deployments <file>]` | Prints the customer's W address on the treasury. |
 | `burn --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> --amount <usdc> --customer <id>` | Runs the guard, then sends the burn. `--dry-run` sends nothing. |
 | `burn ... --fast` | Uses Circle's fast finality, so the USDC arrives about 30 seconds after the burn when `watch` is running. The amount is grossed up by Circle's fee so the customer gets at least what you asked, and the fee is capped at 10 basis points. Above the cap the burn is refused. |
 | `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test unmatched deposit. |
@@ -26,18 +26,18 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or an unmatched deposit that was matched by hand, once. Repeat `--tx` for up to 50 deposits, released in one transaction, all or nothing. A treasury with no batch release, such as the main one, releases them one by one. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. On the current build two Stellar approvers run the same command: the first only records it, and the second with the same amount and address pays it. |
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
-| `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
-| `deploy-factory [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
-| `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
+| `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>] [--deployments <file>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
+| `deploy-factory [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>] [--replace] [--deployments <file>]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
+| `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. `--customers 7,43` issues those customer IDs, and without it every deposit is unmatched. It needs the stellar CLI and Rust with the `wasm32v1-none` target. The admin is the stellar CLI identity `STELLAR_IDENTITY` (default `inflowtrace-testnet`), made and funded if missing. `STELLAR_SECRET_KEY` is not used. See [your own pair](#your-own-pair). |
 | `demo` | The replay. `--live` does it for real, see below. |
 
 A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
 
-The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address`, `deploy-factory`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
+The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
 
 ### Live use
 
-Copy `.env.example` to `.env` and fill it in. `EVM_PRIVATE_KEY` is a Sepolia key funded from Circle's faucet. The Stellar side needs the stellar CLI 30.0.1 or newer (on PATH or `STELLAR_BIN`) and a funded identity (`STELLAR_IDENTITY`) or `STELLAR_SECRET_KEY`.
+Copy `.env.example` to `.env` and fill it in. `EVM_PRIVATE_KEY` is a Sepolia key funded from Circle's faucet. The Stellar side needs the stellar CLI 30.0.1 or newer (on PATH or `STELLAR_BIN`) and a funded identity (`STELLAR_IDENTITY`) or `STELLAR_SECRET_KEY`. `deploy` always uses the identity.
 
 ```sh
 npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --fast
@@ -63,6 +63,49 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 ### Attack check
 
 `npm run attack` needs no secret and submits nothing. The post-quantum attacks need an open unmatched deposit in Test mode. If there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
+
+## Your own pair
+
+This takes a fresh clone to a first credited deposit on testnet. You need Node 24 or newer, the stellar CLI 30.0.1 or newer, and Rust with the `wasm32v1-none` target.
+
+1. Clone with `git clone https://github.com/Aureliolo/inflowtrace` and enter the folder.
+2. Run `npm ci`.
+3. Run `rustup target add wasm32v1-none`.
+4. Move our record away with `mv data/deployments.json data/deployments.ours.json`.
+5. Run `cp .env.example .env`.
+6. In `.env`, set `EVM_PRIVATE_KEY` to an Ethereum Sepolia key and leave `STELLAR_SECRET_KEY` empty.
+7. Give that key Sepolia ETH for gas, from any Sepolia faucet.
+8. Give it USDC from [Circle's faucet](https://faucet.circle.com).
+9. Make the approver with `stellar keys generate approver --fund --network testnet`.
+10. Print its address with `stellar keys address approver`.
+11. Deploy with `node bin/inflowtrace.js deploy --approver <G address> --limit 10 --customers 7,43`.
+12. Send a deposit with `node bin/inflowtrace.js burn --chain ethereum-sepolia --amount 1 --customer 43 --fast`.
+13. Deliver it with `node bin/inflowtrace.js relay --chain ethereum-sepolia <burnTxHash>`, using the hash that `burn` printed. The treasury now credits customer 43.
+14. Check it with `node bin/inflowtrace.js scan --out scan.json`.
+
+The approver settles up to `--limit` USDC alone, and 0 means always two approvers. Deploy lists one approver, so choose a limit above your test amounts, or add a second as the admin. Its limit is in units of 0.0000001 USDC.
+
+```sh
+stellar contract invoke --id <treasury> --source inflowtrace-testnet --network testnet -- add_approver --approver <G address> --limit 100000000
+```
+
+To settle an unmatched deposit, list the approver's address in your own approvers file, such as `{"approvers":[{"name":"Me","publicKey":"G..."}]}`. Run `recover` with `--decisions`, then `approve` with `STELLAR_APPROVER_SECRET` set to what `stellar keys secret approver` prints. Then run `credit` or `refund` with `STELLAR_IDENTITY=approver` and `STELLAR_SECRET_KEY` empty.
+
+To issue another customer ID later, take the treasury id from `data/deployments.json` and run this as the admin. `--source` is your `STELLAR_IDENTITY`, by default `inflowtrace-testnet`. Then add the ID, as a string, to `customerIds` in that file, or create the list.
+
+```sh
+stellar contract invoke --id <treasury> --source inflowtrace-testnet --network testnet -- issue_customer --customer_id <id>
+```
+
+The Worker reads your customers from `data/customers.json`, so list every issued ID there before you deploy it, or their payments are reported as unmatched.
+
+Of the contract records, the web app, the Worker and `npm run ttl:extend` read only `data/deployments.json`, so keep your record there. The web app also embeds `data/desk-snapshot.json`, `data/customers.json` and `data/approvers.json`, which hold our run. To point it at your pair:
+
+1. Replace the snapshot with `node bin/inflowtrace.js scan --out data/desk-snapshot.json`.
+2. List your customers in `data/customers.json`.
+3. List your approvers in `data/approvers.json`.
+4. Build it with `npm run build:web`.
+5. Serve it with `npx vite preview`.
 
 ## Approval limits
 
