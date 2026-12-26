@@ -1,6 +1,15 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
+import {
+  checkBurn,
+  checkTrustline,
+  FORWARDERS,
+  TESTNET_RECEIVERS,
+  type BurnPlan,
+  type RefusalCode,
+  type Route,
+} from './check.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { buildCustomerHook, buildHookData } from './hook.ts';
@@ -430,5 +439,75 @@ describe('checkTrustline', () => {
     expect(checkTrustline(G, true)).toBeUndefined();
     expect(checkTrustline(M, false)).toBeUndefined();
     expect(checkTrustline(C, undefined)).toBeUndefined();
+  });
+});
+
+describe('a testnet receiver on mainnet', () => {
+  const onMainnet = (receiver: string): RefusalCode[] => {
+    const to = StrKey.decodeContract(receiver);
+    return codes(goodOwn({ network: 'mainnet', mintRecipient: to, destinationCaller: to }), {
+      kind: 'inflowtrace',
+      receiver,
+    });
+  };
+
+  it('lists every receiver of the record', () => {
+    const found = new Set<string>();
+    JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8'), (key, value: unknown) => {
+      if (key === 'receiver') found.add((value as { id: string }).id);
+      return value;
+    });
+    expect([...TESTNET_RECEIVERS].sort()).toEqual([...found].sort());
+  });
+
+  it('is refused on mainnet as the hook recipient of the forwarder route', () => {
+    const [recipient = ''] = TESTNET_RECEIVERS;
+    const to = forwarder('mainnet');
+    const plan = good({
+      network: 'mainnet',
+      mintRecipient: to,
+      destinationCaller: to,
+      hookData: buildHookData({ recipient }),
+    });
+    expect(codes(plan)).toEqual(['RECEIVER_IS_TESTNET']);
+  });
+
+  it('is refused on mainnet and passes on testnet, and another receiver is left alone', () => {
+    for (const receiver of TESTNET_RECEIVERS) expect(onMainnet(receiver)).toEqual(['RECEIVER_IS_TESTNET']);
+    const [first = ''] = TESTNET_RECEIVERS;
+    const to = StrKey.decodeContract(first);
+    const testnet = goodOwn({ mintRecipient: to, destinationCaller: to });
+    expect(codes(testnet, { kind: 'inflowtrace', receiver: first })).toEqual([]);
+    expect(onMainnet(RECEIVER)).toEqual([]);
+  });
+});
+
+describe('inputs of the wrong type from a caller without TypeScript', () => {
+  const hex = `0x${'ab'.repeat(32)}`;
+
+  it.each([
+    ['network', 'public', /plan\.network must be 'testnet' or 'mainnet'/],
+    ['network', undefined, /plan\.network must be/],
+    ['mintRecipient', hex, /plan\.mintRecipient must be a Uint8Array/],
+    ['destinationCaller', undefined, /plan\.destinationCaller must be a Uint8Array/],
+    ['hookData', '0x000000000000002b', /plan\.hookData must be a Uint8Array/],
+    ['amount', 25, /plan\.amount must be a string/],
+    ['maxFee', 0, /plan\.maxFee must be a string/],
+    ['sourceDomain', '6', /plan\.sourceDomain must be a whole number/],
+    ['issuedCustomerIds', ['7', '43'], /plan\.issuedCustomerIds must be a list of bigint/],
+    ['hasTrustline', 'false', /plan\.hasTrustline must be true or false/],
+  ])('names the plan field %s given %j', (field, value, message) => {
+    const plan = { ...good(), [field]: value } as BurnPlan;
+    expect(() => checkBurn(plan, fwd)).toThrow(TypeError);
+    expect(() => checkBurn(plan, fwd)).toThrow(message);
+  });
+
+  it.each([
+    [{ kind: 'Forwarder' }, /route\.kind must be/],
+    [{ kind: 'inflowtrace' }, /route\.receiver must be a contract address/],
+    [{ kind: 'inflowtrace', receiver: RECEIVER.toLowerCase() }, /route\.receiver must be a contract address/],
+    [{ kind: 'inflowtrace', receiver: G }, /route\.receiver must be a contract address/],
+  ])('names the route field of %j', (route, message) => {
+    expect(() => checkBurn(goodOwn(), route as Route)).toThrow(message);
   });
 });
