@@ -289,7 +289,7 @@ describe('memos --send-back', () => {
     expect(JSON.parse(out)).toMatchObject({ ok: true, code: 'pass', ask: false, deposit: { amount: '5.00' } });
   });
 
-  it.each([
+  it.each<[string, Partial<World>]>([
     ['unread', { failing: { part: '/transactions/', status: 500 } }],
     ['not-found', { sent: [] }],
   ])('prints %s as JSON with no deposit', async (code, changes) => {
