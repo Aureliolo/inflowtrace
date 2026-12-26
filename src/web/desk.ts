@@ -211,7 +211,7 @@ function paintNet(): void {
   byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
 }
 function paint(): void {
-  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace desk`;
+  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
     section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
