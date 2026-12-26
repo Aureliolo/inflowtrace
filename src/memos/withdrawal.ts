@@ -54,6 +54,8 @@ export const isBlankMemo = (memo: string): boolean => !/[^\s\p{C}]/u.test(memo);
 
 export function paymentOf(asset = 'USDC', amount?: string): 'USDC' | 'XLM' {
   if (asset !== 'USDC' && asset !== 'XLM') throw new TypeError('The asset must be USDC or XLM.');
+  if (amount !== undefined && typeof amount !== 'string')
+    throw new TypeError('The amount must be a string, such as "12.5".');
   if (amount !== undefined && !AMOUNT.test(amount))
     throw new TypeError('The amount must be a plain decimal number with at most 7 decimals, such as 12.5.');
   if (amount !== undefined && !/[1-9]/.test(amount)) throw new TypeError('The amount must be above zero.');
@@ -88,6 +90,9 @@ const contractText = (kind: string): string =>
 
 export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOptions = {}): Promise<WithdrawalResult> {
   const { address, amount, memoType } = withdrawal;
+  if (typeof address !== 'string') throw new TypeError('The address must be a string, a G or M address.');
+  if (!([undefined, 'testnet', 'mainnet'] as unknown[]).includes(options.network))
+    throw new TypeError('The network must be testnet or mainnet.');
   const asset = paymentOf(withdrawal.asset, amount);
   const memo = memoOf(withdrawal);
   if (StrKey.isValidContract(address))

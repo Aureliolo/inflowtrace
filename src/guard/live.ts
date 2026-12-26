@@ -2,7 +2,7 @@ import { StrKey, xdr } from '@stellar/stellar-sdk';
 import { limit, netFetch, netLedger, NETWORKS, usdcLine, type GetFetch } from '../memos/horizon.ts';
 import { readPersistent } from '../scan/entries.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { accountOf, type BurnPlan, type LiveFacts, type Route } from './check.ts';
+import { accountOf, checkInputs, type BurnPlan, type LiveFacts, type Route } from './check.ts';
 import { parseForwarderHook } from './hook.ts';
 
 const MAINNET_RPC = 'https://mainnet.sorobanrpc.com';
@@ -19,6 +19,7 @@ function recipientOf(plan: BurnPlan, route: Route): string | undefined {
 }
 
 export async function lookupRecipient(plan: BurnPlan, route: Route, io: LiveIo = {}): Promise<LiveFacts | undefined> {
+  checkInputs(plan, route);
   const { fetch: fetchFn = netFetch, sleep } = io;
   const id = recipientOf(plan, route);
   if (id === undefined) return undefined;

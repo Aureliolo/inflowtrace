@@ -77,6 +77,18 @@ export type LiveFacts = { network: Network; id: string } & (
   | { kind: 'contract'; exists: boolean }
 );
 
+export const TESTNET_RECEIVERS: readonly string[] = [
+  'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4',
+  'CDH7HIUCLEO376FO4P47RYTCW3YJ572WJWVXZP67JP32SLNZ7HKWVBBK',
+  'CCE4IRT25RF22B7SOSBCW65P3D2BAA23UNYWP3BF5MEWJLU54DZN7NCA',
+  'CCLICVL2ZCGHM4SFJ4KTJY6CK3EXY3MWIXEZIW6MIMFALKSCEBK2X2CR',
+  'CATLQXH737C7AMCDHXRZCFDV3V72G6JX4JBHONGYZO76QJKS7IVMO5XG',
+  'CCG4PMZKB477Z4BHK436GRUWRWBABFK4GRXDMZSA23M2JDJAJILBIA3C',
+  'CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43',
+  'CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6',
+  'CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M',
+];
+
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'
   | 'SOURCE_DOMAIN_STELLAR'
@@ -88,6 +100,7 @@ export type RefusalCode =
   | 'MINT_RECIPIENT_NOT_RECEIVER'
   | 'DESTINATION_CALLER_NOT_RECEIVER'
   | 'RECEIVER_IS_FORWARDER'
+  | 'RECEIVER_IS_TESTNET'
   | 'HOOK_NOT_CUSTOMER_ID'
   | 'W_TO_FORWARDER'
   | 'RECIPIENT_INVALID'
@@ -198,6 +211,14 @@ function checkReceiverRoute(plan: BurnPlan, receiver: string): Refusal[] {
       message:
         "The route receiver is Circle's CctpForwarder. It rejects an 8-byte hook, so the message could never be delivered and the funds would strand.",
       fix: 'Set the route receiver to the Inflowtrace receiver contract, or use the forwarder route.',
+    });
+  }
+  if (plan.network === 'mainnet' && TESTNET_RECEIVERS.includes(receiver)) {
+    refusals.push({
+      code: 'RECEIVER_IS_TESTNET',
+      message:
+        'The route receiver is the Inflowtrace receiver on testnet. There is none on mainnet, so the USDC would strand.',
+      fix: 'On mainnet, use the forwarder route or a receiver you deployed there.',
     });
   }
   const fields = [
@@ -323,21 +344,48 @@ function checkBurnToken(plan: BurnPlan): { refusals: Refusal[]; warnings: Warnin
   return { refusals: [refusal], warnings: [] };
 }
 
-const PLAN_FIELDS: Record<keyof BurnPlan, true> = {
-  sourceDomain: true,
-  destinationDomain: true,
-  mintRecipient: true,
-  destinationCaller: true,
-  amount: true,
-  sourceDecimals: true,
-  hookData: true,
-  network: true,
-  issuedCustomerIds: true,
-  hasTrustline: true,
-  maxFee: true,
-  minFinalityThreshold: true,
-  burnToken: true,
+type Rule = [wanted: string, holds: (value: unknown) => boolean];
+
+const whole: Rule = ['a whole number', Number.isInteger];
+const bytes: Rule = ['a Uint8Array of bytes, not a hex string', (value) => value instanceof Uint8Array];
+const text: Rule = ["a string, such as '12.5'", (value) => typeof value === 'string'];
+const optional = ([wanted, holds]: Rule): Rule => [wanted, (value) => value === undefined || holds(value)];
+
+const PLAN_FIELDS: Record<keyof BurnPlan, Rule> = {
+  network: ["'testnet' or 'mainnet'", (value) => value === 'testnet' || value === 'mainnet'],
+  sourceDomain: whole,
+  destinationDomain: whole,
+  mintRecipient: bytes,
+  destinationCaller: bytes,
+  amount: text,
+  sourceDecimals: whole,
+  hookData: bytes,
+  issuedCustomerIds: optional([
+    'a list of bigint values, such as [43n]',
+    (value) => Array.isArray(value) && value.every((id) => typeof id === 'bigint'),
+  ]),
+  hasTrustline: optional(['true or false', (value) => typeof value === 'boolean']),
+  maxFee: optional(text),
+  minFinalityThreshold: optional(whole),
+  burnToken: optional(['a string', text[1]]),
 };
+
+function must(holds: boolean, field: string, wanted: string): void {
+  if (!holds) throw new TypeError(`${field} must be ${wanted}.`);
+}
+
+export function checkInputs(plan: unknown, route: unknown): void {
+  const given = (plan ?? {}) as Record<string, unknown>;
+  for (const [field, [wanted, holds]] of Object.entries(PLAN_FIELDS))
+    must(holds(given[field]), `plan.${field}`, wanted);
+  const { kind, receiver } = (route ?? {}) as Record<string, unknown>;
+  must(kind === 'inflowtrace' || kind === 'forwarder', 'route.kind', "'inflowtrace' or 'forwarder'");
+  must(
+    kind === 'forwarder' || (typeof receiver === 'string' && StrKey.isValidContract(receiver)),
+    'route.receiver',
+    'a contract address, C and 55 more capital letters or digits',
+  );
+}
 
 function unknownFields(plan: BurnPlan, route: Route): Warning[] {
   const routeFields = route.kind === 'inflowtrace' ? ['kind', 'receiver'] : ['kind'];
@@ -539,6 +587,7 @@ function checkHook(plan: BurnPlan): {
 }
 
 export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): CheckResult {
+  checkInputs(plan, route);
   const refusals: Refusal[] = [];
   if (plan.destinationDomain !== STELLAR_DOMAIN) {
     refusals.push({

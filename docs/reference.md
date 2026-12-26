@@ -31,7 +31,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. `--customers 7,43` issues those customer IDs, and without it every deposit is unmatched. It needs the stellar CLI and Rust with the `wasm32v1-none` target. The admin is the stellar CLI identity `STELLAR_IDENTITY` (default `inflowtrace-testnet`), made and funded if missing. `STELLAR_SECRET_KEY` is not used. See [your own pair](#your-own-pair). |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain and a `maxFee` that is not below the amount. On the inflowtrace route only, it refuses an amount below 1 USDC and a `maxFee` that can leave a fast transfer below 1 USDC. It refuses `hasTrustline` false. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read, a `sourceDomain` it does not know and an amount above 10,000,000 USDC, Circle's limit per burn on the chains we read. Each entry of `issuedCustomerIds` is a whole number in quotes, such as `"43"`. `sourceDomain`, `destinationDomain`, `sourceDecimals` and `minFinalityThreshold` are whole JSON numbers. Anything else exits 2. On the forwarder route, first 24 hook bytes that are not zero and extra bytes after the recipient only warn, as the forwarder ignores them. On that route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and a missing contract. A lookup that fails exits 2.
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain and a `maxFee` that is not below the amount. On the inflowtrace route only, it refuses an amount below 1 USDC and a `maxFee` that can leave a fast transfer below 1 USDC. It refuses `hasTrustline` false. On mainnet it refuses the inflowtrace route to one of our testnet receivers (`RECEIVER_IS_TESTNET`). On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read, a `sourceDomain` it does not know and an amount above 10,000,000 USDC, Circle's limit per burn on the chains we read. Each entry of `issuedCustomerIds` is a whole number in quotes, such as `"43"`. `sourceDomain`, `destinationDomain`, `sourceDecimals` and `minFinalityThreshold` are whole JSON numbers. Anything else exits 2. On the forwarder route, first 24 hook bytes that are not zero and extra bytes after the recipient only warn, as the forwarder ignores them. On that route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and a missing contract. A lookup that fails exits 2.
 
 The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
 
@@ -172,6 +172,8 @@ npx vite preview --outDir ../../dist-web
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
 
+A pay link is `pay.html?id=<customer ID>&amount=<USDC>`, with `&invoice=<reference>` to name an invoice. `deposit.html?tx=<transaction hash>` opens Find a deposit on that payment.
+
 A pay page opened for an invoice that is already paid says so, and asks for a second press ("Pay anyway") before it shows a way to pay.
 
 A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice. Several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
@@ -279,6 +281,16 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 - Send at least the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
 - An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
 - Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [deployment.md](deployment.md).
+
+The package exports the same address as `depositAddress` from `inflowtrace/deposit`, with no network read. The recipe is CREATE2 from the factory, the ID as 32 bytes big-endian as salt, and the recorded init code hash. This prints the address of customer 43:
+
+```js
+import { depositAddress } from 'inflowtrace/deposit';
+
+console.log(depositAddress(43n, 'ethereum-sepolia'));
+```
+
+For your own pair, pass `{ address, initCodeHash }` of your factory in place of the network. The `deposit-address` command needs a clone, and an installed one says so. In a clone:
 
 ```sh
 npx inflowtrace deposit-address 43
