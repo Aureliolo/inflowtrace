@@ -2,6 +2,7 @@ import { U64_MAX } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { messageOf } from '../result.ts';
 import { isSupportedChain } from './address.ts';
+import { memoIsId } from './classify.ts';
 import { joinList } from './format.ts';
 import {
   SETTLED_KINDS,
@@ -198,6 +199,14 @@ function refuseShared(customers: readonly Customer[]): void {
         );
       references.set(reference, { ...c, index });
     }
+  }
+  for (const [reference, holder] of references) {
+    const other = customers.findIndex((c) => c.id !== holder.id && memoIsId(reference, c.id));
+    const id = customers[other]?.id;
+    if (id !== undefined)
+      throw new Error(
+        `${placeOf(holder.index, holder.id)}: invoice reference "${reference}" is the ID of ${placeOf(other, id)}. A memo cannot mean both.`,
+      );
   }
 }
 

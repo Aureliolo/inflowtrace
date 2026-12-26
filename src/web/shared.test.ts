@@ -24,6 +24,12 @@ describe('csvText', () => {
   });
 });
 
+describe('csvText formulas', () => {
+  it('defuses a formula that a semicolon split would open, and leaves other semicolons', () => {
+    expect(csvText(['Memo'], [['r;=1+1;@a'], ['a; b']])).toContain("r;'=1+1;'@a\na; b");
+  });
+});
+
 describe('rpcFetch', () => {
   beforeEach(() => vi.useFakeTimers());
   it('asks a refused call once more', async () => {

@@ -171,7 +171,8 @@ function badgesHtml(view: DecisionView, now: number): string {
 const KIND_ORDER = (Object.keys(SCORE) as Candidate['kinds'][number][]).sort((a, b) => SCORE[b] - SCORE[a]);
 
 export function evidenceTicks(owner: DecisionOwner, named: string | undefined, claimed: boolean): string[] {
-  const paid = owner.paid > 1 ? `Paid ${String(owner.paid)} times before` : 'Paid once before';
+  const once = owner.paid === 1 ? 'Paid once before' : 'Known sender of this customer';
+  const paid = owner.paid > 1 ? `Paid ${String(owner.paid)} times before` : once;
   const { invoice } = owner;
   const words: Record<Candidate['kinds'][number], string | undefined> = {
     exactId: `Names customer ID ${owner.id}`,
@@ -787,7 +788,7 @@ export function decisionView(
       id: String(c.customerId),
       name: c.label,
       kinds: c.kinds,
-      paid: Math.max(1, paid),
+      paid,
       ...(!issued.includes(String(c.customerId)) && { unissued: true as const }),
       ...(invoice && {
         invoice: {
