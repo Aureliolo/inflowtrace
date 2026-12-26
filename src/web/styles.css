@@ -2017,98 +2017,8 @@ details.dt pre {
   text-align: right;
 }
 
-.tryit {
-  margin-bottom: 0;
-}
-
-.tryit .ph {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-}
-
-.tryit .ph .btn {
-  margin-left: auto;
-  border: 0;
-  background: transparent;
-}
-
-.tryit ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s3);
-}
-
-.tryit li {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  align-content: start;
-  align-items: center;
-  gap: var(--s2) var(--s3);
-  padding: var(--s3);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-}
-
-.tryit .tn {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border-2);
-  border-radius: 50%;
-  font-weight: 600;
-}
-
-.tryit .done .tn {
-  border-color: transparent;
-  background: var(--ok-bg);
-  color: var(--ok);
-}
-
-.tryit li .btn {
-  grid-column: 2;
-  justify-self: start;
-}
-
-@media (width <= 600px) {
-  .tryit ol {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.chg {
-  margin-left: var(--s2);
-  vertical-align: middle;
-}
-
-.key::before {
-  content: '';
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--accent);
-  margin-right: 6px;
-}
-
-.was::before {
-  background: var(--was);
-}
-
 .routes + .hint {
   margin-top: var(--s3);
-}
-
-.prev {
-  position: absolute;
-  bottom: 0;
-  width: 100%;
-  background: var(--was);
-  border-radius: 3px 3px 0 0;
 }
 
 .bk .bar {
@@ -2362,16 +2272,12 @@ tr:has(.xb) {
     display: contents;
   }
 
-  .pu {
-    order: -1;
-  }
-
   .hgrid .panel.t {
-    order: 1;
+    order: 2;
   }
 
   #routes {
-    order: 2;
+    order: 1;
   }
 
   body .show-sm {
@@ -2482,29 +2388,6 @@ tr:has(.xb) {
 
 .hist-row .sub > :only-child {
   flex: 1 1 100%;
-}
-
-.intro {
-  flex-flow: row wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3) var(--s5);
-}
-
-.intro > div:first-child {
-  flex: 1 1 420px;
-}
-
-.intro h2 {
-  font-size: var(--t-lg);
-}
-
-.intro p {
-  margin: var(--s1) 0 0;
-}
-
-.intro .acts {
-  gap: var(--s4);
 }
 
 .mine span {
@@ -3883,5 +3766,137 @@ tr:has(.xb) {
   .memo-pays li > :nth-child(2) {
     grid-row: 2;
     grid-column: 1 / -1;
+  }
+}
+
+.home-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+
+.home-links {
+  gap: var(--s4);
+  font-size: var(--t-sm);
+}
+
+.home-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--s3);
+}
+
+.home-top > :only-child {
+  grid-column: 1 / -1;
+}
+
+.transit {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+  font-size: var(--t-sm);
+}
+
+.transit .kpi-c {
+  margin: 0;
+}
+
+.stale .transit b {
+  color: var(--muted);
+}
+
+.case {
+  min-height: 250px;
+}
+
+.case p,
+.case ul {
+  margin: 0;
+}
+
+.case .amt {
+  font-size: var(--t-lg);
+  color: var(--head);
+}
+
+.case .who {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.case ul {
+  list-style: none;
+  padding: 0;
+  font-size: var(--t-sm);
+}
+
+.case li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.case .go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: auto;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+
+.case .go > a:not(.btn) {
+  margin-left: auto;
+  font-size: var(--t-sm);
+}
+
+.inflow {
+  min-height: 310px;
+}
+
+.inflow .none {
+  margin: auto;
+  text-align: center;
+  color: var(--muted);
+}
+
+.bk .amt {
+  position: absolute;
+  bottom: calc(var(--h) + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.all-quiet {
+  margin: 0;
+  font-weight: 600;
+  color: var(--head);
+}
+
+@media (width <= 860px) {
+  .home-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 600px) {
+  .routes.hide-sm {
+    display: none;
+  }
+
+  .dense .bk .amt {
+    display: none;
   }
 }

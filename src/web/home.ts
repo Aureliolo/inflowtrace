@@ -2,9 +2,7 @@ import { CHAINS } from '../burn/chains.ts';
 import { amountHtml, escapeHtml } from '../desk/html.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
-import { cachePut } from './cache.ts';
 import { icon } from './icons.ts';
-import { SESSION_PREFIX } from './pay-model.ts';
 import { customerCell } from './stray-rows.ts';
 import { usdcText } from './test-payment.ts';
 import {
@@ -49,9 +47,6 @@ export interface Inflow {
   labels: string[];
   dates: string[];
   previous: bigint;
-  previousBars: bigint[];
-  previousTips: { date: string; value: bigint }[];
-  begun: number;
   previousLabel: string;
   change: number | undefined;
 }
@@ -80,7 +75,6 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
   const total = sumIn(rows, start, end);
   const span = (today ? 1 : days) * DAY;
   const previous = sumIn(rows, start - span, end - span);
-  const previousBars = starts.map((from) => sumIn(rows, from - span, Math.min(from + step, end) - span));
   const labels = bars.map((_, i) =>
     today
       ? i % 3 === 0
@@ -91,11 +85,6 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
         : String(new Date((start + i * DAY) * 1000).getUTCDate()),
   );
   const dated = (time: number): string => (today ? `${dayOf(time)}, ${clock(time)}` : dayOf(time));
-  const previousTips = starts.map((from, i) => {
-    const date = dated(from - span);
-    if (from >= end) return { date, value: sumIn(rows, from - span, from + step - span) };
-    return { date: from + step > end ? `${date} until ${clock(now)}` : date, value: previousBars[i] ?? 0n };
-  });
   const dates = starts.map(dated);
   return {
     total,
@@ -104,64 +93,9 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     labels,
     dates,
     previous,
-    previousBars,
-    previousTips,
-    begun: starts.filter((from) => from < end).length,
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days, to this time`,
     change: previous > 0n ? Math.round((Number(total - previous) * 100) / Number(previous)) : undefined,
   };
-}
-
-export interface Unmatched {
-  arrivals: number;
-  unmatched: number;
-  percent: number | undefined;
-  settled: number;
-  median: number | undefined;
-}
-
-const settledTime = (row: PaymentRow): number | undefined => {
-  if (row.creditTx !== undefined) return row.creditAt;
-  if (row.status === 'Refunded' || row.status === 'Released') return row.outAt;
-  // Only a payout leaves a stray 'Received', and its time is on the audit alone.
-  return row.status === 'Received' ? row.audit?.settledAt : undefined;
-};
-
-export function unmatchedFigures(all: readonly PaymentRow[], now: number, period: Period): Unmatched {
-  const start = startOf(now, period);
-  const arrivals = counted(all).filter((row) => row.time >= start && row.time <= now);
-  const strays = arrivals.filter((row) => row.audit?.reason !== undefined);
-  const times = strays
-    .flatMap((row) => {
-      const at = settledTime(row);
-      return at === undefined ? [] : [at - row.time];
-    })
-    .toSorted((a, b) => a - b);
-  const [low, high = low] = times.slice(Math.floor((times.length - 1) / 2), Math.floor(times.length / 2) + 1);
-  return {
-    arrivals: arrivals.length,
-    unmatched: strays.length,
-    percent: arrivals.length === 0 ? undefined : Math.round((strays.length * 100) / arrivals.length),
-    settled: strays.filter((row) => row.status !== 'Unmatched').length,
-    median: low === undefined || high === undefined ? undefined : (low + high) / 2,
-  };
-}
-
-const deposits = (n: number): string => `${String(n)} ${n === 1 ? 'deposit' : 'deposits'}`;
-
-function unmatchedHtml(figures: Unmatched, updating: boolean): string {
-  const { arrivals, unmatched, percent, settled, median } = figures;
-  const done = `${String(settled)} of ${String(unmatched)} settled`;
-  const time =
-    settled === 0
-      ? 'None settled in this period'
-      : `${median === undefined ? 'Time unknown' : ageText(median)}, ${done}`;
-  const part =
-    percent === 0 && unmatched > 0 ? 'under 1' : percent === 100 && unmatched < arrivals ? 'over 99' : String(percent);
-  const share = `${deposits(unmatched)}${percent === undefined ? '' : `, ${part}% of arrivals`}`;
-  const tile = (label: string, value: string): string =>
-    `<div class="t"><div class="kpi-h">${label}</div><b>${updating ? '&nbsp;' : value}</b></div>`;
-  return `<div class="ifig">${tile('Median time to settle', time)}${tile('Arrived unmatched', share)}</div>`;
 }
 
 export function ageText(seconds: number): string {
@@ -216,10 +150,14 @@ const BADGE = {
   wait: '<span class="skel" style="width:72px;height:20px"></span><span class="sr">Still checking</span>',
 };
 
-const ROUTE_HINT =
-  `Working: a delivery in the last 24 hours. Quiet: none in that time. ` +
-  `Delayed: a payment has waited over ${String(DELAYED_AFTER / 60)} min. Unknown: the network could not be read. ` +
-  `No deliveries: none recorded on this route. The time is the last delivery, or how long a delayed payment has waited.`;
+function routeHint(states: ReadonlySet<Route['state']>): string {
+  const meant = [
+    states.has('ok') && 'Working: a delivery in the last 24 hours.',
+    states.has('idle') && 'Quiet: no delivery in 24 hours.',
+    states.has('warn') && `Delayed: a payment has waited over ${String(DELAYED_AFTER / 60)} min.`,
+  ].filter((text) => text !== false);
+  return [...meant, 'Times show the last delivery to this desk, not Test mode.'].join(' ');
+}
 
 function axis(value: number): { peak: number; parts: number } {
   if (value <= 0) return { peak: 1, parts: 2 };
@@ -242,8 +180,8 @@ function noneText(all: readonly PaymentRow[], now: number, period: Period, span:
       .filter((time) => time <= now),
   );
   return (
-    `<p class="none">No payments ${offline ? span : live}.` +
-    (last > 0 ? ` Last one <a href="#payments" data-go="payments">${dateOf(last)}</a>.` : '') +
+    `<p class="none">None ${offline ? span : live}.` +
+    (last > 0 ? ` Last payment <a href="#payments" data-go="payments">${dateOf(last)} UTC</a>.` : '') +
     '</p>'
   );
 }
@@ -251,78 +189,72 @@ function noneText(all: readonly PaymentRow[], now: number, period: Period, span:
 function inflowPanel(
   all: readonly PaymentRow[],
   now: number,
-  period: Period,
+  chosen: Period,
   offline: boolean,
   updating: boolean,
 ): string {
+  const quiet = !updating && inflow(all, now, '7d').count === 0;
+  const period = quiet ? '7d' : chosen;
   const flow = inflow(all, now, period);
-  const { peak, parts } = axis(
-    Number([...flow.bars, ...flow.previousBars].reduce((a, b) => (b > a ? b : a), 0n)) / UNIT,
-  );
+  const { peak, parts } = axis(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
-  const span = period === 'today' ? 'today' : `in the last ${period === '3d' ? '3' : '7'} days`;
   const dated = dateSpan(flow.dates, period);
-  const window = offline ? `${period === 'today' ? ' ' : ', '}${dated.replace(/^from /, '')}` : ` ${span}`;
+  const window = offline ? `${period === 'today' ? ' ' : ', '}${dated.replace(/^from /, '')}` : '';
   const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
   const against = `against ${previousLabel.startsWith('Yesterday') ? '' : 'the '}${previousLabel.toLowerCase()}`;
-  const chip =
-    updating || flow.change === undefined
+  const change =
+    flow.change === undefined
       ? ''
-      : `<span class="badge chg" title="A${against.slice(1)}">` +
-        `${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%<span class="sr"> ${against}</span></span>`;
-  const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}`;
+      : `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%<span class="sr"> ${against}</span>`;
+  const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
   const height = (v: bigint): string => `${String((Number(v) / UNIT / peak) * 100)}%`;
   const bar = (v: bigint, i: number): string => {
-    const drawn = flow.previousBars[i] ?? 0n;
-    const before = flow.previousTips[i] ?? { date: '', value: 0n };
-    const figures = [
-      ...(i < flow.begun ? [`${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`] : []),
-      `${before.date}: ${formatRounded(before.value)} USDC`,
-    ];
-    const tip = figures.join('&#10;');
-    if (v === 0n && before.value === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
-    const part = (name: string, value: bigint): string =>
-      value === 0n ? '' : `<div class="${name}" style="height:${height(value)}"></div>`;
+    if (v === 0n) return '<div class="bk"></div>';
+    const tip = `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`;
     return (
-      `<div class="bk" data-tip="${tip}" data-day="${before.date}" tabindex="0" role="img" aria-label="${figures.join(', ')}" ` +
-      `style="--h:${height(v > drawn ? v : drawn)}">${part('prev', drawn)}${part('bar', v)}</div>`
+      `<div class="bk" data-tip="${tip}" data-day="${flow.dates[i] ?? ''}" tabindex="0" role="img" aria-label="${tip}" ` +
+      `style="--h:${height(v)}"><span class="amt" aria-hidden="true">${formatRounded(v)}</span>` +
+      `<div class="bar" style="height:${height(v)}"></div></div>`
     );
   };
-  const empty = flow.count === 0 && flow.previous === 0n;
-  const bars = empty ? (updating ? '' : noneText(all, now, period, dated, offline)) : flow.bars.map(bar).join('');
+  const none = flow.count === 0;
+  const seg = quiet
+    ? ''
+    : `<div class="seg" id="period" role="group" aria-label="Period">` +
+      PERIODS.map(
+        ([id, label]) =>
+          `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`,
+      ).join('') +
+      `</div>`;
+  const open = `<section class="panel inflow${updating ? ' stale' : ''}" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>${seg}</div>`;
+  if (none && !updating) return `${open}${noneText(all, now, period, dated, offline)}</section>`;
   const ticks = Array.from({ length: parts + 1 }, (_, i) => Number(((peak * (parts - i)) / parts).toPrecision(3)));
-  const scale = empty ? '' : ticks.map((tick) => `<span>${String(tick)}</span>`).join('');
+  const scale = none ? '' : ticks.map((tick) => `<span>${String(tick)}</span>`).join('');
   return (
-    `<section class="panel${updating ? ' stale' : ''}" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>` +
-    `<div class="seg" id="period" role="group" aria-label="Period">` +
-    PERIODS.map(
-      ([id, label]) =>
-        `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`,
-    ).join('') +
-    `</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c${updating ? '' : ' key'}">` +
-    `${updating ? '&nbsp;' : arrivals}</div>` +
-    `<div class="kpi-c">Paid and unmatched arrivals. Transfers with no payment record and payouts are not counted.</div></div>` +
-    `<div class="t"><div class="kpi-h${updating ? '' : ' key was'}">${updating ? '&nbsp;' : previousLabel}</div>` +
-    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
-    unmatchedHtml(unmatchedFigures(all, now, period), updating) +
-    `
-<div class="cbox"><div class="yl" aria-hidden="true">${scale}` +
+    open +
+    `<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div>` +
+    `<div class="kpi-c">${updating ? '&nbsp;' : arrivals}</div></div>` +
+    `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
+    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>
+<div class="cbox${period === 'today' ? ' dense' : ''}"><div class="yl" aria-hidden="true">${scale}` +
     `</div><div class="bars" style="--parts:${String(parts)}" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
-    `USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
+    `USDC">${none ? '' : flow.bars.map(bar).join('')}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
     `</div></div></section>`
   );
 }
 
-const landing = (since: number | undefined): string =>
-  since === undefined ? '' : ` class="landed" style="--since:-${String(since)}ms"`;
+const landing = (since: number | undefined, wide: boolean): string => {
+  const names = [since === undefined ? '' : 'landed', wide ? 'hide-sm' : ''].filter(Boolean).join(' ');
+  const style = since === undefined ? '' : ` style="--since:-${String(since)}ms"`;
+  return names === '' ? '' : ` class="${names}"${style}`;
+};
 
 function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlyMap<string, number>): string {
   const body = rows
     .slice(0, 5)
     .map(
-      (row) =>
-        `<tr${landing(fresh.get(row.stellarTx ?? ''))}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
+      (row, i) =>
+        `<tr${landing(fresh.get(row.stellarTx ?? ''), i > 2)}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
         `</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>` +
         `${statusBadge(row)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
     )
@@ -393,11 +325,12 @@ const bone = (width: string, height: number, top = 0): string =>
 const skeletonPanel = (name: string, body: string): string =>
   `<section class="panel" aria-label="${name}"><div class="ph"><h2>${name}</h2></div>${body}</section>`;
 
-export function homeLoadingHtml(): string {
+export function homeLoadingHtml(sandboxed = false): string {
   const strip =
-    `<div class="strip" role="group" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
-    `${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}</section><section class="cell">` +
-    `<div class="kpi-h">In transit</div>${bone('45%', 28, 6)}${bone('70%', 14, 12)}</section></div>`;
+    `<div class="home-top" role="group" aria-label="Treasury summary"><section class="panel" aria-label="Treasury balance">` +
+    `<div class="kpi-h">Treasury balance</div>` +
+    `${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}${bone('50%', 14, 28)}</section>` +
+    `${sandboxed ? exampleHtml({ state: 'reading' }) : ''}</div>`;
   const lines = [100, 80, 60, 90].map((width) => bone(`${String(width)}%`, 14, 12)).join('');
   return (
     `<div class="sr" role="status">Loading live data from the testnet.</div>${strip}<div class="hgrid">` +
@@ -416,19 +349,80 @@ const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined,
   return `<div class="kpi-c recon bad">Our records show ${usdc(books)}, Stellar holds ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
 
-export function introHtml(sandboxed: boolean): string {
-  const open = sandboxed
-    ? '<button class="btn primary" type="button" data-go="sandbox" data-waiting>Open Test mode</button>'
-    : '';
+export function homeHeadHtml(): string {
   return (
-    `<section class="panel intro" aria-label="What Inflowtrace does"><div>` +
-    `<h2>A customer typed 443 instead of 43. Whose money is it?</h2>` +
-    `<p class="muted">It happens with real money too: a payment to an exchange with one digit too many in its customer number ` +
-    `<a href="https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28" target="_blank" rel="noreferrer noopener">came back 35 hours later</a>. ` +
-    `Inflowtrace suggests a credit only on strong evidence. ` +
-    `Unmatched money in the main treasury waits for a person’s approval. The figures belong to a demo business.</p></div>` +
-    `<div class="acts">${open}<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
-    `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a></div></section>`
+    `<div class="titlerow"><div class="home-title"><h1>Home</h1>` +
+    `<span class="badge">Demo business, real testnet payments</span></div><div class="acts home-links">` +
+    `<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
+    `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a>` +
+    `<span class="upd" id="updated" data-upd></span></div></div>` +
+    `<p class="lede">Inflowtrace finds Stellar deposits with a missing or wrong customer ID and helps you work out ` +
+    `whose they are.</p>`
+  );
+}
+
+export type Example =
+  | { state: 'reading' | 'failed' | 'none' }
+  | {
+      state: 'waiting';
+      tx: string;
+      amount: string;
+      why: string;
+      named?: string | undefined;
+      owner?: { name: string; id: string; ticks: readonly string[] };
+    }
+  | { state: 'settled'; amount: string; outcome: string; url: string };
+
+const REVIEW = 'Review in Test mode';
+const SEND = '<button class="btn primary" type="button" data-send>Send test payment</button>';
+
+function exampleBody(example: Exclude<Example, { state: 'reading' }>): [string, string, string] {
+  if (example.state === 'failed')
+    return [
+      'Test mode',
+      '<p>Could not read Test mode just now.</p>',
+      `<button class="btn primary" type="button" data-go="sandbox">${REVIEW}</button>`,
+    ];
+  if (example.state === 'none') return ['Test mode', '<p>No deposit is waiting.</p>', SEND];
+  if (example.state === 'settled')
+    return [
+      'Last settled in Test mode',
+      `<p><b class="amt">${escapeHtml(example.amount)}</b> ${escapeHtml(example.outcome)}. ` +
+        `<a href="${escapeHtml(example.url)}" target="_blank" rel="noreferrer noopener">View transaction</a></p>`,
+      SEND,
+    ];
+  const { amount, why, named, owner } = example;
+  const title =
+    named === undefined ? 'Missing customer ID' : owner?.id === named ? 'Unmatched deposit' : 'Wrong customer ID';
+  const likely =
+    owner === undefined
+      ? '<p class="muted">No owner is suggested yet.</p>'
+      : `<div class="who"><span>Likely <b>${escapeHtml(owner.name)}</b>, ID ${escapeHtml(owner.id)}</span>` +
+        `<span class="badge ok">Strong match</span></div><ul>` +
+        owner.ticks.map((tick) => `<li>${icon('check')}${escapeHtml(tick)}</li>`).join('') +
+        '</ul>';
+  return [
+    title,
+    `<p><b class="amt">${escapeHtml(amount)} USDC</b> arrived. ${escapeHtml(why)}</p>${likely}`,
+    `<button class="btn primary" type="button" data-example>${REVIEW}</button>`,
+  ];
+}
+
+export function exampleHtml(example: Example): string {
+  const open = '<section class="panel case" aria-label="Test mode example">';
+  if (example.state === 'reading')
+    return (
+      `${open}<div class="sr">Reading Test mode.</div>${bone('45%', 20)}${bone('90%', 14, 12)}` +
+      `${bone('60%', 14, 12)}${bone('70%', 14, 12)}<div class="go">${bone('160px', 32)}</div></section>`
+    );
+  const [title, body, primary] = exampleBody(example);
+  const badge =
+    example.state === 'waiting' ? `<span class="badge warn">${icon('flask')}Waiting in Test mode</span>` : '';
+  return (
+    `${open}<div class="ph"><h2>${title}</h2>${badge}</div>${body}<div class="go">${primary}` +
+    `<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>` +
+    `<a href="#memos" data-go="memos">Missing memos on mainnet</a></div>` +
+    `<p class="muted sm">A test deposit. It is not part of the treasury balance.</p></section>`
   );
 }
 
@@ -439,25 +433,6 @@ function mineRow({ amount, arrived, late }: Mine): string {
     `<b>Your test payment${arrived ? ' has arrived' : waiting}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
     `<a href="#sandbox" data-go="sandbox">View in Test mode</a></span></div>`
   );
-}
-
-export const TRY_KEY = 'inflowtrace-try-dismissed';
-export const TRY_DONE_KEY = 'inflowtrace-try-done';
-
-const TRY_STEPS = ['send', 'settle', 'pay'] as const;
-export type TryStep = (typeof TRY_STEPS)[number];
-
-export function tryDone(
-  store: Pick<Storage, 'getItem' | 'setItem'>,
-  stored: readonly string[],
-  step?: TryStep,
-): TryStep[] {
-  const before = store.getItem(TRY_DONE_KEY) ?? '';
-  const kept = before.split(',');
-  const paid = stored.some((key) => key.startsWith(SESSION_PREFIX));
-  const done = TRY_STEPS.filter((s) => s === step || kept.includes(s) || (s === 'pay' && paid));
-  if (done.join(',') !== before) cachePut(store, TRY_DONE_KEY, done.join(','));
-  return done;
 }
 
 const LAND_MS = 2000;
@@ -479,28 +454,6 @@ export function landingTracker(): (
   };
 }
 
-function tryItHtml(done: readonly TryStep[]): string {
-  const steps: Record<TryStep, [string, string]> = {
-    send: ['Send a test payment', `<button class="btn" type="button" data-try-send>Send payment</button>`],
-    settle: ['Settle it in Test mode', '<a class="btn" href="#sandbox" data-go="sandbox">Open Test mode</a>'],
-    pay: ['Open a pay page', '<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>'],
-  };
-  const cells = TRY_STEPS.map((step, i) => {
-    const ticked = done.includes(step);
-    const [title, action] = steps[step];
-    return (
-      `<li${ticked ? ' class="done"' : ''}><span class="tn" aria-hidden="true">${ticked ? icon('check') : String(i + 1)}</span>` +
-      `<b>${title}${ticked ? '<span class="sr">, done</span>' : ''}</b>${action}</li>`
-    );
-  }).join('');
-  return (
-    `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2>` +
-    `<span class="muted sm">${String(done.length)} of ${String(TRY_STEPS.length)}<span class="sr"> done</span></span>` +
-    `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('cross')}</button></div>` +
-    `<ol role="list">${cells}</ol></section>`
-  );
-}
-
 interface HomeInput {
   rows: readonly PaymentRow[];
   transit: Transit | undefined;
@@ -509,7 +462,7 @@ interface HomeInput {
   offline?: boolean;
   chain?: readonly ChainBalance[] | undefined;
   saved?: number | undefined;
-  guide?: readonly TryStep[] | undefined;
+  example?: Example | undefined;
   mine?: Mine | undefined;
   fresh?: ReadonlyMap<string, number>;
   unread?: boolean | undefined;
@@ -523,7 +476,7 @@ export function homeHtml({
   offline = false,
   chain,
   saved,
-  guide,
+  example,
   mine,
   fresh = new Map(),
   unread = false,
@@ -561,26 +514,30 @@ export function homeHtml({
             (t.paidOut > t.received ? '−' : '') +
             `${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`) +
         `</div>`;
+  const still = transit !== undefined && !reading && t.waiting === 0;
   const moving = offline
     ? ''
-    : `<section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">` +
-      (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
-      `</div><div class="kpi-c">${caption}</div>${asOf}</section>`;
+    : `<div class="transit" role="group" aria-label="In transit"><span class="kpi-h">In transit</span><b>` +
+      (transit === undefined ? bone('64px', 16) : reading ? '—' : `${amountHtml(t.moving)} <small>USDC</small>`) +
+      `</b>${still ? '' : `<span class="kpi-c">${caption}</span>`}${asOf}</div>`;
   const strip =
-    `<div class="strip${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
-    `<section class="cell" aria-label="Treasury balance">` +
+    `<div class="home-top${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
+    `<section class="panel" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
     (updating
       ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
       : reconHtml(t.balance, offline ? undefined : chain, unread)) +
-    `</section>${moving}</div>`;
+    `${moving}</section>${example ? exampleHtml(example) : ''}</div>`;
+  const list = routes(rows, transit, now, updating);
+  const quiet = list.every((r) => r.state === 'idle');
   const health = offline
     ? ''
     : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2>${asOf}</div>` +
-      `<ul class="routes">${routes(rows, transit, now, updating)
+      (quiet ? `<p class="all-quiet show-sm">All ${String(list.length)} quiet</p>` : '') +
+      `<ul class="routes${quiet ? ' hide-sm' : ''}">${list
         .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="when">${r.time}</span></li>`)
-        .join('')}</ul><p class="hint">${ROUTE_HINT}</p></section>`;
+        .join('')}</ul><p class="hint">${routeHint(new Set(list.map((r) => r.state)))}</p></section>`;
   const none =
     `<div class="res info fault" role="status">${icon('down')}<span>` +
     `<b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span>` +
@@ -590,5 +547,5 @@ export function homeHtml({
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows, fresh)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(guide) : ''}${empty && !offline && !updating ? none : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${empty && !offline && !updating ? none : ''}${strip}${grid}`;
 }

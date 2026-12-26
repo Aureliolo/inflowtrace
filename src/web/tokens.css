@@ -33,7 +33,6 @@
   --live-ink: #0a2540;
   --unmatched: #c2820e;
   --green: #30b130;
-  --was: #8a94a6;
   --shadow: 0 1px 1px rgb(10 37 64 / 6%), 0 2px 5px rgb(10 37 64 / 4%);
   --r: 6px;
   --s1: 4px;
@@ -88,7 +87,6 @@
     --live: #252d45;
     --live-ink: #c5cde0;
     --unmatched: #e0a93b;
-    --was: #5f6b8c;
     --shadow: none;
 
     color-scheme: dark;
@@ -127,7 +125,6 @@
   --live: #252d45;
   --live-ink: #c5cde0;
   --unmatched: #e0a93b;
-  --was: #5f6b8c;
   --shadow: none;
 
   color-scheme: dark;
