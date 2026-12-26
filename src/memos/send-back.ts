@@ -1,6 +1,7 @@
 import { Account, Asset, Memo, Operation, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS } from '../cctp.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import { formatUsdc, UNIT } from '../recovery/usdc.ts';
 import {
   asksForMemo,
@@ -320,7 +321,11 @@ export const headingOf = (result: SendBack): string => {
   return result.code === 'already' ? 'Sent back' : 'Do not refund yet';
 };
 
-export function passLines({ deposit, owner, after }: Extract<SendBack, { ok: true }>, network: Network): string[] {
+export function passLines(
+  { deposit, owner, after }: Extract<SendBack, { ok: true }>,
+  network: Network,
+  possibleFrom = STEADY_FROM,
+): string[] {
   const lines = [
     `The sender's account exists and can receive ${deposit.asset}. It does not ask for a memo.`,
     'directory' in network
@@ -331,7 +336,8 @@ export function passLines({ deposit, owner, after }: Extract<SendBack, { ok: tru
   ];
   const credit = (memo: string, when: string): string =>
     `The sender used memo ${printable(JSON.stringify(memo))} ${when}. Crediting that customer may be the better step. Ask first.`;
-  if (owner.answer === 'likely' || owner.answer === 'possible') lines.push(credit(owner.owner ?? '', 'before'));
+  if (owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom))
+    lines.push(credit(owner.owner ?? '', 'before'));
   if (after !== undefined) lines.push(credit(after, 'after this deposit'));
   return lines;
 }

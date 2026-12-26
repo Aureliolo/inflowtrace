@@ -221,7 +221,7 @@ The one warning, `MUXED_ADDRESS_MAY_BE_UNSUPPORTED`, means an M address of an ac
 
 ## Check a refund
 
-For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error.
+For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error. The command does not read the account's other deposits, so it names an earlier memo only from four deposits on, and `inflowtrace memos <G address>` lists possible owners.
 
 `--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. Only `unread`, a server that gave no answer, means try again. `busy`, a deposit too far back in the sender's payments to be found, does not. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
 
