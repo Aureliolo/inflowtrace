@@ -195,6 +195,12 @@ describe('what the sender history can carry', () => {
     expect(out).toContain('Horizon answered 400');
   });
 
+  it('prints a failed read as JSON when --json asks for it', async () => {
+    const { code, out } = await runMemos([DESK, '--json'], ledger([], [400]).io);
+    expect(code).toBe(1);
+    expect((JSON.parse(out) as { error: string }).error).toContain('Horizon answered 400');
+  });
+
   it('reads from the newest payment when --to is past the newest ledger', async () => {
     const { io, urls } = ledger([{ day: 25 }]);
     const { out } = await runMemos([DESK, '--from', '2026-12-20', '--to', '2026-12-30'], io);
