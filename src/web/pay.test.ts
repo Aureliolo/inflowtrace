@@ -162,7 +162,13 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     documentElement: { dataset: {} },
     querySelector: () => null,
     querySelectorAll: () => [],
-    addEventListener: (name: string, fn: (event: unknown) => void) => documentListeners.set(name, fn),
+    addEventListener: (name: string, fn: (event: unknown) => void) => {
+      const earlier = documentListeners.get(name);
+      documentListeners.set(name, (event) => {
+        earlier?.(event);
+        fn(event);
+      });
+    },
     getElementById: (id: string) => (id === 'app' ? app : id === 'said' ? said : null),
   });
   vi.stubGlobal('window', {
