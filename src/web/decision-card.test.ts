@@ -13,7 +13,7 @@ import {
   type DecisionUi,
   type DecisionView,
 } from './decision-card.ts';
-import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { CHECK_WAIT_MS, CODE_RETRY_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
@@ -817,22 +817,41 @@ describe('the faults a trial of the Unmatched page found', () => {
     expect(html(view({ noRefund: 'it came through a deposit address' }))).not.toContain(said);
   });
 
-  it('warns once the sender is known to hold contract code, and stays quiet when the read fails', async () => {
+  it('warns once the sender is known to hold contract code', async () => {
     vi.useFakeTimers();
-    const said = 'is a contract on Ethereum Sepolia';
     const source = 'ethereum-sepolia' as const;
     const holdsCode = vi.fn(() => Promise.resolve(true));
     const page = mount({ holdsCode });
     page.card.show(view({ source }));
     page.card.show(view({ source }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(page.html()).toContain(said);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
     expect(holdsCode).toHaveBeenCalledExactlyOnceWith(source, noOwner.sender);
+  });
 
-    const failed = mount({ holdsCode: () => Promise.reject(new Error('down')) });
-    failed.card.show(view({ source }));
+  it('says the sender code was not read, tries a few times and reads again on the next show', async () => {
+    vi.useFakeTimers();
+    const unread = 'Could not check whether the paying address is a contract.';
+    const source = 'ethereum-sepolia' as const;
+    let down = true;
+    const holdsCode = vi.fn(() => (down ? Promise.reject(new Error('down')) : Promise.resolve(true)));
+    const page = mount({ holdsCode });
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(page.status()).toContain(`Cannot be undone. ${unread}`);
+    await vi.advanceTimersByTimeAsync(CODE_RETRY_MS * 5);
+    expect(holdsCode).toHaveBeenCalledTimes(3);
+    down = false;
+    page.card.show(view({ source }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(failed.html()).not.toContain('is a contract on');
+    expect(page.html()).not.toContain(unread);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
+  });
+
+  it('keeps a credit approvable when the sender code was not read', () => {
+    const got = read({ ...strong }, { picked: ALICE, check: OK, contract: 'unread' });
+    expect(got.status).not.toContain('Could not check');
+    expect(got.off).toBe(false);
   });
 
   it('counts every customer a sender pays for, not the three shown', () => {

@@ -114,7 +114,7 @@ export interface DecisionUi {
   check?: 'running' | Simulation | undefined;
   pressed?: boolean;
   moved?: boolean;
-  contract?: boolean;
+  contract?: boolean | 'unread';
   uid?: string;
 }
 
@@ -322,7 +322,7 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
 export const usesPostQuantum = (view: DecisionView, switched = false): boolean =>
   view.approvals ? view.approvals.second === 'postQuantum' : switched;
 
-function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean): Status {
+function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean, unread: boolean): Status {
   const { approvals } = view;
   if (approvals && choiceOf(approvals.choice) !== choice)
     return line('warn', 'alert', 'You chose differently. Two approvers must pick the same.');
@@ -337,7 +337,8 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
       ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
       : `${view.amount} USDC will be credited to ${escapeHtml(nameOf(view, id))}.`;
   const checked = postQuantum && !approvals ? 'Checked with the Stellar test key.' : 'Checked.';
-  return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
+  const unknown = id === undefined && unread ? ` ${CODE_UNREAD}` : '';
+  return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}${unknown}`);
 }
 
 function statusLine(view: DecisionView, ui: DecisionUi): Status {
@@ -387,7 +388,7 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
     const again = /Try again|already settled/.test(reason) ? '' : ' Try again.';
     return line('warn', 'alert', `It did not go through. No money moved.${reason}${again}`);
   }
-  return checkedStatus(view, picked, usesPostQuantum(view, ui.postQuantum));
+  return checkedStatus(view, picked, usesPostQuantum(view, ui.postQuantum), ui.contract === 'unread');
 }
 
 const tick = (glyph: IconName, words: string, tone = ''): string =>
@@ -458,6 +459,8 @@ function ownerBadge(view: DecisionView, { id, unissued }: DecisionOwner, refused
 const customerLabel = (name: string, id: string): string =>
   `${escapeHtml(name)} <small>Customer ${escapeHtml(id)}</small>`;
 
+const CODE_UNREAD = 'Could not check whether the paying address is a contract.';
+
 function refundNotes(view: DecisionView, ui: DecisionUi): string {
   if (view.noRefund !== undefined) return tick('lock', `Not possible: ${escapeHtml(view.noRefund)}`, 'i');
   const exact = 'The money goes back to exactly the paying address. A contract or exchange may not pass it on.';
@@ -465,9 +468,14 @@ function refundNotes(view: DecisionView, ui: DecisionUi): string {
     view.shared === undefined
       ? ''
       : tick('alert', `This sender pays for ${String(view.shared)} customers. A refund may not reach the person.`, 'w');
-  const contract = ui.contract
-    ? tick('alert', `The paying address is a contract on ${escapeHtml(view.chain)}, not an ordinary wallet.`, 'w')
-    : '';
+  let contract = '';
+  if (ui.contract === 'unread') contract = tick('alert', CODE_UNREAD, 'w');
+  else if (ui.contract)
+    contract = tick(
+      'alert',
+      `The paying address is a contract on ${escapeHtml(view.chain)}, not an ordinary wallet.`,
+      'w',
+    );
   return tick('info', exact, 'i') + shared + contract;
 }
 
