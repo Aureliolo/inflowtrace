@@ -417,7 +417,7 @@ describe('money for this link beside another invoice', () => {
 
   it('counts the rest while the first part is still in the deposit address', async () => {
     const polled = await poll(10_000_000n, [at(13_500_000n, 60)], rest, part);
-    expect(polled?.progress).toMatchObject({ received: 13_500_000n });
+    expect(polled?.progress).toMatchObject({ received: 13_500_000n, sent: true });
     expect(polled?.progress).not.toHaveProperty('elsewhere');
   });
 
