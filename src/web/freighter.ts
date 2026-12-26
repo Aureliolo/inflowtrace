@@ -69,7 +69,7 @@ export async function connectApprover(
 export function walletLine(wallet: Wallet): string {
   switch (wallet.status) {
     case 'missing':
-      return 'Varial (formerly Freighter) was not found in this browser. You can look but not approve. Install the Varial extension and connect again.';
+      return 'Varial (formerly Freighter) was not found in this browser. You can look but not approve. Install the Varial extension, then press Connect wallet.';
     case 'refused':
       return `Varial did not connect: ${wallet.reason} You can look but not approve.`;
     case 'outsider':

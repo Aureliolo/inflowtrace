@@ -130,7 +130,7 @@ describe('connectApprover', () => {
       );
       expect(walletLine(wallet)).not.toContain('command line');
       expect(walletHtml(wallet, true)).toMatch(
-        /connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
+        /press Connect wallet\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
       );
       expect(walletHtml(wallet, false)).not.toContain('Test mode');
     }
