@@ -14,7 +14,7 @@ import { FORWARDERS } from '../guard/check.ts';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
 import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
-import { irisLookup, withBurn } from './iris.ts';
+import { irisLookup, pacedFetch, withBurn } from './iris.ts';
 import { isStellarHash } from './shared.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
@@ -30,18 +30,20 @@ export interface Target {
   treasury: string;
   usdc: string;
   customerIds?: readonly string[] | undefined;
+  past?: true;
 }
 
 export function targetsOf({ history = [], sandbox, ...current }: Deployments): Target[] {
-  const target = (kind: TreasuryKind, d: Omit<Deployments, 'history' | 'sandbox'>): Target => ({
+  const target = (kind: TreasuryKind, d: Omit<Deployments, 'history' | 'sandbox'>, age: number): Target => ({
     kind,
+    ...(age > 0 && { past: true }),
     receiver: d.receiver.id,
     treasury: d.treasury.id,
     usdc: d.usdc,
     customerIds: d.customerIds,
   });
   const test = sandbox ? [sandbox, ...(sandbox.history ?? [])] : [];
-  return [...[current, ...history].map((d) => target('main', d)), ...test.map((d) => target('test', d))];
+  return [...[current, ...history].map((d, i) => target('main', d, i)), ...test.map((d, i) => target('test', d, i))];
 }
 
 export interface Transfer {
@@ -171,8 +173,8 @@ export type State =
     }
   | { kind: 'paid-out'; tx: string; amount?: bigint }
   | { kind: 'waiting'; low: boolean; unread?: true }
-  | { kind: 'by-hand' }
-  | { kind: 'credited'; customerId: string }
+  | { kind: 'credited' | 'by-hand'; customerId: string }
+  | { kind: 'minted'; of?: string }
   | { kind: 'held'; badId?: bigint | null }
   | {
       kind: 'refunded';
@@ -275,7 +277,7 @@ async function settledState(
   }
   if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
     return { kind: 'credited', customerId: settled.customerId };
-  return settled?.customerId === undefined ? undefined : { kind: 'by-hand' };
+  return settled?.customerId === undefined ? undefined : { kind: 'by-hand', customerId: settled.customerId };
 }
 
 async function stateOf(
@@ -300,16 +302,66 @@ async function stateOf(
   return { kind: 'held', ...(!known && { badId: deposit.hookCustomerId }) };
 }
 
-async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
-  let paid, sweep;
-  try {
-    paid = await findPayment(reads.open, config, tx as Hex);
-    if (!paid) return { state: { kind: 'not-found' } };
-    if ('other' in paid) return { state: { kind: paid.other }, payment: { chain: paid.chain, tx } };
-    sweep = await findSweep(paid);
-  } catch {
-    throw new LookupFailed('source-down');
+// The most requests at once the public RPC has taken here without answering 429.
+const PARALLEL_READS = 4;
+
+async function firstOf<T>(
+  reads: Reads,
+  targets: readonly Target[],
+  read: (target: Target, shared: Reads) => Promise<T | undefined>,
+): Promise<T | undefined> {
+  const shared = { ...reads, rpc: pacedFetch(reads.rpc, { limit: PARALLEL_READS, waits: [] }) };
+  for (const wave of [targets.filter((t) => !t.past), targets.filter((t) => t.past)]) {
+    const answers = wave.map((target) => read(target, shared));
+    void Promise.allSettled(answers);
+    for (const answer of answers) {
+      const found = await answer;
+      if (found !== undefined) return found;
+    }
   }
+  return undefined;
+}
+
+async function refundedDeposit(
+  reads: Reads,
+  config: WebConfig,
+  nonce: Hex,
+  snapshot: readonly Deposit[],
+): Promise<string | undefined> {
+  let sent: string | undefined;
+  try {
+    sent = (await irisLookup(reads.iris)(STELLAR_DOMAIN, { nonce }))?.sourceTxHash;
+  } catch {
+    throw new LookupFailed('iris-down');
+  }
+  if (sent === undefined) return undefined;
+  const hash = sent.replace(/^0x/, '').toLowerCase();
+  const refunds = (settled: Settlement): boolean => settled?.kind === 'refund' && settled.txHash === hash;
+  const saved = snapshot.find((d) => refunds(d.chain?.settled));
+  if (saved) return saved.txHash;
+  return firstOf(reads, targetsOf(config.deployments), async (target, { rpc }) => {
+    const { deposits, settlements } = await scan(rpc, { rpcUrl: TESTNET_RPC, ...target }).catch(() => {
+      throw new LookupFailed('rpc-down');
+    });
+    const key = [...settlements].find(([, settled]) => refunds(settled))?.[0];
+    return [...snapshot, ...deposits].find((d) => settlementKey(d) === key)?.txHash;
+  });
+}
+
+const sourced = <T>(read: Promise<T>): Promise<T> =>
+  read.catch(() => {
+    throw new LookupFailed('source-down');
+  });
+
+async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
+  const paid = await sourced(findPayment(reads.open, config, tx as Hex));
+  if (!paid) return { state: { kind: 'not-found' } };
+  if ('other' in paid) {
+    if (paid.other !== 'minted') return { state: { kind: paid.other }, payment: { chain: paid.chain, tx } };
+    const of = paid.nonce && (await refundedDeposit(reads, config, paid.nonce, snapshot));
+    return { state: { kind: 'minted', ...(of !== undefined && { of }) } };
+  }
+  const sweep = await sourced(findSweep(paid));
   const { chain, amount, more } = paid;
   const payment = { chain, tx, amount: amount * BURN_TO_STELLAR, ...(more && { more }) };
   if (sweep.kind === 'unknown') return { state: { kind: 'received' }, payment };
@@ -323,24 +375,25 @@ async function fromArrival(reads: Reads, config: WebConfig, tx: string, snapshot
   const targets = targetsOf(config.deployments);
   const saved = snapshot.find((d) => d.txHash === tx);
   const paidTo = saved && targets.find((t) => t.treasury === contractOf(saved.destination));
-  for (const target of paidTo ? [paidTo] : targets) {
+  const held = await firstOf(reads, paidTo ? [paidTo] : targets, async (target, shared) => {
     const { deposit, settled } = await depositOf(
-      reads,
+      shared,
       [(d) => d.txHash === tx, (d) => (d ? settlementKey(d) : tx)],
       target,
       snapshot,
     );
-    if (!deposit) continue;
-    const chain = chainOfDomain(deposit.chain?.cctp?.sourceDomain ?? deposit.sourceChain);
-    const state = (await settledState(reads, chain, settled)) ?? (await stateOf(reads, config, chain, deposit, target));
-    const payer =
-      chain && state.kind === 'held' && target.kind === 'main'
-        ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked')
-        : undefined;
-    const burnAt = chain && deposit.chain?.cctp ? ('reading' as const) : undefined;
-    return { state, deposit, into: target, burnAt, settled, ...(payer && { payer }) };
-  }
-  return { state: { kind: 'stellar-unknown' } };
+    return deposit && { deposit, settled, target };
+  });
+  if (!held) return { state: { kind: 'stellar-unknown' } };
+  const { deposit, settled, target } = held;
+  const chain = chainOfDomain(deposit.chain?.cctp?.sourceDomain ?? deposit.sourceChain);
+  const state = (await settledState(reads, chain, settled)) ?? (await stateOf(reads, config, chain, deposit, target));
+  const payer =
+    chain && state.kind === 'held' && target.kind === 'main'
+      ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked')
+      : undefined;
+  const burnAt = chain && deposit.chain?.cctp ? ('reading' as const) : undefined;
+  return { state, deposit, into: target, burnAt, settled, ...(payer && { payer }) };
 }
 
 export async function lookUp(
@@ -433,6 +486,11 @@ export const codeOf: ReadCode = (chain, address) => sourceClient(chain).getCode(
 // A delegating account keeps its own key. Its code is 0xef0100 followed by the delegate's address.
 const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
 
+const isContract = (code: Hex | undefined): boolean => code !== undefined && code !== '0x' && !DELEGATED.test(code);
+
+export const holdsCode = async (chain: ChainName, address: string, read: ReadCode = codeOf): Promise<boolean> =>
+  isContract(await read(chain, address as Address));
+
 async function senderKind(
   { deployments }: WebConfig,
   deposit: Deposit,
@@ -443,7 +501,7 @@ async function senderKind(
   if (!chain) return undefined;
   try {
     const found = await code(chain, deposit.sender as Address);
-    return found === undefined || found === '0x' || DELEGATED.test(found) ? 'wallet' : 'contract';
+    return isContract(found) ? 'contract' : 'wallet';
   } catch {
     return undefined;
   }
