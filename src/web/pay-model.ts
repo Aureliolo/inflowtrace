@@ -246,6 +246,8 @@ export type Progress =
 
 const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
 
+const sendable = (units: bigint): bigint => ((units + BURN_TO_STELLAR - 1n) / BURN_TO_STELLAR) * BURN_TO_STELLAR;
+
 export function follow(requested: bigint, minimum: bigint, seen: Observed): Progress {
   const credited = seen.arrivals.filter((a) => a.amount >= minimum);
   const received = [seen.held, seen.burn ?? 0n, total(seen.arrivals.map((a) => a.amount))].reduce((a, b) =>
@@ -260,11 +262,11 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
       return {
         stage: 'underpaid',
         received: paid,
-        remaining: requested - paid - fee,
+        remaining: sendable(requested - paid - fee),
         ...(covers({ amount: paid + (seen.burn ?? 0n), fee }, requested, margin) && { sent: true as const }),
       };
     return {
-      stage: received > requested ? 'overpaid' : 'credited',
+      stage: received - requested >= BURN_TO_STELLAR ? 'overpaid' : 'credited',
       received,
       credited: paid,
       at: last.at,
@@ -282,7 +284,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
     return {
       stage: 'underpaid',
       received,
-      remaining: requested - received,
+      remaining: sendable(requested - received),
       ...(seen.held > 0n && together >= requested && { sent: true as const }),
     };
   }
@@ -300,6 +302,7 @@ export interface Session {
   held: bigint;
   base: bigint;
   baseNetwork?: NetworkId;
+  bases?: Partial<Record<NetworkId, bigint>>;
   sent?: Sent | undefined;
   after?: number;
 }
@@ -370,6 +373,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       held?: unknown;
       base?: unknown;
       baseNetwork?: unknown;
+      bases?: unknown;
       after?: unknown;
       sent?: {
         tx?: unknown;
@@ -423,6 +427,14 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }),
       ...(isNetwork(raw.network) && { network: raw.network }),
       ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }),
+      ...(typeof raw.bases === 'object' &&
+        raw.bases !== null && {
+          bases: Object.fromEntries(
+            Object.entries(raw.bases as Record<string, unknown>).flatMap(([network, units]): [NetworkId, bigint][] =>
+              isNetwork(network) && typeof units === 'string' && digits.test(units) ? [[network, BigInt(units)]] : [],
+            ),
+          ),
+        }),
       ...(sent && { sent }),
       ...(typeof raw.after === 'number' && { after: raw.after }),
     };
@@ -438,6 +450,9 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
       ...session,
       held: session.held.toString(),
       base: session.base.toString(),
+      ...(session.bases && {
+        bases: Object.fromEntries(Object.entries(session.bases).map(([network, units]) => [network, units.toString()])),
+      }),
       ...(session.sent && { sent: { ...session.sent, units: session.sent.units.toString() } }),
     }),
   );
@@ -469,7 +484,7 @@ export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine
 
 export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId): bigint => {
   const least = network === 'stellar' || minimum > MIN_SWEEP * BURN_TO_STELLAR ? minimum : MIN_SWEEP * BURN_TO_STELLAR;
-  return remaining > least ? remaining : least;
+  return sendable(remaining > least ? remaining : least);
 };
 
 export function ofThisLink(
