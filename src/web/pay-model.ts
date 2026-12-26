@@ -90,7 +90,7 @@ export function linkProblem(
     return 'No customer has the ID in the link.';
   const named = invoice === undefined ? [] : invoicesOf(config, customerId).filter((i) => i.reference === invoice);
   const asked = invoice ?? '';
-  const reference = asked.length > REFERENCE_SHOWN ? `${asked.slice(0, REFERENCE_SHOWN)}...` : asked;
+  const reference = asked.length > REFERENCE_SHOWN ? `${asked.slice(0, REFERENCE_SHOWN)}…` : asked;
   if (invoice !== undefined && named.length === 0) return `This customer has no invoice ${reference}.`;
   if (amount === undefined) return 'The link has no amount.';
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
@@ -406,10 +406,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
           }
         : undefined;
     if (sent && sent.at > now) return undefined;
-    if (
-      now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS ||
-      (typeof raw.ledger !== 'number' && typeof raw.after !== 'number' && !sent)
-    )
+    if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent))
       return undefined;
     if (
       typeof raw.held !== 'string' ||
@@ -481,28 +478,26 @@ export function ofThisLink(
   minimum: bigint,
   network: NetworkId,
   open: readonly Invoice[],
-): { mine: Arrival[]; elsewhere: Invoice | undefined; gone: bigint; held: (units: bigint) => bigint } {
-  const mine: Arrival[] = [];
-  let elsewhere: Invoice | undefined;
-  let counted = 0n;
-  let gone = 0n;
-  const otherInvoice = (paid: Pick<Arrival, 'amount' | 'fee'>): Invoice | undefined => {
-    const rest = counted > 0n && counted < requested ? restToPay(requested - counted, minimum, network) : requested;
-    const asked = [requested, rest].some((units) => paid.amount === units || paid.amount + (paid.fee ?? 0n) === units);
+  { pending = 0n, burn }: { pending?: bigint; burn?: bigint } = {},
+): { mine: Arrival[]; elsewhere: Invoice | undefined; held: (units: bigint) => bigint } {
+  const other = (paid: Pick<Arrival, 'amount' | 'fee'>, also: readonly bigint[]): Invoice | undefined => {
+    const asked = [requested, ...also].some((u) => paid.amount === u || paid.amount + (paid.fee ?? 0n) === u);
     return asked ? undefined : exactInvoice(open, paid);
   };
-  for (const arrival of arrivals) {
-    const other = otherInvoice(arrival);
-    const sent = arrival.amount + (arrival.fee ?? 0n);
-    if (other) {
-      elsewhere = other;
-      gone += sent;
-    } else {
-      mine.push(arrival);
-      counted += sent;
-    }
-  }
-  return { mine, elsewhere, gone, held: (units) => (units > 0n && !otherInvoice({ amount: units }) ? units : 0n) };
+  const rest = (have: bigint): bigint[] =>
+    have > 0n && have < requested ? [restToPay(requested - have, minimum, network)] : [];
+  const own = burn === undefined ? [] : [burn];
+  const sure = arrivals.filter((a) => !other(a, own));
+  const also = [
+    ...own,
+    ...rest(total(sure.map((a) => a.amount + (a.fee ?? 0n)))),
+    ...rest(other({ amount: pending }, own) ? 0n : pending),
+  ];
+  return {
+    mine: arrivals.filter((a) => !other(a, also)),
+    elsewhere: arrivals.map((a) => other(a, also)).findLast(Boolean),
+    held: (units) => (units > 0n && !other({ amount: units }, also) ? units : 0n),
+  };
 }
 
 export interface Headline {
