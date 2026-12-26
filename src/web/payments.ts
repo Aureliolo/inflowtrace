@@ -68,35 +68,56 @@ export const settlingApprover = (deposit: { destination: string }, deployments: 
 
 const RECEIVED_LABEL = 'Transfer with no payment record';
 
-export interface PaymentRow {
-  status: PaymentStatus;
+interface RowBase {
   amount: bigint;
   customer: string;
   customerId?: bigint;
   name?: string;
-  sender?: string;
   domain: SourceChain;
-  fee?: bigint;
   time: number;
-  stellarTx?: string;
-  refundTx?: string;
-  refundSent?: true;
   sourceTx?: string;
-  reason?: string;
-  belowMinimum?: true;
-  unrecorded?: true;
-  outAt?: number;
-  recipient?: string;
-  why?: string;
-  memo?: string;
   invoice?: string;
   key?: string;
-  inAt?: number;
-  creditTx?: string;
-  creditAt?: number;
   audit?: Audit;
   only?: Movement['direction'];
 }
+
+interface Facts {
+  sender?: string;
+  fee?: bigint;
+  stellarTx?: string;
+  memo?: string;
+  unrecorded?: true;
+  belowMinimum?: true;
+  reason?: string;
+  why?: string;
+  refundTx?: string;
+  refundSent?: true;
+  outAt?: number;
+  recipient?: string;
+  inAt?: number;
+  creditTx?: string;
+  creditAt?: number;
+}
+
+type Row<S extends PaymentStatus, K extends keyof Facts = never> = RowBase & { status: S } & Pick<Facts, K> &
+  Partial<Record<Exclude<keyof Facts, K>, undefined>>;
+
+type Arrival = 'sender' | 'fee' | 'stellarTx' | 'memo' | 'unrecorded';
+type Judged = Arrival | 'belowMinimum';
+type Moved = 'why' | 'outAt' | 'refundTx' | 'recipient';
+type ByHand = 'creditTx' | 'creditAt';
+
+export type PaymentRow =
+  | Row<'Matched', Judged | 'why'>
+  | Row<'Matched by hand', Judged | 'why' | ByHand>
+  | Row<'Unmatched', Judged | 'reason'>
+  | Row<'Refunded', Judged | Moved | ByHand | 'refundSent'>
+  | Row<'Released', Judged | Moved | ByHand>
+  | Row<'Paid out', Arrival | Moved | 'inAt'>
+  | Row<'Received', Arrival>
+  | Row<'In transit'>
+  | Row<'Delayed'>;
 
 interface Audit {
   namedId?: bigint;
@@ -155,10 +176,10 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
     stellarTx: deposit.txHash,
     ...(deposit.fee !== undefined && { fee: deposit.fee }),
     ...(sourceTx !== undefined && { sourceTx }),
-    ...(item.status === 'paid' && { why: matchedBy(item, customers) }),
     ...(deposit.memo && { memo: deposit.memo.value }),
     ...(unrecordedDeposit(item) && { unrecorded: true as const }),
   };
+  const paidWhy = item.status === 'paid' ? { why: matchedBy(item, customers) } : {};
   const settled = deposit.chain?.settled;
   const below =
     settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
@@ -167,6 +188,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
       ? [
           {
             ...base,
+            ...paidWhy,
             amount: settled.amount ?? deposit.amount,
             time: settled.at ?? base.time,
             inAt: base.time,
@@ -187,11 +209,11 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
           ...(settled.to !== undefined && { recipient: settled.to }),
         };
   if (item.status === 'paid' && settled?.kind === 'release')
-    return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
+    return [{ ...base, ...paidWhy, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
   if (item.status === 'paid') {
     const outcome =
       settled?.kind === 'refund' ? { status: 'Refunded' as const, ...moved } : { status: 'Matched' as const };
-    return [...out, { ...base, ...below, ...outcome, ...who(item.customerId, customers) }];
+    return [...out, { ...base, ...paidWhy, ...below, ...outcome, ...who(item.customerId, customers) }];
   }
   if (settled === undefined)
     return [
@@ -266,13 +288,13 @@ const landedRows = (
   items.flatMap((item) => {
     const audit = auditOf(item, customers, treasury);
     const key = `${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`;
-    return arrived(item, customers, treasury).map((row): PaymentRow => ({
-      ...row,
-      key,
-      audit,
-      ...(row.status === 'Refunded' &&
-        refundState(legs.get(row.stellarTx ?? ''), row.outAt, now) === 'Refund sent' && { refundSent: true as const }),
-    }));
+    return arrived(item, customers, treasury).map((row): PaymentRow => {
+      const marked = { ...row, key, audit };
+      return marked.status === 'Refunded' &&
+        refundState(legs.get(marked.stellarTx ?? ''), marked.outAt, now) === 'Refund sent'
+        ? { ...marked, refundSent: true }
+        : marked;
+    });
   });
 
 export const SETTLES: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Matched by hand', 'Released']);
