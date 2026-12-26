@@ -1,5 +1,5 @@
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { escapeHtml, type StrayItem } from '../desk/html.ts';
+import { decided, escapeHtml, type StrayItem } from '../desk/html.ts';
 import { namedId } from '../recovery/classify.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
@@ -13,7 +13,7 @@ import { SETTLED_BADGES, badge, refundBadge, type RefundState } from './badges.t
 import { icon, type IconName, spinIcon } from './icons.ts';
 import { installWallet, shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
-import { approvedWhen, decided, keyOf, lateText, replyText, sharedSenders } from './stray-rows.ts';
+import { approvedWhen, keyOf, lateText, replyText, sharedSenders } from './stray-rows.ts';
 
 export type Choice = 'refund' | 'other' | `credit:${string}`;
 
