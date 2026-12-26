@@ -462,9 +462,12 @@ describe('the public test payment route', () => {
   });
 
   it('runs the work under keepAlive so a disconnect cannot strand the gate', async () => {
-    const keepAlive = vi.fn();
-    await handleTestPayment(post('{}'), deps(), { ...config, keepAlive });
-    expect(keepAlive).toHaveBeenCalledTimes(1);
+    const gate = new SendLock(memoryStorage());
+    const keepAlive = vi.fn<(work: Promise<unknown>) => void>();
+    await handleTestPayment(post('{}'), deps(), { ...config, gate, keepAlive });
+    expect(keepAlive).toHaveBeenCalledOnce();
+    await expect(keepAlive.mock.calls[0]?.[0]).resolves.toBeInstanceOf(Response);
+    expect(await gate.claim(false)).toBe(true);
   });
 
   it('answers 429 before any chain read when the visitor is over the rate limit, keyed on the connecting address', async () => {
