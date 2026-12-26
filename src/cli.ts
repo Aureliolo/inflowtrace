@@ -198,7 +198,7 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--interval <seconds>  The wait between passes. Defaults to 30, at least 5.',
       '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
       '--from-block <chain>:<block>  Where to start a chain that has no state yet. ' +
-        'Without it a chain starts at its current block. Repeat for each other chain.',
+        'Without it a chain starts a few minutes to a few hours back. Repeat for each other chain.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, and one EVM_RPC_URL_<NETWORK> per source chain, such as ' +
         'EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
