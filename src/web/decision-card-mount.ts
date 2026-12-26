@@ -1,3 +1,4 @@
+import type { ChainName } from '../burn/chains.ts';
 import type { StrayAction } from './actions.ts';
 import {
   SLOTS,
@@ -23,9 +24,12 @@ export interface DecisionHooks {
   connect(): void;
   lookAgain(): void;
   touched?(): void;
+  holdsCode?(chain: ChainName, address: string): Promise<boolean>;
 }
 
 export const CHECK_WAIT_MS = 300;
+export const CODE_RETRY_MS = 5000;
+const CODE_TRIES = 3;
 
 type State = DecisionUi & { timer?: ReturnType<typeof setTimeout> };
 
@@ -98,6 +102,9 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
   const states = new Map<string, State>();
   const runs = trialRuns();
   const drawn = new Map<string, string>();
+  // A number counts the failed reads of a sender whose code is still unknown.
+  const contracts = new Map<string, boolean | number>();
+  const reading = new Set<string>();
   let view: DecisionView | undefined;
   let postQuantum = false;
   let ticking: ReturnType<typeof setInterval> | undefined;
@@ -110,10 +117,39 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
 
   const usesKey = (v: DecisionView): boolean => usesPostQuantum(v, postQuantum);
 
+  const senderKey = ({ source, sender }: DecisionView): string => `${source ?? ''}:${sender}`;
+
+  function readCode(v: DecisionView): void {
+    const { source, sender, progress, direct, noRefund } = v;
+    const key = senderKey(v);
+    if (!hooks.holdsCode || !source || progress || direct || noRefund !== undefined) return;
+    if (reading.has(key) || typeof contracts.get(key) === 'boolean') return;
+    reading.add(key);
+    hooks.holdsCode(source, sender).then(
+      (held) => {
+        reading.delete(key);
+        contracts.set(key, held);
+        draw();
+      },
+      () => {
+        reading.delete(key);
+        const failed = Number(contracts.get(key) ?? 0) + 1;
+        contracts.set(key, failed);
+        draw();
+        if (failed < CODE_TRIES)
+          setTimeout(() => {
+            readCode(v);
+          }, CODE_RETRY_MS);
+      },
+    );
+  }
+
   function draw(): void {
     if (!view) return;
     const state = stateOf(view);
-    const parts = cardParts(view, { ...state, postQuantum, uid }, now());
+    const known = contracts.get(senderKey(view));
+    const contract = typeof known === 'number' ? 'unread' : known === true;
+    const parts = cardParts(view, { ...state, postQuantum, contract, uid }, now());
     const active = document.activeElement as HTMLInputElement | null;
     const key = active && host.contains(active) ? active.dataset['f'] : undefined;
     const caret = key === 'q' ? ([active?.selectionStart ?? null, active?.selectionEnd ?? null] as const) : undefined;
@@ -255,6 +291,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       if (checkable(next, state.picked)) {
         if (state.check === undefined) check(next, CHECK_WAIT_MS);
       } else if (next.approval !== 'signing') forget(next.id, state);
+      readCode(next);
       draw();
       clearInterval(ticking);
       if (next.progress?.state === 'sending') ticking = setInterval(tick, 1000);

@@ -56,6 +56,7 @@ import {
   type Pins,
 } from './sandbox-model.ts';
 import { mountDecisionCard } from './decision-card-mount.ts';
+import { holdsCode } from './deposit-model.ts';
 import { noDataHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
@@ -554,6 +555,7 @@ export function mountSandbox(
     },
     connect: () => undefined,
     lookAgain: () => void refresh(),
+    holdsCode,
   });
 
   desk.addEventListener('click', ({ target }) => {
