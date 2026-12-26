@@ -57,17 +57,19 @@ describe('a transaction that failed', () => {
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {
-    const item = stray();
-    const actions = actionsOf(item);
-    expect(actions[0]).toEqual(
-      item.choice.kind === 'refund'
-        ? { kind: 'refund' }
-        : item.choice.kind === 'credit'
-          ? { kind: 'credit', customerId: item.choice.customerId }
-          : actions[0],
-    );
-    expect(actions.filter((a) => a.kind === 'refund')).toHaveLength(1);
-    expect(actions.length).toBe(1 + item.candidates.length);
+    const item: StrayItem = {
+      ...stray(),
+      choice: { kind: 'credit', customerId: 258n },
+      candidates: [
+        { customerId: 7n, label: 'Seven' },
+        { customerId: 258n, label: 'Two-fifty-eight' },
+      ] as unknown as StrayItem['candidates'],
+    };
+    expect(actionsOf(item)).toEqual([
+      { kind: 'credit', customerId: 258n },
+      { kind: 'credit', customerId: 7n },
+      { kind: 'refund' },
+    ]);
   });
 
   it('offers no refund for a Stellar sender, since a Stellar transfer has no burner to refund', () => {
