@@ -290,6 +290,20 @@ describe('the settle route', () => {
     expect((await run.ask(refund, from)).status).toBe(200);
   });
 
+  it('notes an approval that was sent, so the refill holds back', async () => {
+    const run = setup();
+    expect(await run.visitors.justApproved()).toBe(false);
+    await run.ask(refund);
+    expect(await run.visitors.justApproved()).toBe(true);
+  });
+
+  it('notes no approval when nothing was sent', async () => {
+    const run = setup();
+    run.settleRefund.mockRejectedValueOnce(new Error('no'));
+    await run.ask(refund);
+    expect(await run.visitors.justApproved()).toBe(false);
+  });
+
   it('counts an accepted settlement while its result is awaited', async () => {
     const run = setup();
     run.settleRefund.mockImplementationOnce(async () => {

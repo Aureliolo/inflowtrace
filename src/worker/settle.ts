@@ -8,7 +8,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
 import { actionsOf, perform, type Outcome, type StrayAction } from '../web/actions.ts';
 import { SANDBOX_DISABLED, sandboxOutcome } from '../web/sandbox-model.ts';
-import { guarded, noteOnce, SendBusy, type SendGate, type Visitors } from './send-lock.ts';
+import { guarded, noteOnce, SendBusy, type Approvals, type SendGate, type Visitors } from './send-lock.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 import { errorName } from '../result.ts';
 
@@ -33,7 +33,7 @@ export interface SettleConfig {
   issued: readonly string[];
   allow: (visitor: string) => Promise<boolean>;
   lock: SendGate;
-  visitors: Visitors;
+  visitors: Visitors & Pick<Approvals, 'approved'>;
   keepAlive?: (work: Promise<unknown>) => void;
 }
 
@@ -184,7 +184,10 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
       ? issued.includes(String(action.customerId))
       : actionsOf(item).some((a) => a.kind === 'refund');
   if (!offered) return refuse(409, 'The desk does not offer that action for this deposit.');
-  const count = noteOnce(config.visitors, countKey(visitor));
+  const note = noteOnce(config.visitors, countKey(visitor));
+  const count = async (): Promise<void> => {
+    await Promise.all([note(), config.visitors.approved().catch(() => undefined)]);
+  };
   const settler = deps.settler(item, asked.postQuantum === true, count);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
   const work = sendCounted(config, visitor, count, async () => {

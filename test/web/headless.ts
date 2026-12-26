@@ -599,7 +599,13 @@ try {
       contentType: 'application/json',
       body: JSON.stringify({
         customerId: '443',
-        ...(asked++ === 0 && { refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 3 } }),
+        ...(asked++ === 0 && {
+          refused: {
+            status: 429,
+            error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+            retryAfter: 3,
+          },
+        }),
       }),
     }),
   );
@@ -637,7 +643,11 @@ try {
       return route.fulfill(
         answers(200, {
           customerId: '999',
-          refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 600 },
+          refused: {
+            status: 429,
+            error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+            retryAfter: 600,
+          },
         }),
       );
     await firstCheck;
@@ -649,7 +659,9 @@ try {
   await desk.locator('#test-payment-cancel').click();
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk
-    .locator('#test-payment-refused', { hasText: 'One test payment every 10 minutes.' })
+    .locator('#test-payment-refused', {
+      hasText: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+    })
     .waitFor({ timeout: 5000 })
     .catch(() => {
       problems.push('desk: a newer refusal is not shown before the press.');
