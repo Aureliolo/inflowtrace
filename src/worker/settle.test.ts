@@ -344,7 +344,7 @@ describe('the settle route', () => {
   ])('answers %s in a fixed sentence', async (_name, raw, message) => {
     const run = setup();
     run.settleRefund.mockRejectedValueOnce(new Error(raw));
-    expect(await (await run.ask(refund)).json()).toEqual({ ok: false, message });
+    expect(await (await run.ask(refund)).json()).toMatchObject({ ok: false, message });
   });
 
   it.each([

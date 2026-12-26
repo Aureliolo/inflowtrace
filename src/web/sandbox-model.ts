@@ -56,8 +56,7 @@ export const emptyHtml = (): string =>
 export const SANDBOX_DISABLED =
   'Test mode cannot settle anything right now. The other pages still work. Please try again later.';
 
-const DISABLED_KEY =
-  /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
+const DISABLED_KEY = /Account not found|insufficient|bad_auth|underfunded/i;
 
 const REJECTED_CODES = new Set([
   'txBadAuth',
@@ -71,9 +70,10 @@ const REJECTED_CODES = new Set([
 export function sandboxOutcome(outcome: Outcome): Outcome {
   if (outcome.ok) return outcome;
   const disabled =
+    outcome.kind === 'disabled' ||
     (outcome.code !== undefined && REJECTED_CODES.has(outcome.code)) ||
     (outcome.signed === undefined && DISABLED_KEY.test(outcome.message));
-  return disabled ? { ok: false, message: SANDBOX_DISABLED } : outcome;
+  return disabled ? { ok: false, kind: 'disabled', message: SANDBOX_DISABLED } : outcome;
 }
 
 export function sandboxConfig({ deployments, customers, treasury }: WebConfig): WebConfig | undefined {

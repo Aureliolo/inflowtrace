@@ -11,7 +11,6 @@ import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { RECORDED } from '../refund/stellar.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
 import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
@@ -736,7 +735,7 @@ async function approve(action: StrayAction): Promise<void> {
     const flight = flights.get(tx);
     if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
     else if (flight) flight.doneAt = now();
-  } else if (outcome.message === RECORDED) {
+  } else if (outcome.kind === 'recorded') {
     flights.delete(tx);
     if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
     const approver = { kind: 'stellar' as const, id: signer };

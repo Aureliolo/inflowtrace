@@ -289,7 +289,7 @@ describe('approving on the main desk above the approver limit', () => {
     hooks().approve({ kind: 'refund' }, false);
     expect(view().progress?.first).toBe(true);
     desk.decisions = [voted('stellar', deployments.approver)];
-    answer({ ok: false, message: RECORDED });
+    answer({ ok: false, kind: 'recorded', message: RECORDED });
     await vi.waitFor(() => {
       expect(view().approvals?.second).toBe('other');
     });
@@ -303,7 +303,7 @@ describe('approving on the main desk above the approver limit', () => {
     hooks().approve({ kind: 'refund' }, false);
     expect(view().progress).toBeDefined();
     expect(view().progress?.first).toBeUndefined();
-    answer({ ok: false, message: 'Error(Contract, #5)' });
+    answer({ ok: false, kind: 'failed', message: 'Error(Contract, #5)' });
     await vi.waitFor(() => {
       expect(view().failure).toBe('Error(Contract, #5)');
     });
