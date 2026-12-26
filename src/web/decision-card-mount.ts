@@ -32,6 +32,68 @@ type State = DecisionUi & { timer?: ReturnType<typeof setTimeout> };
 
 let mounted = 0;
 
+const findIn = (host: HTMLElement, selector: string): HTMLElement | null => host.querySelector<HTMLElement>(selector);
+
+function paint(
+  host: HTMLElement,
+  parts: ReturnType<typeof cardParts>,
+  drawn: Map<string, string>,
+  uid: string,
+  sameCard: boolean,
+): void {
+  if (!findIn(host, '[data-slot="head"]')) {
+    host.innerHTML = cardShell(undefined, uid);
+    drawn.clear();
+  }
+  for (const name of SLOTS) {
+    const element = findIn(host, name === 'status' ? '[role="status"]' : `[data-slot="${name}"]`);
+    const html = name === 'status' ? parts.status.html : parts[name];
+    if (name === 'status' && element) element.className = statusClass(parts.status);
+    if (!element || drawn.get(name) === html) continue;
+    const open = sameCard && element.querySelector('details')?.open === true;
+    element.innerHTML = html;
+    drawn.set(name, html);
+    const details = open ? element.querySelector('details') : null;
+    if (details) details.open = true;
+  }
+}
+
+function checkAfter(
+  wait: number,
+  ask: () => Promise<Simulation>,
+  settle: (answer: Simulation) => void,
+): ReturnType<typeof setTimeout> {
+  return setTimeout(() => {
+    ask().then(settle, () => {
+      settle({ ok: false, unavailable: true, message: 'The check did not run.' });
+    });
+  }, wait);
+}
+
+function searchKey(
+  event: KeyboardEvent,
+  state: State,
+  hits: ReturnType<typeof searchCustomers>['hits'],
+  choose: (id: string) => void,
+): boolean {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (hits.length === 0) return false;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const from = state.active ?? (step === 1 ? -1 : 0);
+    state.active = (from + step + hits.length) % hits.length;
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const hit = state.active === undefined ? undefined : hits[state.active];
+    if (hit) choose(hit.id);
+    return false;
+  } else if (event.key === 'Escape') {
+    state.query = '';
+    state.active = undefined;
+  } else return false;
+  return true;
+}
+
 export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now = () => Date.now() / 1000) {
   const uid = `-${String(++mounted)}`;
   const states = new Map<string, State>();
@@ -42,7 +104,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
   let ticking: ReturnType<typeof setInterval> | undefined;
   let drawnId: string | undefined;
 
-  const find = (selector: string): HTMLElement | null => host.querySelector<HTMLElement>(selector);
+  const find = (selector: string): HTMLElement | null => findIn(host, selector);
   const focus = (key: string): void => {
     (find(`[data-f="${key}"]`) ?? find('[data-f="amount"]'))?.focus({ preventScroll: true });
   };
@@ -56,21 +118,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     const active = document.activeElement as HTMLInputElement | null;
     const key = active && host.contains(active) ? active.dataset['f'] : undefined;
     const caret = key === 'q' ? ([active?.selectionStart ?? null, active?.selectionEnd ?? null] as const) : undefined;
-    if (!find('[data-slot="head"]')) {
-      host.innerHTML = cardShell(undefined, uid);
-      drawn.clear();
-    }
-    for (const name of SLOTS) {
-      const element = find(name === 'status' ? '[role="status"]' : `[data-slot="${name}"]`);
-      const html = name === 'status' ? parts.status.html : parts[name];
-      if (name === 'status' && element) element.className = statusClass(parts.status);
-      if (!element || drawn.get(name) === html) continue;
-      const open = drawnId === view.id && element.querySelector('details')?.open === true;
-      element.innerHTML = html;
-      drawn.set(name, html);
-      const details = open ? element.querySelector('details') : null;
-      if (details) details.open = true;
-    }
+    paint(host, parts, drawn, uid, drawnId === view.id);
     drawnId = view.id;
     if (key === undefined) return;
     focus(key);
@@ -104,11 +152,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       draw();
       if (!answer.ok && refusalCode(answer.message) === '3') hooks.lookAgain();
     };
-    state.timer = setTimeout(() => {
-      hooks.check(action, v.id).then(settle, () => {
-        settle({ ok: false, unavailable: true, message: 'The check did not run.' });
-      });
-    }, wait);
+    state.timer = checkAfter(wait, () => hooks.check(action, v.id), settle);
   }
 
   function pick(choice: Choice, wait = CHECK_WAIT_MS): void {
@@ -198,22 +242,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     if ((event.target as HTMLElement).dataset['f'] !== 'q') return;
     const state = stateOf(view);
     const { hits } = searchCustomers(view.customers, state.query ?? '');
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (hits.length === 0) return;
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      const from = state.active ?? (step === 1 ? -1 : 0);
-      state.active = (from + step + hits.length) % hits.length;
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      const hit = state.active === undefined ? undefined : hits[state.active];
-      if (hit) choose(hit.id);
-      return;
-    } else if (event.key === 'Escape') {
-      state.query = '';
-      state.active = undefined;
-    } else return;
-    draw();
+    if (searchKey(event, state, hits, choose)) draw();
   });
 
   function tick(): void {
