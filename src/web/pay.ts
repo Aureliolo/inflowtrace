@@ -18,6 +18,7 @@ import {
   expectedMs,
   fromStellarUnits,
   restToPay,
+  invoicesOf,
   linkProblem,
   refusalAdvice,
   judgeSent,
@@ -266,6 +267,7 @@ function start(customerId: string, amount: string): void {
       customerId: BigInt(customerId),
       network: session?.network ?? sent?.network ?? network,
       ...(sent && { burn: sent.units }),
+      open: invoicesOf(config, customerId),
     };
     const askedTx = sent?.tx;
     const polled = await pollOnce(reads, want, session, Date.now());
@@ -556,6 +558,9 @@ function start(customerId: string, amount: string): void {
     } else if (act === 'anyway') {
       anyway = true;
       render();
+    } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
+      saveSession(localStorage, key, { openedAt: Date.now(), held: 0n, base: 0n, after: progress.at });
+      location.reload();
     } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();
     else if (act === 'pay') {

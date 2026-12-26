@@ -9,6 +9,7 @@ import {
   attribute,
   depositAddressOf,
   follow,
+  ofThisLink,
   LEDGER_LAG_SECONDS,
   type NetworkId,
   type Progress,
@@ -19,6 +20,7 @@ import {
 import { browserFetch, rpcFetch } from './shared.ts';
 import { sourceTransport, sourceTransports } from './transit.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
+import type { Invoice } from '../recovery/types.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 const LEDGER_MARGIN = 12;
@@ -36,6 +38,7 @@ export interface Want {
   customerId: bigint;
   network: NetworkId;
   burn?: bigint;
+  open?: readonly Invoice[];
 }
 
 export interface Polled {
@@ -66,6 +69,7 @@ export async function pollOnce(
           held,
           base: held,
           baseNetwork: want.network,
+          ...(previous?.after !== undefined && { after: previous.after }),
         }),
         () => undefined,
       );
@@ -74,15 +78,24 @@ export async function pollOnce(
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
   const next: Session = { ...session, held: peak };
   if (!deposits) return { session: next };
-  const { mine, earlier } = attribute(arrivalsOf(deposits, want.customerId), session.base);
-  const progress = follow(want.requested, want.minimum, {
-    held: peak > session.base ? peak - session.base : 0n,
+  const fresh = arrivalsOf(deposits, want.customerId).filter((a) => a.at > (session.after ?? 0));
+  const { mine, earlier } = attribute(fresh, session.base);
+  const link = ofThisLink(mine, want.requested, want.minimum, want.network, want.open ?? []);
+  const above = (units: bigint): bigint => (units > session.base ? units - session.base : 0n);
+  const inAddress = link.held(above(held));
+  const kept = link.held(above(peak) > link.gone ? above(peak) - link.gone : 0n);
+  const followed = follow(want.requested, want.minimum, {
+    held: inAddress > kept ? inAddress : kept,
     ...(want.burn !== undefined && { burn: want.burn }),
-    arrivals: mine,
+    arrivals: link.mine,
     earlier,
     ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }),
     now,
   });
+  const progress =
+    link.elsewhere && (followed.stage === 'waiting' || followed.stage === 'underpaid')
+      ? { ...followed, elsewhere: link.elsewhere }
+      : followed;
   if (progress.stage === 'waiting' || progress.stage === 'sent' || next.receivedAt !== undefined)
     return { session: next, progress };
   return { session: { ...next, receivedAt: now, network: want.network }, progress };

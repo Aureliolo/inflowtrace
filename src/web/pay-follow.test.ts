@@ -336,3 +336,57 @@ it('does not set a Stellar scan payment aside because of a balance on the Ethere
   const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_090_000);
   expect(later?.progress).toMatchObject({ stage: 'credited', credited: toStellarUnits('2') });
 });
+
+describe('a deposit for another invoice of the customer', () => {
+  const open = [
+    { reference: 'INV-4301', amount: 11_000_220n },
+    { reference: 'INV-4302', amount: 13_500_000n },
+  ];
+  const own: Want = { ...want, requested: 11_000_220n, customerId: 43n, network: 'stellar', open };
+  const at = (amount: bigint, ledgerTime: number): ScannedDeposit => ({ ...deposit(43n, amount), ledgerTime });
+  const poll = async (amounts: bigint[], over: Partial<Want> = {}, held = 0n) =>
+    (
+      await pollOnce(
+        reads({
+          held: () => Promise.resolve(held),
+          deposits: () => Promise.resolve(amounts.map((amount, i) => at(amount, 50 + i))),
+        }),
+        { ...own, ...over },
+        { ledger: 1, openedAt: 1, held: 0n, base: 0n },
+        100_000,
+      )
+    )?.progress;
+
+  it.each([[[13_500_000n, 11_000_220n]], [[11_000_220n, 13_500_000n]]])(
+    'is not counted, whichever arrives first: %s',
+    async (amounts) => {
+      expect(await poll(amounts)).toMatchObject({ stage: 'credited', credited: 11_000_220n, received: 11_000_220n });
+    },
+  );
+
+  it('is named while the page keeps asking', async () => {
+    expect(await poll([13_500_000n])).toEqual({ stage: 'waiting', elsewhere: open[1] });
+  });
+
+  it('is not taken for this link while it sits in the deposit address', async () => {
+    const onEvm = { network: 'ethereum-sepolia' as const };
+    expect(await poll([], onEvm, 13_500_000n)).toEqual({ stage: 'waiting' });
+    expect(await poll([13_500_000n], onEvm, 11_000_220n)).toMatchObject({ stage: 'received', received: 11_000_220n });
+  });
+
+  it('counts when it is exactly what the link asks, or the rest of it', async () => {
+    expect(await poll([13_500_000n], { requested: 13_500_000n })).toMatchObject({ stage: 'credited' });
+    expect(await poll([10_000_000n, 13_500_000n], { requested: 23_500_000n })).toMatchObject({ stage: 'credited' });
+  });
+});
+
+describe('a link started again', () => {
+  it('does not count the deposit that was already credited', async () => {
+    const chain = reads({ deposits: () => Promise.resolve([deposit(7n, 20_000_000n)]) });
+    const again = { openedAt: 60_000, held: 0n, base: 0n, after: 50_000 };
+    const first = await pollOnce(chain, want, again, 60_000);
+    expect(first?.session.after).toBe(50_000);
+    expect(first?.progress).toEqual({ stage: 'waiting' });
+    expect((await pollOnce(chain, want, first?.session, 70_000))?.progress).toEqual({ stage: 'waiting' });
+  });
+});
