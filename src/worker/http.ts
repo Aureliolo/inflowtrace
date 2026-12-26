@@ -55,7 +55,8 @@ async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Res
   const saved = await namespaceGate(bindings.SEND_GATE).find(tx);
   if (saved === FOREIGN) return Response.json({ foreign: true }, { headers: PAGE_HEADERS });
   const [chain, receiveTx] = saved?.split(' ') ?? [];
-  if (!chain || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers: PAGE_HEADERS });
+  if (!chain || !Object.hasOwn(CHAINS, chain))
+    return new Response('Not found.', { status: 404, headers: PAGE_HEADERS });
   const done = receiveTx !== undefined;
   return Response.json(
     { chain, ...(done && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) },
@@ -76,7 +77,7 @@ async function fetchRelay(
   const chain = params.get('chain') ?? '';
   const refused = await refusal(request, bindings, {
     foreign: 'This origin may not relay.',
-    found: request.method === 'POST' && BURN_TX.test(tx) && chain in CHAINS,
+    found: request.method === 'POST' && BURN_TX.test(tx) && Object.hasOwn(CHAINS, chain),
     scope: 'relay:',
   });
   if (refused) return refused;
