@@ -97,7 +97,7 @@ export async function openSandboxStrays(
 ): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
   const sandbox = sandboxConfig(config);
   if (!sandbox) return undefined;
-  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed, [], recentLedgers, lookups);
+  const view = await loadDesk(fetchFn, sandbox, { rpcUrl, signed, recentLedgers, lookups });
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
