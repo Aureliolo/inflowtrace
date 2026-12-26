@@ -363,7 +363,8 @@ export function homeHeadHtml(): string {
 
 export type Example =
   | { state: 'reading' }
-  | { state: 'failed' | 'none' }
+  | { state: 'failed' }
+  | { state: 'none' }
   | {
       state: 'waiting';
       tx: string;

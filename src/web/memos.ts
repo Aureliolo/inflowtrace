@@ -57,7 +57,14 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const body = byId('memo-body');
     // A pressed row must still be there when the click lands.
     if (!asked && body.matches(':active')) {
-      addEventListener('pointerup', () => setTimeout(() => draw()), { once: true });
+      addEventListener(
+        'pointerup',
+        () =>
+          setTimeout(() => {
+            draw();
+          }),
+        { once: true },
+      );
       return;
     }
     written = html;
