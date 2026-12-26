@@ -141,6 +141,13 @@ describe('the customers file', () => {
     const twice = { ...entry, openInvoices: [...owing({}).openInvoices, ...owing({}).openInvoices] };
     expect(parse(twice).customers).toHaveLength(1);
   });
+  it('refuses an invoice reference that is the ID of another customer', () => {
+    const owner = { ...entry, id: '7', openInvoices: [{ amount: '1', reference: '01001' }] };
+    expect(() => parse({ ...entry, id: '1001' }, owner)).toThrow(
+      'customers[1] (id 7): invoice reference "01001" is the ID of customers[0] (id 1001). A memo cannot mean both.',
+    );
+    expect(parse({ ...owner, id: '1001' }).customers).toHaveLength(1);
+  });
   it('refuses an ID listed twice, with or without leading zeros', () => {
     expect(() => parse({ ...entry, id: '007' }, { ...entry, id: '7' })).toThrow(
       'customers[1] (id 7): customer 7 is listed twice, also at customers[0] (id 7).',
