@@ -89,7 +89,7 @@ describe('connectApprover', () => {
     const wallet = await connectApprover(fake(outsiderKey), listed, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey(), listedAs: 'Other approver' });
     expect(walletLine(wallet)).toBe(
-      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then connect again.`,
+      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then press Connect wallet.`,
     );
   });
 
