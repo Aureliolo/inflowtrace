@@ -2,7 +2,7 @@ import { custom, decodeFunctionData, parseAbi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import { BurnSentError } from '../burn/send.ts';
-import { NODE_STUBS } from '../deposit/rpc-stubs.ts';
+import { answerRpc, NODE_STUBS } from '../deposit/rpc-stubs.ts';
 import { receiveOnEvm } from './evm.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
@@ -39,8 +39,7 @@ function fakeChain(status = '0x1', readable = true, fails = '') {
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
       if (method === 'eth_call') calls.push((params as { to: string; data: Hex }[])[0] ?? { to: '', data: '0x' });
-      if (method === fails) return Promise.reject(new Error('timed out'));
-      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+      return answerRpc(answers, method, fails);
     },
   });
   return { transport, calls };

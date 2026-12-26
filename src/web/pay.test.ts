@@ -1286,33 +1286,28 @@ describe('pay again', () => {
     expect(JSON.parse(stored)).toMatchObject({ after: 5, ledger: 100, held: '0', base: '0' });
   });
 
-  it('keeps a wallet burn that the credit did not come from', async () => {
+  async function againAfterWalletBurn(tx: string, creditedAt: () => number): Promise<unknown> {
     const page = await boot();
     await page.press({ method: 'wallet' });
     await page.press({ act: 'connect' });
     await page.press({ act: 'pay' });
-    const tx = `0x${'ab'.repeat(32)}`;
     hold.burn?.onStep?.('burn', tx);
-    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
-    await page.wait(60_000);
-    Object.assign(location, { reload: vi.fn() });
-    await page.press({ act: 'again' });
-    const [stored = ''] = [...store.values()];
-    expect(JSON.parse(stored)).toMatchObject({ after: 5, sent: { tx } });
-  });
-
-  it('drops its own wallet burn when the browser clock runs ahead of the ledger', async () => {
-    const page = await boot();
-    await page.press({ method: 'wallet' });
-    await page.press({ act: 'connect' });
-    await page.press({ act: 'pay' });
-    hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
-    const at = Date.now() - 60_000;
+    const at = creditedAt();
     hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at, txHash: 't' };
     await page.wait(60_000);
     Object.assign(location, { reload: vi.fn() });
     await page.press({ act: 'again' });
     const [stored = ''] = [...store.values()];
-    expect(JSON.parse(stored)).not.toHaveProperty('sent');
+    return JSON.parse(stored) as unknown;
+  }
+
+  it('keeps a wallet burn that the credit did not come from', async () => {
+    const tx = `0x${'ab'.repeat(32)}`;
+    expect(await againAfterWalletBurn(tx, () => 5)).toMatchObject({ after: 5, sent: { tx } });
+  });
+
+  it('drops its own wallet burn when the browser clock runs ahead of the ledger', async () => {
+    const stored = await againAfterWalletBurn(`0x${'ab'.repeat(32)}`, () => Date.now() - 60_000);
+    expect(stored).not.toHaveProperty('sent');
   });
 });

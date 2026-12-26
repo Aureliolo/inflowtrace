@@ -55,6 +55,12 @@ const csvRecords = (csv: string) => {
   const names = cells(head);
   return { names, lines: lines.map((line) => Object.fromEntries(cells(line).map((c, i) => [names.at(i) ?? '', c]))) };
 };
+const recorded = async () => {
+  const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+  const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
+  const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+  return { held, rows };
+};
 const creditedThenReleased = (approver: string) =>
   stray(
     { ledgerTime: T - 60, amount: 4_000_000n },
@@ -419,9 +425,7 @@ describe('payments filters, paging and export', () => {
   });
 
   it('ends with the gross amount sent and the CCTP fee, empty where the record holds no fee', async () => {
-    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
-    const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+    const { held, rows } = await recorded();
     const { names, lines } = csvRecords(paymentsCsv(rows));
     expect(names.slice(-3)).toEqual(['Credit approved by', 'Gross sent (USDC)', 'CCTP fee (USDC)']);
     const units = (text = ''): bigint => BigInt(text.replace('.', ''));
@@ -1126,9 +1130,7 @@ describe('payments table', () => {
   });
 
   it('matches the treasury USDC balance read from the chain on the recorded snapshot', async () => {
-    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
-    const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+    const { rows } = await recorded();
     const t = totals(rows);
     const onChain = 162_998_610n + 194_998_200n;
     expect(t.balance).toBe(onChain);
