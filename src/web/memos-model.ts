@@ -253,7 +253,7 @@ const external = (path: string, text: string, network: Network): string =>
 
 const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
 
-function answerHtml(found: Owner, week: boolean): string {
+function answerHtml(found: Owner, mixed: boolean): string {
   const { answer, owner = '', earlier, memos, historyCutOffAt } = found;
   const [tone, glyph, label, line] = (
     {
@@ -273,7 +273,7 @@ function answerHtml(found: Owner, week: boolean): string {
         '',
         'wallet',
         'Shared sender',
-        `This sender used ${count(memos)} memos${week ? ' this week' : ''}. Ask before refunding.`,
+        `This sender used ${plural(memos, 'memo')}${mixed ? ' in the deposits read' : ''}. Ask before refunding.`,
       ],
       unknown: ['', 'search', 'Unknown sender', 'No earlier deposit from this sender was seen. Ask the sender.'],
       unnamed: [
@@ -324,7 +324,7 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
   const unsigned = unsignedOf(result, account, network, now);
   return (
     head +
-    passLines(result, network)
+    passLines(result, network, 1)
       .map((text) => line(escapeHtml(text)))
       .join('') +
     `<dl class="kv">${fields.join('')}</dl>` +
@@ -393,6 +393,7 @@ function checkHtml(read: MemoRead): string {
     read.deposits.toSorted((a, b) => Number(a.token - b.token)),
     iso(read.now - HIDDEN_DAYS * DAY_MS),
   );
+  if (tally.checked === 0) return '';
   const { likely, possible, lastMemo } = tally;
   const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
     `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
