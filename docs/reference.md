@@ -92,7 +92,7 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 
 - The movement: Amount, Exact amount, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
 - The transactions: Stellar transaction, Source transaction, Sender, Reference.
-- The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Decision.
+- The decision: Customer ID first named, Credited to customer ID, Credited to customer name, Unmatched reason, Decision.
 - The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
 
@@ -159,11 +159,13 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 
 An endpoint that fails is tried again for about 7 days for a Test mode event and for 6 to 7 hours for a main treasury event. After that the event is dropped. [webhooks.md](webhooks.md) says what happens after a pause.
 
+Every value in `data` is a string. `amount` is decimal USDC. `secondApprovalNeeded` is always `"true"`. `created` is unix seconds.
+
 Each `data` has `treasury` (the contract id), `network`, `amount` and `txHash` (the payment on Stellar), except in the late cases below. Settlements add `settlementTx`, credits and releases add `customerId`, and a release adds `to`. The `unmatched_deposit` events add `sender`, `sourceChain` and `sourceTx` when the Worker knows them. `unmatched_deposit.received` also has `reason`. The Worker knows the sender and source transaction of a cross-chain payment only if it relayed that payment itself.
 
 `deposit.approval_recorded` also has `choice` (`refund`, `credit` or `payout`), `approver`, `approverKind` (`stellar` or `pq`) and `secondApprovalNeeded`. A refund adds `burner`, a credit adds `customerId`, and a payout adds `payoutAmount` and `to`. It has `sender`, `sourceChain` and `sourceTx` when the Worker knows them.
 
-The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A cross-chain payment that arrived before the Worker started watching has no `txHash` in its later events. The approval events of any payment from before then have no `amount`.
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver, the choice, its target and a ledger number. Treat the `id` as opaque. A cross-chain payment that arrived before the Worker started watching has no `txHash` in its later events. The approval events of any payment from before then have no `amount`.
 
 ## Deposit addresses on the EVM testnets
 

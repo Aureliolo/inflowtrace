@@ -154,6 +154,10 @@ export function liveWebhooks(
   const notes = namespaceGate(namespace);
   const sandbox = config.deployments.sandbox;
   const operators = operatorTargets(env);
+  if (operators.length === 0 && setting(env, 'WEBHOOK_URLS') !== undefined) {
+    const missing = setting(env, 'WEBHOOK_SECRET') === undefined ? 'WEBHOOK_SECRET is not set' : 'it has no https URL';
+    console.log(`WEBHOOK_URLS is set, but no event is sent to it: ${missing}.`);
+  }
   const builtIn: Target = {
     key: 'built-in',
     treasury: sandbox?.treasury.id,
@@ -191,7 +195,7 @@ export function liveWebhooks(
       return [...test, ...main];
     },
     hooks,
-    targets: [builtIn, ...operators],
+    targets: [...(sandbox ? [builtIn] : []), ...operators],
     mainTreasury: config.deployments.treasury.id,
     now: () => Math.floor(Date.now() / 1000),
   };
