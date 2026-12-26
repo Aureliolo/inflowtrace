@@ -323,7 +323,7 @@ describe('catching up after a pause', () => {
   it('does not take a full page at the newest ledger for the end', async () => {
     const notes = await started();
     let pages = 0;
-    const filler = event(110, receiver.id, tx(1), [symbol('other')], amount);
+    const filler = event(110, config.deployments.usdc, tx(1), [symbol('other')], amount);
     const full = Array.from({ length: 10_000 }, () => filler);
     const fetchFn: RpcFetch = () => {
       pages += 1;

@@ -233,8 +233,9 @@ describe('the relay route', () => {
       receiveClient: () => ({ receive }),
     })) as unknown as typeof wire;
     void call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, wire: stuck });
-    await Promise.resolve();
-    expect(keepAlive).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(keepAlive).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
