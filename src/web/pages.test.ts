@@ -52,7 +52,7 @@ it('offers a light, dark and system theme switch', () => {
 
 it('has one main landmark on the desk and on the pay page', () => {
   for (const page of ['./index.html', './pay.html']) expect(read(page)).not.toContain('<main');
-  expect(read('./desk.ts').match(/<main\b/g)).toHaveLength(1);
+  expect(read('./desk-shell.ts').match(/<main\b/g)).toHaveLength(1);
   expect(read('./pay.ts')).not.toContain('<main');
 });
 
@@ -95,7 +95,7 @@ it('shortens Send test payment on a phone and keeps the top bar buttons square',
 });
 
 it('offers one Send test payment button on Test mode, in the top bar', () => {
-  const desk = read('./desk.ts');
+  const desk = read('./desk-shell.ts');
   expect(desk).not.toContain('data-send-test');
   expect(desk.match(/Send test<span class="tx"> payment<\/span>/g)).toHaveLength(1);
 });

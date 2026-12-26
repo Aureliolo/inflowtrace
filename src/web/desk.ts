@@ -7,7 +7,7 @@ import approversJson from '../../data/approvers.json?raw';
 import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { groupDesk } from '../desk/html.ts';
-import { MERCHANT_NAME, REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
+import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
@@ -38,9 +38,10 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
-import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
+import { applySearch, mountDeskSearch } from './desk-search.ts';
+import { deskShell, type DeskViews } from './desk-shell.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
-import { ICONS, LOGO, icon, type IconName } from './icons.ts';
+import { icon } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -50,8 +51,6 @@ import type { StrayItem } from '../desk/html.ts';
 import {
   delayedNews,
   homeHtml,
-  homeLoadingHtml,
-  introHtml,
   landingTracker,
   PERIODS,
   TRY_KEY,
@@ -63,7 +62,7 @@ import {
 } from './home.ts';
 import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled } from './home-live.ts';
 import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
-import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
+import { customersHtml, mountPayLink } from './customers.ts';
 import {
   exportButton,
   filterPayments,
@@ -71,7 +70,6 @@ import {
   paymentRows,
   paymentsCsv,
   resolvedCsv,
-  filterLine,
   paymentsHtml,
   bookedTreasuries,
   settlingApprover,
@@ -81,7 +79,7 @@ import {
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, pickFacet, rangeOf, searchChipHtml, type Picks } from './filters.ts';
+import { pickFacet, rangeOf, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
@@ -102,17 +100,14 @@ import {
 } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
-  THEME_SWITCH,
   rpcFetch,
   byId,
-  debounce,
   irisFetch,
   control,
   focusHeading,
   initCopy,
   initExpand,
   initTheme,
-  listLoadingHtml,
   redraw,
   untilDrawn,
 } from './shared.ts';
@@ -170,8 +165,17 @@ const sent = new Map<string, number>();
 const unheard = new Map<string, { action: StrayAction; signer: string }>();
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
+let view = 'home';
+let memosMounted = false;
+let memoDemo = false;
+let wanted: string | undefined;
+let wantedClaim: string | undefined;
+let claimTurn = 0;
+// True while a list is redrawn for the reader's own choice, which must not wait.
+let asked = false;
+let chainBalance: readonly ChainBalance[] | undefined;
 
-const VIEWS: readonly (readonly [string, string, IconName])[] = [
+const VIEWS: DeskViews = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
@@ -180,112 +184,9 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
 ];
-const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
 const { deployments } = config;
 
-byId('app').innerHTML =
-  `${ICONS}
-<a class="skip" href="#main">Skip to content</a>
-<div class="tb" id="net" role="region" aria-label="Network"></div>
-<div class="app">
-<aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
-<button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
-<div class="acct">${LOGO}<span>Inflowtrace<small>${MERCHANT_NAME} <span class="badge">Demo</span></small></span>` +
-  `</div>
-<nav class="menu" aria-label="Main">
-` +
-  VIEWS.map(
-    ([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`,
-  ).join('\n') +
-  `
-<p>Public</p>
-<a href="pay.html?id=43&amp;amount=2">${icon('link')}Pay page</a>
-<a href="deposit.html">${icon('search')}Find a deposit</a>
-</nav>
-${THEME_SWITCH}
-</div>` +
-  `</aside>
-<div class="main">
-<header class="top">
-<button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
-  `aria-label="Menu">${icon('menu')}</button>
-<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
-<button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
-  `${icon('search')}</button>
-<label class="search"><span class="sr">Search customers, invoices, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, invoices, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
-  `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
-<span class="sp"></span>
-` +
-  `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
-` +
-  (sandboxed
-    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
-    : '') +
-  `
-<span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
-</header>
-<main class="page" id="main">
-
-<div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
-  `</div>
-${introHtml(sandboxed)}
-<div class="res warn offline" data-offline role="status"></div>
-<div id="home-body">${homeLoadingHtml()}</div>
-</div>
-
-<div data-view="unmatched" class="unm">
-<div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
-  `<span class="upd" id="status" role="status">Reading the testnet.</span><span id="page-more"></span></div></div>
-<p class="res info" id="link-note" role="status"></p>
-<p class="res" id="approvals-status" role="status"></p>
-<div class="res warn offline" data-offline role="status"></div>
-<div class="tabs" role="tablist" aria-label="Unmatched">
-<button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open"></span>` +
-  `</button>
-<button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done">` +
-  `</span></button>
-</div>
-<div id="desk">
-<div data-tab="open" id="strays-open">${listLoadingHtml()}</div>
-<div data-tab="done" id="strays-done" hidden></div>
-</div>
-</div>
-
-<div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><span class="upd" data-upd></span>` +
-  `${payLinkButton()}<button class="btn" type="button" id="export">` +
-  `${icon('out')}Export</button></div></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div id="payments-body">${listLoadingHtml()}</div>
-</div>
-
-<div data-view="memos"></div>
-
-<div data-view="customers">
-<div class="titlerow"><h1>Customers</h1><div class="acts"><span class="upd" data-upd></span>` +
-  `${payLinkButton()}</div></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div data-search-chip></div>
-<div id="customers-body">${listLoadingHtml()}</div>
-</div>
-
-` +
-  (sandboxed
-    ? `<div data-view="sandbox"><div class="titlerow"><h1>Test mode</h1></div><div id="sandbox-body"></div></div>`
-    : '') +
-  `
-
-<div data-view="treasury">
-<div class="titlerow"><h1>Treasury</h1><span class="upd" data-upd></span></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div id="treasury-body">${listLoadingHtml()}</div>
-</div>
-
-</main></div>
-<div class="toast" id="wallet-status" role="status"></div>
-<div class="sr" role="status" id="delayed-said"></div><div class="sr" role="status" id="filtered"></div></div>`;
+byId('app').innerHTML = deskShell(VIEWS, sandboxed);
 initTheme();
 initCopy();
 initExpand();
@@ -301,9 +202,6 @@ function markCurrent(element: Element, value: 'page' | 'true' | undefined): void
 
 const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
 
-let view = 'home';
-let memosMounted = false;
-let memoDemo = false;
 function paintNet(): void {
   const memos = memoDemo ? DEMO : MAINNET;
   byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
@@ -361,16 +259,12 @@ function go(next: string, push = false): void {
   if (inside && view !== before) focusTitle();
   if (view !== before) window.scrollTo(0, 0);
   if (view !== before) byId('filtered').textContent = '';
-  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
+  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) search.clear();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
   const address = tx === undefined ? `#${view}` : depositHash(tx);
   if (location.hash !== address) history[push ? 'pushState' : 'replaceState'](null, '', address);
 }
-
-let wanted: string | undefined;
-let wantedClaim: string | undefined;
-let claimTurn = 0;
 
 function forgetLink(): void {
   wanted = undefined;
@@ -510,9 +404,6 @@ function drawCards(): void {
     if (opened.has(tx)) rowCards.get(tx)?.card.show(viewFor(item, current));
   }
 }
-
-// True while a list is redrawn for the reader's own choice, which must not wait.
-let asked = false;
 
 function replace(id: string, element: Element, html: string): void {
   if (drawn.get(id) === html) return;
@@ -668,8 +559,6 @@ function showPayments(): void {
   button.disabled = disabled;
 }
 
-let chainBalance: readonly ChainBalance[] | undefined;
-
 const booked = bookedTreasuries(snapshot, config.deployments);
 
 const readChain = (): Promise<ChainBalance[] | undefined> =>
@@ -694,45 +583,25 @@ const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(l
 
 function showHome(): void {
   const fresh = landings(rows, isLive(current, failed), Date.now());
-  const html = homeHtml(
+  const html = homeHtml({
     rows,
     transit,
-    shownAt,
+    now: shownAt,
     period,
-    failed,
-    chainBalance,
-    savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
+    offline: failed,
+    chain: chainBalance,
+    saved: savedAt(),
+    guide: sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
     mine,
     fresh,
-    current?.unread,
-  );
+    unread: current?.unread,
+  });
   replace('home', byId('home-body'), html);
   const news = sayDelayed(rows, transit?.failed);
   if (news !== undefined) byId('delayed-said').textContent = news;
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
-}
-
-function applySearch(): number {
-  const raw = control('top-search', HTMLInputElement).value;
-  for (const slot of document.querySelectorAll('[data-search-chip]')) slot.innerHTML = searchChipHtml(raw);
-  const query = raw.trim().toLowerCase();
-  const id = idQuery(query);
-  let shown = 0;
-  for (const row of document.querySelectorAll<HTMLElement>('#customers-body tbody tr[data-search]')) {
-    const match =
-      id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
-    if (match) shown += 1;
-    const detail = row.nextElementSibling;
-    row.hidden = !match;
-    if (detail instanceof HTMLElement)
-      detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
-  }
-  const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
-  if (none) none.hidden = shown !== 0;
-  return shown;
 }
 
 async function readSources(items: DeskView['items']): Promise<void> {
@@ -834,11 +703,11 @@ async function approve(action: StrayAction): Promise<void> {
   const signer = wallet.address;
   const first = approvedBefore(item.deposit, action, signer);
   const by = (first ? `${approverName(first.id, approvers)} and ` : '') + approverLabel(wallet.name, signer);
-  const waits = first === undefined && ruleOf(item.deposit, config.deployments).needsSecond === true;
+  const awaitsSecond = first === undefined && ruleOf(item.deposit, config.deployments).needsSecond === true;
   const flying = (hash: string): void => {
     held = tx;
     signing.delete(tx);
-    flights.set(tx, { choice: action, by, at: now(), tx: hash, ...(waits && { first: true as const }) });
+    flights.set(tx, { choice: action, by, at: now(), tx: hash, ...(awaitsSecond && { first: true as const }) });
     showUnmatched();
   };
   signing.set(tx, 'signing');
@@ -847,10 +716,10 @@ async function approve(action: StrayAction): Promise<void> {
     action,
     item,
     wallet.signer,
-    (signer) =>
+    (key) =>
       createSettler({
         server: new rpc.Server(TESTNET_RPC),
-        signer,
+        signer: key,
         networkPassphrase: TESTNET_PASSPHRASE,
         treasury: settlingTreasury(item.deposit, config.deployments),
       }),
@@ -1007,93 +876,22 @@ document.addEventListener('change', ({ target }) => {
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
 });
-const searchBox = control('top-search', HTMLInputElement);
-const SEARCH_MS = 200;
-const topBar = byId('search-open').closest('.top');
-const setSearching = (open: boolean): void => {
-  topBar?.classList.toggle('searching', open);
-  byId('search-open').setAttribute('aria-expanded', String(open));
-  if (open) searchBox.focus();
-};
-let applied = '';
-function refilter(): void {
-  applied = searchBox.value;
-  const customers = applySearch();
-  paying.page = 0;
-  showPayments();
-  showUnmatched();
-  followSelection();
-  if (view === 'payments') sayPayments();
-  else byId('filtered').textContent = view === 'customers' ? customersLine(customers) : '';
-}
-const customersLine = (count: number): string =>
-  count === 0 ? 'No customers match' : `${String(count)} ${count === 1 ? 'customer' : 'customers'}`;
-function sayPayments(): void {
-  byId('filtered').textContent = filterLine(rows, paying, shownAt);
-}
-function runSearch(move = true): void {
-  if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view))
-    go('payments', true);
-  refilter();
-}
-function clearSearch(): void {
-  search.close();
-  setSearching(false);
-  if (searchBox.value === '') return;
-  searchBox.value = '';
-  refilter();
-}
-const PAGES: readonly Page[] = [
-  ...VIEWS.map(([id, label]) => ({ label, view: id })),
-  { label: 'Find a deposit', href: 'deposit.html' },
-];
-function showPick(pick: Suggestion): void {
-  if (pick.href !== undefined) {
-    location.assign(pick.href);
-    return;
-  }
-  searchBox.value = pick.find ?? '';
-  go(pick.view ?? '', true);
-  refilter();
-  if (pick.open === undefined) {
-    focusTitle();
-    return;
-  }
-  const row = document.querySelector<HTMLElement>(pick.open);
-  if (row?.getAttribute('aria-expanded') === 'false') row.click();
-  row?.focus();
-}
-const search = mountSearch({
-  box: searchBox,
-  list: byId('top-suggest'),
+const search = mountDeskSearch({
+  views: VIEWS,
   customers: config.customers,
-  pages: PAGES,
-  picks: paying.picks,
+  paying,
+  phone,
   rows: () => rows,
   now: () => shownAt,
-  menuOpen: () => byId('side').classList.contains('open'),
-  setSearching,
-  submit: () => {
-    runSearch();
-    setSearching(false);
-  },
-  show: showPick,
-});
-const typed = debounce(() => {
-  if (searchBox.value !== applied) runSearch(!search.pagesOnly());
-}, SEARCH_MS);
-searchBox.addEventListener('input', typed);
-byId('search-open').addEventListener('click', () => {
-  setSearching(!(topBar?.classList.contains('searching') ?? false));
-});
-document.addEventListener('click', ({ target }) => {
-  if (!(target instanceof Element) || !target.closest('[data-clear-search]')) return;
-  clearSearch();
-  if (phone.matches) focusTitle();
-  else searchBox.focus();
+  view: () => view,
+  go,
+  showPayments,
+  showUnmatched,
+  followSelection,
+  focusTitle,
 });
 byId('export').addEventListener('click', () => {
-  paying.query = searchBox.value;
+  paying.query = searchText();
   download('payments', paymentsCsv(filterPayments(rows, paying, shownAt)));
 });
 function download(name: string, csv: string): void {
@@ -1156,7 +954,7 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
 wireFacets('payments-body', paying.picks, () => {
   paying.page = 0;
   showPayments();
-  sayPayments();
+  search.sayPayments();
 });
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
@@ -1307,11 +1105,11 @@ document.addEventListener('click', (event) => {
     review(reviewing.dataset['review'] ?? '');
     return;
   }
-  const go_ = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
-  if (go_?.dataset['go']) {
+  const goTo = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
+  if (goTo?.dataset['go']) {
     event.preventDefault();
-    go(go_.dataset['go'], true);
-    if (go_.dataset['waiting'] !== undefined) showWaiting();
+    go(goTo.dataset['go'], true);
+    if (goTo.dataset['waiting'] !== undefined) showWaiting();
   }
 });
 onRevisit(window, () => {
