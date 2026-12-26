@@ -151,7 +151,7 @@ export function depositOf(op: Operation, account: string, network: Network, leas
   };
 }
 
-export function uncheckedOf(op: Operation, account: string, network: Network): Unchecked[] {
+function uncheckedOf(op: Operation, account: string, network: Network): Unchecked[] {
   if (!op.transaction_successful) return [];
   const contract = op.type === 'invoke_host_function';
   let moved: readonly Change[] = [];
