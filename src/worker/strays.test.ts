@@ -48,7 +48,7 @@ describe('the live strays', () => {
 
   it('scans the sandbox treasury once for every step', async () => {
     calls.length = 0;
-    const shared = liveStrays(withSandbox, { STELLAR_RPC_URL: 'https://stellar.test' }, read);
+    const shared = liveStrays(withSandbox, { STELLAR_RPC_URL: 'https://stellar.test' }, { fetchFn: read });
     await shared.list();
     await shared.list();
     const sent = calls.map((c) => c.body);
@@ -57,6 +57,12 @@ describe('the live strays', () => {
     expect(sent.join('\n')).not.toContain(config.deployments.treasury.id);
     expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
   });
+
+  const onlyRecent = async (fetchFn: RpcFetch) => {
+    const budget = STRAY_SCAN_BUDGET;
+    await expect(liveStrays(withSandbox, {}, { fetchFn, budget }).list()).rejects.toThrow('more than 30 requests');
+    return liveStrays(withSandbox, {}, { fetchFn, budget, recentLedgers: STRAY_SCAN_LEDGERS }).list();
+  };
 
   it('fits a scan of the whole ledger span the RPC keeps inside the send budget', async () => {
     const LATEST = 120_000;
@@ -73,7 +79,7 @@ describe('the live strays', () => {
           };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, live, STRAY_SCAN_BUDGET).list()).resolves.toEqual([]);
+    await expect(liveStrays(withSandbox, {}, { fetchFn: live, budget: STRAY_SCAN_BUDGET }).list()).resolves.toEqual([]);
     expect(requests).toBe(13);
   });
 
@@ -91,12 +97,7 @@ describe('the live strays', () => {
           : { events: [], cursor: `${String(Math.min(at + SPAN, 1_000_000) * 2 ** 32)}-0`, latestLedger: 1_000_000 };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET).list()).rejects.toThrow(
-      'more than 30 requests',
-    );
-    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS).list()).resolves.toEqual(
-      [],
-    );
+    await expect(onlyRecent(history)).resolves.toEqual([]);
   });
 
   it('keeps the test payment scan inside the budget when deposits arrive faster than the live sandbox gets them', async () => {
@@ -130,12 +131,7 @@ describe('the live strays', () => {
             : { events, cursor: `${String(next * 2 ** 32)}-0`, latestLedger: LATEST };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET).list()).rejects.toThrow(
-      'more than 30 requests',
-    );
-    await expect(
-      liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS).list(),
-    ).resolves.toBeDefined();
+    await expect(onlyRecent(history)).resolves.toBeDefined();
   });
 
   it('stops a scan that needs more requests than its budget', async () => {
@@ -147,13 +143,15 @@ describe('the live strays', () => {
         : { events: [], cursor: `${String(requests * 2 ** 32)}-0`, latestLedger: 1e9 };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
-    await expect(liveStrays(withSandbox, {}, endless, 5).list()).rejects.toThrow('more than 5 requests');
+    await expect(liveStrays(withSandbox, {}, { fetchFn: endless, budget: 5 }).list()).rejects.toThrow(
+      'more than 5 requests',
+    );
     expect(requests).toBe(5);
   });
 
   it('gives the whole desk from the same scan as the open strays', async () => {
     calls.length = 0;
-    const shared = liveStrays(withSandbox, {}, read);
+    const shared = liveStrays(withSandbox, {}, { fetchFn: read });
     await shared.list();
     await expect(shared.items()).resolves.toEqual([]);
     expect(calls.filter((c) => c.body.includes('getHealth'))).toHaveLength(1);

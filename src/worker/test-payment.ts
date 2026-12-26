@@ -352,6 +352,10 @@ async function send(
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
   const lookups = { first: '', max: DAY_LIMIT };
-  const strays = liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS, lookups);
+  const strays = liveStrays(config, env, {
+    budget: STRAY_SCAN_BUDGET,
+    recentLedgers: STRAY_SCAN_LEDGERS,
+    lookups,
+  });
   return liveRefill(env, strays, RECEIPT_TIMEOUT_MS);
 }
