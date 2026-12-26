@@ -39,8 +39,11 @@ describe('relaying one burn now', () => {
     const w = wiring({ attestations: [att], refused: 0 });
     expect(await relayNow(w, gate, 'ethereum-sepolia', tx)).toBe('done');
     expect(await relayNow(w, gate, 'ethereum-sepolia', tx)).toBe('done');
-    expect(w.receive).toHaveBeenCalledTimes(1);
-    expect(w.attestOnce).toHaveBeenCalledTimes(1);
+    expect(w.receive).toHaveBeenCalledExactlyOnceWith(
+      Uint8Array.from(Buffer.from(att.message.slice(2), 'hex')),
+      Uint8Array.from([3]),
+    );
+    expect(w.attestOnce).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', tx);
   });
 
   it('skips a transaction with several messages', async () => {
