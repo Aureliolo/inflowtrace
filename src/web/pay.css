@@ -673,12 +673,6 @@
   }
 }
 
-@media (width <= 480px) {
-  .co .sg .fs {
-    gap: var(--s2);
-  }
-}
-
 .co .left,
 .co .right {
   padding-top: var(--s5);
