@@ -4,6 +4,8 @@ import { UNIT, formatUsdc } from './usdc.ts';
 
 export { formatUsdc };
 
+export const BOM = '\u{FEFF}';
+
 export const formatExact = (units: bigint): string =>
   `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 

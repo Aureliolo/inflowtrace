@@ -665,6 +665,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
     'Credit date (ISO 8601, UTC)',
     'Credit approved by',
   ];
+  const tail = ['Gross sent (USDC)', 'CCTP fee (USDC)'];
   const shown = (row: PaymentRow): string =>
     row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
   const lines = exportable(movements(rows)).map((move) => {
@@ -697,9 +698,12 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
       audit.creditAt === undefined ? '' : isoTime(audit.creditAt),
       credited ? signedBy(audit.firstApprover, audit.postQuantum, audit.creditApprovedBy) : '',
       ...(more?.cells(row) ?? []),
+      ...(move.direction === 'In' && row.fee !== undefined
+        ? [formatExact(row.amount + row.fee), formatExact(row.fee)]
+        : ['', '']),
     ];
   });
-  return csvText([...head, ...(more?.head ?? [])], lines);
+  return csvText([...head, ...(more?.head ?? []), ...tail], lines);
 }
 
 export function resolvedCsv(
