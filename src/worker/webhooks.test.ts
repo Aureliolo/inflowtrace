@@ -483,7 +483,9 @@ describe('the operator endpoints', () => {
       'not a url',
       ...Array.from({ length: MAX_ENDPOINTS + 1 }, (_, i) => `https://hooks.example/${String(i)}`),
     ].join(', ');
-    expect(operatorTargets(urls(list))).toHaveLength(MAX_ENDPOINTS);
+    expect(operatorTargets(urls(list)).map(({ key }) => key)).toEqual(
+      Array.from({ length: MAX_ENDPOINTS }, (_, i) => `https://hooks.example/${String(i)}`),
+    );
   });
 
   it('posts the body with the signature header, without following redirects', async () => {
@@ -496,6 +498,7 @@ describe('the operator endpoints', () => {
         method: 'POST',
         body: '{}',
         redirect: 'manual',
+        signal: expect.any(AbortSignal) as AbortSignal,
         headers: expect.objectContaining({ [SIGNATURE_HEADER]: 't=1,v1=ab' }) as object,
       }),
     );
