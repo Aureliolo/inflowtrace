@@ -4,7 +4,6 @@ const isBytes: Is<Uint8Array> = (value) => value instanceof Uint8Array;
 const isAmount: Is<bigint> = (value) => typeof value === 'bigint';
 const isText: Is<string> = (value) => typeof value === 'string';
 const isU32: Is<number> = (value) => typeof value === 'number';
-const isDomain: Is<number | bigint> = (value) => isU32(value) || isAmount(value);
 const isKeyOrAddress: Is<string | Uint8Array> = (value) => isText(value) || isBytes(value);
 const optional =
   <T>(is: Is<T>): Is<T | undefined> =>
@@ -43,7 +42,7 @@ export function parsePaidOut(data: unknown) {
 }
 
 interface Settlement {
-  sourceDomain: number | bigint;
+  sourceDomain: number;
   nonce: Uint8Array;
   amount: bigint;
   approver: string | Uint8Array | undefined;
@@ -53,22 +52,22 @@ interface Settlement {
 
 function arrivalSettled(read: ReturnType<typeof reader>): Settlement {
   return {
-    sourceDomain: read('source_domain', isDomain),
+    sourceDomain: read('source_domain', isU32),
     nonce: read('nonce', isBytes),
     amount: read('amount', isAmount),
     approver: read('approver', optional(isKeyOrAddress)),
   };
 }
 
-const parseRefunded = (data: unknown): Settlement => arrivalSettled(reader('refunded', data));
+const parseRefunded = (name: string, data: unknown): Settlement => arrivalSettled(reader(name, data));
 
-function parseCredited(data: unknown): Settlement {
-  const read = reader('credited', data);
+function parseCredited(name: string, data: unknown): Settlement {
+  const read = reader(name, data);
   return { ...arrivalSettled(read), customerId: read('customer_id', isAmount) };
 }
 
-function parseReleased(data: unknown): Settlement {
-  const read = reader('released', data);
+function parseReleased(name: string, data: unknown): Settlement {
+  const read = reader(name, data);
   return { ...arrivalSettled(read), customerId: read('customer_id', isAmount), to: read('to', optional(isText)) };
 }
 
