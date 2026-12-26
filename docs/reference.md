@@ -292,20 +292,22 @@ A warning does not refuse the payment, and the command prints it in place of "Cl
 
 For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error. The command does not read the account's other deposits, so it names an earlier memo only from four deposits on, and `inflowtrace memos <G address>` lists possible owners.
 
-`--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. `busy` and `unread` mean try again. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
+`--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. Only `unread`, a server that gave no answer, means try again. `busy`, a deposit too far back in the sender's payments to be found, does not. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
 
 The package exports the same check as `checkSendBack({ account, hash }, { network })` from `inflowtrace/memos`. It returns `deposit.amount` as a `bigint` in units of 0.0000001 and no `code` on a pass, so `JSON.stringify` on its result throws when a deposit was read.
 
 - **S1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
 - **S2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.
-- **S3.** A sender that is listed, asks for a memo or looks shared is refused, with no override. A return memo never counts as the memo it asks for.
-- **S4.** Any later payment of that asset from the account to the sender stops the refund, whatever the amount, unless its return memo names another deposit. A later payment in any asset whose return memo names this deposit means it was sent back.
+- **S3.** A sender that is listed, asks for a memo or looks shared is refused, with no override. A return memo never counts as the memo it asks for. No question is offered for a sender the directory marks malicious or unsafe, or lists under the account's own domain.
+- **S4.** A later payment of that asset to the sender stops the refund when it comes from the account, whatever the amount, or from any account for the deposit's amount or up to 1 unit less. A payment whose return memo names this deposit stops it from any account, whatever the amount or asset. One whose return memo names another transaction does not count. A payment of about that amount is reported before the sender is called closed, listed, flagged, shared or without a trustline. A later payment from the account in any asset whose return memo names this deposit means it was sent back.
 - **S5.** The refund goes to the deposit's sender, in the same asset, for the full amount, with the deposit's transaction hash as return memo. No input changes these.
 - **S6.** The account's sequence number is read before the sender's payments. A refund sent after that read uses the number, so our transaction fails.
 - **S7.** The unsigned transaction is valid for one hour and costs at most 0.001 XLM. Nothing is sent without a signature from the account's owner.
-- **S8.** A pass says "no sign", never that a refund is safe. A refund from another account, a claimable balance or a credit in the books is not seen.
+- **S8.** A pass says "no sign", never that a refund is safe. A refund from another account is seen only as a payment of about the same amount among the sender's last 200. A refund to another account, a claimable balance or a credit in the books is not seen.
 
-A sender looks shared when its last 200 payments show two or more memos used at one address, two or more memos received, more than 20 addresses paid, or the sender's own muxed addresses. The memo and address counts take only payments of at least 1 XLM or 1 USDC.
+A deposit that came by a contract call or an account merge is not covered and is refused. A pass also names a memo the sender used at the account only after the deposit. This skips the four-deposit bar, since a customer who forgot the memo may have paid only once or twice since, so the line says it may be for a new order. When another account's payment stops a refund to a listed sender, a question is still offered.
+
+A sender looks shared when its last 200 payments show two or more memos used at one address (at your account its earlier deposits count too), two or more memos received, more than 20 addresses paid, or the sender's own muxed addresses. The memo and address counts take only payments of at least 1 XLM or 1 USDC.
 
 ## Find a deposit
 
