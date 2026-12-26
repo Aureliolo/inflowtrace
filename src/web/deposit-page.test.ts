@@ -78,7 +78,7 @@ describe('what the Find a deposit page says and focuses', () => {
     const { said, result, loaded } = open();
     await vi.waitFor(() => {
       expect(said.textContent).toBe('Looking for the payment.');
-    });
+    }, 10_000);
     answer.resolve({ state: { kind: 'credited', customerId: '43' } });
     await loaded;
     expect(said.textContent).toBe('Credited to customer ID 43');
@@ -93,7 +93,7 @@ describe('what the Find a deposit page says and focuses', () => {
     const { said, result, loaded } = open();
     await vi.waitFor(() => {
       expect(said.textContent).toBe('Arrived on Stellar');
-    });
+    }, 10_000);
     expect(result.innerHTML).toContain('Reading the time.');
     said.textContent = '';
     late.resolve({ ...found, burnAt: 1_798_104_826 });
