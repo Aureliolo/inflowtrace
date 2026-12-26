@@ -4,6 +4,7 @@ import type { Settled, Treasury } from '../recovery/types.ts';
 import {
   HAND_WRITTEN,
   decidedDifferently,
+  suggestedToday,
   SCANNED_LABELS,
   type ChainLink,
   type DeskItem,
@@ -199,7 +200,7 @@ ${links(item)}
     (changedText === null
       ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.`
       : escapeHtml(changedText)) +
-    ` Today the desk suggests ${escapeHtml(item.verdict)}.</p>
+    ` ${escapeHtml(suggestedToday(item))}</p>
 ${waiting}${approved}
 ${extra(item)}</article>`
   );
