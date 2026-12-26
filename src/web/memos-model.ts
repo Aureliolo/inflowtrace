@@ -325,7 +325,7 @@ const periodLabel = (read: MemoRead): string => {
 
 export function stripHtml(read: MemoRead): string {
   if (read.deposits.length === 0) {
-    if (read.phase !== 'reading') return '';
+    if (read.phase !== 'reading') return `<div class="strip">${testedCell()}</div>`;
     const skeleton = '<div class="skel"></div>';
     return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Owner', skeleton, '')}${testedCell()}</div>`;
   }
@@ -430,7 +430,8 @@ function answerOf(deposit: Payment, read: MemoRead, mixed: boolean): Told {
   const found = read.owners.get(deposit.token);
   if (found !== undefined && found !== 'failed') return toldOf(found, mixed);
   const label = found === 'failed' || failed(read) ? 'Not checked' : 'Checking';
-  return { tone: '', glyph: 'clock', label, fact: '', evidence: 'The sender is not checked yet.', next: '' };
+  const evidence = label === 'Checking' ? 'The sender is not checked yet.' : 'The sender is not checked.';
+  return { tone: '', glyph: 'clock', label, fact: '', evidence, next: '' };
 }
 
 export interface Panel {
@@ -541,7 +542,8 @@ function oddPane(row: OddList['rows'][number], read: MemoRead, lede: string): st
     row.deposit,
     read,
     oddBadge,
-    `<div><h3>Evidence</h3><p>${row.fact}. ${lede}</p>${notes}</div>` + todo('Confirm before crediting.'),
+    `<div><h3>Evidence</h3><p>${row.fact}. ${lede}</p>${notes}</div>` +
+      (row.notes.some((note) => note.endsWith('Confirm before crediting.')) ? '' : todo('Confirm before crediting.')),
   );
 }
 
@@ -582,12 +584,17 @@ const empty = (glyph: 'check' | 'card', text: string): string =>
 
 const group = (title: string): string => `<h3 class="memo-group">${title}</h3>`;
 
-function noMemoList(read: MemoRead, rows: readonly Payment[], told: readonly Told[], current?: bigint): string {
+function noMemoList(
+  read: MemoRead,
+  rows: readonly Payment[],
+  toldFor: (deposit: Payment) => Told,
+  current?: bigint,
+): string {
   if (read.phase === 'invalid' || read.phase === 'missing' || read.phase === 'unreadable') return '';
   if (rows.length > 0) {
     const incomplete = failed(read) ? ` ${badge('warn', 'alert', 'Incomplete')}` : '';
-    const list = rows.map((deposit, i) => {
-      const { tone, glyph, label, fact, next } = told[i] as Told;
+    const list = rows.map((deposit) => {
+      const { tone, glyph, label, fact, next } = toldFor(deposit);
       return rowHtml(
         {
           key: String(deposit.token),
@@ -637,21 +644,20 @@ function oddRows(odd: OddList | undefined, current?: bigint): string {
 function splitHtml(read: MemoRead, { selected, detail = false, panel }: MemoView): string {
   const rows = noMemo(read);
   const senders = historiesBySender(read.deposits);
-  const told = rows.map((row) => answerOf(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2));
+  const toldFor = (row: Payment): Told => answerOf(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2);
   const odd = read.phase === 'checking' || read.phase === 'done' ? oddList(read.deposits, read.oddSent) : undefined;
-  const at = rows.findIndex((row) => row.token === selected);
   const oddAt = odd?.rows.find((row) => row.deposit.token === selected);
-  const deposit = rows[at];
+  const deposit = rows.find((row) => row.token === selected);
   const pane = deposit
-    ? depositPane(deposit, read, told[at] as Told, panel)
+    ? depositPane(deposit, read, toldFor(deposit), panel)
     : oddAt && odd
       ? oddPane(oddAt, read, odd.lede)
       : '';
   const left = read.phase === 'reading' ? '' : notCheckedHtml(read);
   return (
-    `<div class="split memo-split" data-m="${detail ? 'detail' : 'list'}"><div class="list">` +
+    `<div class="split memo-split" data-m="${detail && (selected === undefined || pane !== '') ? 'detail' : 'list'}"><div class="list">` +
     `${group('Past case, paid to Binance')}${caseRow(pane === '')}` +
-    `${noMemoList(read, rows, told, selected)}${oddRows(odd, selected)}${left}</div>` +
+    `${noMemoList(read, rows, toldFor, selected)}${oddRows(odd, selected)}${left}</div>` +
     `<div class="det-wrap">${casePane(pane === '')}${pane}</div></div>`
   );
 }

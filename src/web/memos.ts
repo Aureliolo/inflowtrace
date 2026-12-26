@@ -21,7 +21,7 @@ import {
   type Panel,
 } from './memos-model.ts';
 import { wait } from './retry.ts';
-import { browserGet, byId, control, redraw } from './shared.ts';
+import { browserGet, byId, control, detailEntry, redraw } from './shared.ts';
 
 const io: HorizonIo = {
   fetch: browserGet,
@@ -43,20 +43,21 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let selected: bigint | undefined;
   let detail = false;
   const phone = matchMedia('(max-width: 860px)');
+  const entry = detailEntry('memo');
   let checking = 0;
   const say = (text: string): void => {
     const said = byId('memo-said');
     if (said.textContent !== text) said.textContent = text;
   };
-  const draw = (): void => {
+  const draw = (asked = false): void => {
     if (!drawn) return;
     const html = notice + bodyHtml(drawn, { selected, detail, panel });
     // Writing the same skeleton again reads its status out again.
     if (html === written) return;
     const body = byId('memo-body');
     // A pressed row must still be there when the click lands.
-    if (body.matches(':active')) {
-      addEventListener('pointerup', () => setTimeout(draw), { once: true });
+    if (!asked && body.matches(':active')) {
+      addEventListener('pointerup', () => setTimeout(() => draw()), { once: true });
       return;
     }
     written = html;
@@ -66,14 +67,15 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   const select = (row: string): void => {
     selected = row === 'case' ? undefined : BigInt(row);
     detail = true;
-    draw();
+    draw(true);
     if (!phone.matches) return;
+    entry.enter();
     find('.det:not([hidden]) [data-memo-back]')?.focus({ preventScroll: true });
     find('.memo-split')?.scrollIntoView();
   };
   const back = (): void => {
     detail = false;
-    draw();
+    draw(true);
     const row = find(`[data-memo-row="${String(selected ?? 'case')}"]`);
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'center' });
@@ -90,13 +92,17 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const button = `[data-memo-check="${String(token)}"]`;
     const held = document.activeElement?.matches(button) ?? false;
     panel = { token, html };
-    draw();
+    draw(true);
     if (held) byId('memo-body').querySelector<HTMLElement>(button)?.focus();
   };
   const check = async (token: bigint): Promise<void> => {
     const read = drawn;
     const deposit = read?.deposits.find((found) => found.token === token);
-    if (!read || !deposit || checking === latest) return;
+    if (!read || !deposit) return;
+    if (checking === latest) {
+      say('A check is already running. Try again when it ends.');
+      return;
+    }
     const mine = latest;
     checking = mine;
     drawPanel(token, CHECKING_HTML);
@@ -162,7 +168,12 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (token !== undefined) void check(BigInt(token));
     const row = target.closest<HTMLElement>('[data-memo-row]')?.dataset['memoRow'];
     if (row !== undefined) select(row);
-    if (target.closest('[data-memo-back]')) back();
+    if (!target.closest('[data-memo-back]')) return;
+    if (entry.open()) history.back();
+    back();
+  });
+  addEventListener('popstate', () => {
+    if (detail && phone.matches && !entry.open()) back();
   });
   host.addEventListener('keydown', (event) => {
     const { key, target } = event;
