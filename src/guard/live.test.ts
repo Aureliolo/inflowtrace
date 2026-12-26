@@ -131,17 +131,20 @@ describe('the live lookup of a contract', () => {
   it.each([
     ['the recipient', plan(C, 'mainnet'), fwd],
     ['the receiver', ownPlan('mainnet'), own],
-  ])('warns that %s was not looked up on mainnet, and asks nothing', async (_name, p, route) => {
-    const none = net(500, {});
-    expect((await checked(p, route, none)).warnings).toContain('CONTRACT_NOT_LOOKED_UP');
-    expect(none.urls).toEqual([]);
+  ])('looks %s up on the public mainnet RPC', async (_name, p, route) => {
+    const missing = rpc([]);
+    expect(await checked(p, route, missing)).toMatchObject({ refusals: ['CONTRACT_NOT_FOUND'] });
+    const there = rpc([{ key: 'k', xdr: instance }]);
+    const found = await checked(p, route, there);
+    expect([found.refusals, found.warnings.includes('CONTRACT_NOT_LOOKED_UP')]).toEqual([[], false]);
+    expect(there.urls).toEqual(['https://mainnet.sorobanrpc.com']);
   });
 });
 
 describe('guard check --live', () => {
-  const json = (recipient: string): string => {
+  const json = (recipient: string, network: Network = 'testnet'): string => {
     const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
-    const p = plan(recipient);
+    const p = plan(recipient, network);
     return JSON.stringify({
       ...p,
       mintRecipient: hex(p.mintRecipient),
@@ -185,6 +188,12 @@ describe('guard check --live', () => {
     expect(result.code).toBe(1);
     expect(result.out).toContain('HOOK_RECIPIENT_IS_FORWARDER');
     expect(down.urls).toEqual([]);
+  });
+
+  it('exits 2 and says it could not check when the mainnet lookup fails', async () => {
+    const result = await runGuard(['check', 'p.json', '--live'], () => json(C, 'mainnet'), net(500, {}).io);
+    expect(result.code).toBe(2);
+    expect(result.out).toContain('nothing was confirmed');
   });
 
   it.each([G, C])('exits 2 when the lookup of %s runs out of time', async (recipient) => {
