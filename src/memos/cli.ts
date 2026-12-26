@@ -4,7 +4,16 @@ import { short } from '../recovery/format.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { check, total, type Tally } from './check.ts';
-import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
+import {
+  beforeHistory,
+  horizon,
+  NETWORKS,
+  type HorizonIo,
+  type Network,
+  type Payment,
+  type Unchecked,
+} from './horizon.ts';
+import { notCheckedText } from './not-checked.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
 import { digitsText, oddMemos, STROOP, type OddMemo } from './odd.ts';
 import { ownerOfDeposit, readSender, type SenderRead } from './rows.ts';
@@ -98,6 +107,7 @@ function request(args: string[], now: Date): Request | Before {
   const to = values.to === undefined ? tomorrow : dayOf(values.to, '--to');
   const from = values.from === undefined ? to - DEFAULT_DAYS * DAY_MS : dayOf(values.from, '--from');
   if (from >= to) throw new Error('--from must be before --to.');
+  if (from > now.getTime()) throw new Error('The period must not start after now.');
   const text = values['check-from'];
   const checkFrom = text === undefined ? undefined : dayOf(text, '--check-from');
   if (checkFrom !== undefined && (checkFrom < from || checkFrom >= to))
@@ -117,7 +127,7 @@ type Row = Owner & { account: string; deposit: Payment };
 
 const day = (time: string): string => time.slice(0, 10);
 
-function listText(rows: readonly Row[], from: string, to: string): string {
+function listText(rows: readonly Row[], since: string, to: string): string {
   const lines = rows.map(
     ({ account, deposit, ...owner }) =>
       `${deposit.time}  ${formatUsdc(deposit.amount)} ${deposit.asset}  from ${short(deposit.sender)} to ${short(account)}\n` +
@@ -128,7 +138,7 @@ function listText(rows: readonly Row[], from: string, to: string): string {
   );
   return [
     ...lines,
-    `${String(rows.length)} ${rows.length === 1 ? 'deposit' : 'deposits'} with no memo from ${day(from)} up to ${day(to)}: ${totals.join(', ')}.`,
+    `${String(rows.length)} ${rows.length === 1 ? 'deposit' : 'deposits'} with no memo from ${since} up to ${day(to)}: ${totals.join(', ')}.`,
   ].join('\n');
 }
 
@@ -143,7 +153,7 @@ function ownerText({ usual, digits, oneTypo }: OddMemo): string {
   return `possible owner: ${seen}. A person confirms.`;
 }
 
-function oddText(rows: readonly OddRow[], from: string, to: string): string[] {
+function oddText(rows: readonly OddRow[], since: string, to: string): string[] {
   if (rows.length === 0) return [];
   const lines = rows.map((row) => {
     const { account, deposit, digits } = row;
@@ -157,7 +167,7 @@ function oddText(rows: readonly OddRow[], from: string, to: string): string[] {
     );
   });
   const what = rows.length === 1 ? 'deposit' : 'deposits';
-  return [...lines, `${String(rows.length)} ${what} with a memo that does not fit from ${day(from)} up to ${day(to)}.`];
+  return [...lines, `${String(rows.length)} ${what} with a memo that does not fit from ${since} up to ${day(to)}.`];
 }
 
 async function oddRowsOf(
@@ -191,33 +201,50 @@ function tallyText(name: string, tally: Tally): string {
 
 async function read({ accounts, from, to, checkFrom, network, json }: Request, io: HorizonIo): Promise<string> {
   const ledger = horizon(network, json ? { ...io, say: () => undefined } : io);
+  const start = await ledger.historyStart();
+  if (start !== undefined && to <= start) throw new Error(beforeHistory(start));
+  if (start !== undefined && checkFrom !== undefined && checkFrom <= start)
+    throw new Error(`--check-from must be after ${start}, where the history Horizon keeps begins.`);
+  const cut = start !== undefined && start > from;
+  const readFrom = cut ? start : from;
+  const since = cut ? start : day(from);
   const cursor = await ledger.cursorAt(to);
+  const left: (Unchecked & { account: string })[] = [];
   const rows: Row[] = [];
   const odd: OddRow[] = [];
   const tallies: (Tally & { account: string })[] = [];
   for (const account of accounts) {
-    const all = await ledger.deposits(account, account, { cursor, since: from });
+    const all = await ledger.deposits(account, account, { cursor, since: readFrom });
     if (all === undefined) throw new Error(`There is no account ${account} on this network.`);
     const deposits = all.payments.filter((deposit) => deposit.time < to);
     if (checkFrom !== undefined) {
       tallies.push({ account, ...check(deposits, checkFrom) });
       continue;
     }
+    left.push(...all.left.filter((item) => item.time < to).map((item) => ({ ...item, account })));
     for (const deposit of deposits.filter((d) => d.memo === null)) {
-      rows.push({ account, deposit, ...(await ownerOfDeposit(ledger, account, from, deposits, deposit)) });
+      rows.push({ account, deposit, ...(await ownerOfDeposit(ledger, account, readFrom, deposits, deposit)) });
     }
     odd.push(...(await oddRowsOf(ledger, account, deposits)));
   }
   if (checkFrom !== undefined) {
     const sum = total(tallies);
-    if (json) return JSON.stringify({ from, to, checkFrom, accounts: tallies, total: sum }, null, 2);
+    if (json) return JSON.stringify({ from, readFrom, to, checkFrom, accounts: tallies, total: sum }, null, 2);
     return [
-      `Memos hidden from ${day(checkFrom)} up to ${day(to)}, history from ${day(from)}.`,
+      `Memos hidden from ${day(checkFrom)} up to ${day(to)}, history from ${since}.`,
       ...tallies.map((tally) => tallyText(tally.account, tally)),
       tallyText('Total', sum),
     ].join('\n');
   }
-  if (!json) return [listText(rows, from, to), ...oddText(odd, from, to)].join('\n');
+  if (!json) {
+    const unchecked = notCheckedText(left, { text: (text) => text, account: short, transaction: (hash) => hash });
+    return [
+      ...(cut ? [`Horizon keeps payments only from ${start}, so nothing before it was read.`] : []),
+      listText(rows, since, to),
+      ...oddText(odd, since, to),
+      ...(unchecked ? [unchecked] : []),
+    ].join('\n');
+  }
   const deposits = rows.map(({ account, deposit, ...owner }) => ({
     account,
     time: deposit.time,
@@ -240,7 +267,17 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     oneTypo,
     transaction: deposit.hash,
   }));
-  return printable(JSON.stringify({ from, to, deposits, oddMemos: memos }, null, 2));
+  const notChecked = left.map(({ account, time, amount, asset, issuer, sender, kind, hash }) => ({
+    account,
+    time,
+    amount: formatUsdc(amount),
+    asset,
+    issuer,
+    sender,
+    kind,
+    transaction: hash,
+  }));
+  return printable(JSON.stringify({ from, readFrom, to, deposits, oddMemos: memos, notChecked }, null, 2));
 }
 
 function sendBackJson(result: SendBack, network: Network): string {
@@ -341,6 +378,6 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
       return await sendBackResult(account, asked.sendBack, asked, io);
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
-    return { code: 1, out: messageOf(error) };
+    return { code: 1, out: asked.json ? errorJson(messageOf(error)) : messageOf(error) };
   }
 }

@@ -503,6 +503,12 @@ function paidNotice({ reference, date }: AlreadyPaid): string {
   );
 }
 
+const elsewhereNote = ({ progress: p }: PayView): string =>
+  (p.stage === 'waiting' || p.stage === 'underpaid') && p.elsewhere
+    ? `<p class="hint" role="status">A payment of ${exactText(p.elsewhere.amount)} USDC arrived for invoice ` +
+      `${escapeHtml(p.elsewhere.reference)}. It is not counted here.</p>`
+    : '';
+
 function picker(v: PayView, target: ScanTarget): string {
   const { method, paid } = v;
   if (paid && !paid.anyway)
@@ -531,6 +537,7 @@ ${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}` +
         `<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. ` +
         `It was sent before this link opened, so it is not counted here.</span></div>`
       : '') +
+    elsewhereNote(v) +
     `
 <div class="pane">` +
     (v.offline ? offlineNote(v) : '') +
@@ -675,15 +682,17 @@ function status(v: PayView): string {
       ? `<button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">` +
         `${icon('copy')}<span>Copy transaction ID</span></button>`
       : '';
+  const bill = billed(v.config, v.customerId, toStellarUnits(v.amount), v.invoice)[0];
+  const repeat = !bill || bill.recurring ? '<button class="btn" type="button" data-act="again">Pay again</button>' : '';
   const links = credited
-    ? `<div class="acts">${back}${receipt}</div>`
+    ? `<div class="acts">${back}${receipt}${repeat}</div>`
     : source || copy
       ? `<div class="acts">${source}${copy}</div>`
       : '';
   return (
     `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}${credited ? ' tick' : ''}">${icon(head.icon)}</span><div><h2>` +
     `${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>` +
-    `${offline}${notes(v, unfound)}${eta}${leave}${again}
+    `${elsewhereNote(v)}${offline}${notes(v, unfound)}${eta}${leave}${again}
 <ol class="steps">` +
     timeline(p, network, v.openedAt, v.unfound).map(stepHtml).join('') +
     `</ol>${links}${close}${details(p, network, sourceTx)}</div>`
@@ -715,7 +724,9 @@ export function invalidHtml(why?: string): string {
   return (
     `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat">` +
     `<div class="sh"><span class="badge-i bad">${icon('x')}</span><h2>This payment link does not work</h2></div>` +
-    `<p class="muted">${why ? `${why} ` : ''}Ask ${MERCHANT_NAME} for a new one.</p></div></div></main>` +
+    `<p class="muted">${escapeHtml(why ?? '')}` +
+    (why?.endsWith('new link.') ? '' : `${why ? ' ' : ''}Ask ${MERCHANT_NAME} for a new one.`) +
+    `</p></div></div></main>` +
     footer('<span>Powered by Inflowtrace</span>')
   );
 }

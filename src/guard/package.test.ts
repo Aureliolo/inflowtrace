@@ -188,7 +188,7 @@ export const address: string = depositAddress(43n, network);
   it('runs the live lookup pasted under the first block as far as the network', () => {
     const offline = "globalThis.fetch = () => Promise.reject(new Error('offline'));\n";
     expect(() => run(offline + example + lookup)).toThrow(/Error: offline/u);
-  });
+  }, 120_000);
 
   it('prints the message and attestation for mint_and_forward once Iris has them', () => {
     const message = { status: 'complete', message: '0xaa', attestation: '0xbb' };

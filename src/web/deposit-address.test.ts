@@ -1,7 +1,25 @@
-import { custom, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, type Address, type Hex, type Log } from 'viem';
+import {
+  custom,
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  pad,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type Log,
+} from 'viem';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAINS } from '../burn/chains.ts';
-import { findSweep, openSource, paysDepositAddress, type OpenSource, type SourceTx } from './deposit-address.ts';
+import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
+import type { Deposit } from '../recovery/types.ts';
+import {
+  MESSAGE_RECEIVED,
+  findSweep,
+  openSource,
+  paysDepositAddress,
+  type OpenSource,
+  type SourceTx,
+} from './deposit-address.ts';
 import { lookUp, type Reads } from './deposit-model.ts';
 import { resultHtml } from './deposit-view.ts';
 import { depositAddressOf } from './pay-model.ts';
@@ -170,6 +188,68 @@ describe('a plain transfer', () => {
   it('says a transfer to another address did not come here', async () => {
     const html = await shown(reads(on(source({ to: FOREIGN }))));
     expect(html).toContain('This payment did not go to an Inflowtrace address.');
+  });
+
+  const mintLog = (to: Address): Log => ({
+    ...transfer(to, 2_000_000n),
+    topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: zeroAddress, to } }) as [
+      Hex,
+      ...Hex[],
+    ],
+  });
+  const NONCE = pad('0x5');
+  const received: Log = {
+    ...transfer(FOREIGN, 0n),
+    address: CHAINS[CHAIN].messageTransmitter,
+    topics: encodeEventTopics({
+      abi: [MESSAGE_RECEIVED],
+      eventName: 'MessageReceived',
+      args: { caller: FOREIGN, nonce: NONCE, finalityThresholdExecuted: 2000 },
+    }) as [Hex, ...Hex[]],
+    data: encodeAbiParameters(
+      [{ type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes' }],
+      [STELLAR_DOMAIN, pad('0x1'), '0x'],
+    ),
+  };
+  const REFUND = 'a'.repeat(64);
+  const minted = (logs: Log[]): Reads => ({
+    ...reads(on(source({ logs }))),
+    iris: (url) =>
+      Promise.resolve(url.includes(`/27?nonce=${NONCE}`) ? reply(200, { sourceTxHash: REFUND }) : reply(404, {})),
+  });
+
+  it('says which deposit a received refund sent back, and leads to it', async () => {
+    const paid: Deposit = {
+      txHash: 'b'.repeat(64),
+      ledgerTime: 1,
+      sourceChain: 0,
+      sender: FOREIGN,
+      amount: 1n,
+      asset: 'USDC',
+      destination: config.deployments.treasury.id,
+      memo: null,
+      hookCustomerId: null,
+      chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'refund', txHash: REFUND } },
+    };
+    const html = resultHtml(await lookUp(minted([mintLog(FOREIGN), received]), config, PAID, [paid]));
+    expect(html).toContain('<h2>This is a refund</h2>');
+    expect(html).toContain(`href="deposit.html?tx=${paid.txHash}"`);
+    expect(html).not.toContain('did not go to');
+  });
+
+  it('says plainly that a mint it cannot trace brought USDC to a wallet', async () => {
+    const html = await shown(minted([mintLog(FOREIGN)]));
+    expect(html).toContain('This transaction brought USDC to a wallet');
+    expect(html).toContain('Paste the hash of your payment.');
+    expect(html).not.toContain('did not go to');
+  });
+
+  it('reports a Circle that does not answer for a received refund', async () => {
+    const down: Reads = {
+      ...minted([mintLog(FOREIGN), received]),
+      iris: (url) => Promise.resolve(reply(url.includes('/27?') ? 500 : 404, {})),
+    };
+    await expect(shown(down)).rejects.toMatchObject({ failure: 'iris-down' });
   });
 
   it('reports a receipt that cannot be read', async () => {

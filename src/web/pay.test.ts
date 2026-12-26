@@ -122,6 +122,7 @@ interface Tab {
   wait: (ms: number) => Promise<void>;
   said: { textContent: string };
   storage: () => Promise<void>;
+  arrow: (key: 'ArrowLeft' | 'ArrowRight') => Promise<void>;
   dispatch: (name: string) => void;
 }
 
@@ -191,7 +192,12 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     await wait(0);
   };
   const dispatch = (name: string): void => windowListeners.get(name)?.({});
-  return { page: () => app.innerHTML, press, wait, said, storage, dispatch };
+  const arrow = async (key: string): Promise<void> => {
+    const target = Object.assign(new FakeElement({}), { getAttribute: () => 'tab' });
+    listeners.get('keydown')?.({ key, target });
+    await wait(0);
+  };
+  return { page: () => app.innerHTML, press, wait, said, storage, arrow, dispatch };
 }
 
 async function connected(network?: string): Promise<Tab> {
@@ -341,6 +347,50 @@ describe('pay page wallet request', () => {
     await page.wait(0);
     expect(page.page()).toContain('Send USDC');
     expect(page.page()).not.toContain('Approve USDC spending');
+  });
+});
+
+describe('pay page method arrows', () => {
+  it('changes nothing while a wallet request is open', async () => {
+    const page = await openEvmRequest();
+    const before = page.page();
+    await page.arrow('ArrowLeft');
+    expect(page.page()).toBe(before);
+  });
+
+  it('moves focus with the selection', async () => {
+    const page = await boot();
+    const focused: string[] = [];
+    Object.assign(document, {
+      querySelector: (selector: string) =>
+        selector.startsWith('[role="tab"]') ? { focus: () => focused.push(selector) } : null,
+    });
+    await page.arrow('ArrowRight');
+    expect(focused).toEqual(['[role="tab"][data-method="wallet"]']);
+  });
+});
+
+describe('pay page picked network', () => {
+  it('reopens on the network the payer picked', async () => {
+    vi.setSystemTime(1000);
+    const page = await boot();
+    await page.press({ net: 'base-sepolia' });
+    expect((await boot()).page()).toContain('data-net="base-sepolia" aria-pressed="true"');
+  });
+
+  it('ignores a poll answered for a network that is no longer picked', async () => {
+    const page = await boot();
+    let release: () => void = () => undefined;
+    hold.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.wait(10_000);
+    hold.gate = undefined;
+    await page.press({ net: 'base-sepolia' });
+    hold.progress = { stage: 'received', received: 20_000_000n };
+    release();
+    await page.wait(0);
+    expect(page.page()).toContain('Waiting for payment');
   });
 });
 
@@ -1201,7 +1251,7 @@ describe('pay page invoice link', () => {
     const page = await boot('?id=43&invoice=INV-4301');
     await page.wait(2000);
     expect(page.page()).toContain('data-copy="1.100022"');
-    expect((await boot('?id=43&invoice=INV-9')).page()).toContain('The link has no amount.');
+    expect((await boot('?id=43&invoice=INV-9')).page()).toContain('This customer has no invoice INV-9.');
   });
 
   it('holds the deposit address back until the paid check answers, for 2 seconds at most', async () => {
@@ -1212,14 +1262,57 @@ describe('pay page invoice link', () => {
     expect(page.page()).toContain('Deposit address');
   });
 
-  it('keeps the payment of one invoice off the link of another with the same amount', async () => {
-    const first = await boot('?id=43&amount=2&invoice=INV-A');
+  it('keeps the payment of a link naming an invoice off the link that names none', async () => {
+    const first = await boot('?id=43&amount=1.100022&invoice=INV-4301');
     await first.press({ method: 'wallet' });
     await first.press({ act: 'connect' });
     await first.press({ act: 'pay' });
     hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
     await first.wait(0);
-    expect((await boot('?id=43&amount=2&invoice=INV-A')).page()).toContain('Do not pay again');
-    expect((await boot('?id=43&amount=2&invoice=INV-B')).page()).not.toContain('Do not pay again');
+    expect((await boot('?id=43&amount=1.100022&invoice=INV-4301')).page()).toContain('Do not pay again');
+    expect((await boot('?id=43&amount=1.100022')).page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay again', () => {
+  it('reloads for new deposits only, keeping the ledger to scan from', async () => {
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
+    const page = await boot();
+    const reload = vi.fn();
+    Object.assign(location, { reload });
+    await page.press({ act: 'again' });
+    expect(reload).toHaveBeenCalledOnce();
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).toMatchObject({ after: 5, ledger: 100, held: '0', base: '0' });
+  });
+
+  it('keeps a wallet burn that the credit did not come from', async () => {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    const tx = `0x${'ab'.repeat(32)}`;
+    hold.burn?.onStep?.('burn', tx);
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
+    await page.wait(60_000);
+    Object.assign(location, { reload: vi.fn() });
+    await page.press({ act: 'again' });
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).toMatchObject({ after: 5, sent: { tx } });
+  });
+
+  it('drops its own wallet burn when the browser clock runs ahead of the ledger', async () => {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
+    const at = Date.now() - 60_000;
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at, txHash: 't' };
+    await page.wait(60_000);
+    Object.assign(location, { reload: vi.fn() });
+    await page.press({ act: 'again' });
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).not.toHaveProperty('sent');
   });
 });
