@@ -215,6 +215,8 @@ stellar contract invoke --id CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4
 
 The CLI prints the hash of the transaction, and your account then holds the USDC. If the call fails, the USDC is not lost: nothing is minted. Fix the cause, such as a missing trustline, and run it again.
 
+We ran these steps once on testnet, with 1 USDC for customer 43: the [burn on Base Sepolia](https://sepolia.basescan.org/tx/0x95a8b815a4e07a0d088c169a2c12426a85066e3be88c84fb7605d180b4effad0) and the [arrival on Stellar](https://stellar.expert/explorer/testnet/tx/937f778c530020a8b78c9e0744f7355daf85596c15dfca6fcaa5d429c38023fc). Circle took about 18 minutes to attest.
+
 ### On mainnet
 
 We never ran these steps on mainnet. This is what changes:
