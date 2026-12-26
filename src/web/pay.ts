@@ -18,6 +18,7 @@ import {
   expectedMs,
   fromStellarUnits,
   restToPay,
+  invoicesOf,
   linkProblem,
   refusalAdvice,
   judgeSent,
@@ -27,6 +28,7 @@ import {
   saveSession,
   scanTarget,
   sessionKey,
+  sourceMatches,
   toStellarUnits,
   walletAdvice,
   withInvoiceAmount,
@@ -49,6 +51,7 @@ import { announce, byId, initCopy, initTheme, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
+const CLOCK_MARGIN_MS = 2 * 60_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const FEE_WAIT_MS = 5000;
@@ -266,6 +269,7 @@ function start(customerId: string, amount: string): void {
       customerId: BigInt(customerId),
       network: session?.network ?? sent?.network ?? network,
       ...(sent && { burn: sent.units }),
+      open: invoicesOf(config, customerId),
     };
     const askedTx = sent?.tx;
     const polled = await pollOnce(reads, want, session, Date.now());
@@ -556,6 +560,18 @@ function start(customerId: string, amount: string): void {
     } else if (act === 'anyway') {
       anyway = true;
       render();
+    } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
+      const base = session?.base ?? 0n;
+      saveSession(localStorage, key, {
+        ledger: session?.ledger,
+        openedAt: Date.now(),
+        held: base,
+        base,
+        ...(session?.baseNetwork && { baseNetwork: session.baseNetwork }),
+        ...(sent && !sourceMatches(progress, sent.at - CLOCK_MARGIN_MS) && { sent }),
+        after: progress.at,
+      });
+      location.reload();
     } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();
     else if (act === 'pay') {
