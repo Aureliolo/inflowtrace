@@ -1,6 +1,6 @@
 # Contract invariants
 
-I1 to I14 are the receiver's. T1 to T20 are the treasury's. D1 to D4 are the deposit factory's on every source chain. S1 and S2 are the Test mode pair's. A test checks that each named test exists, not that it covers the whole rule.
+I1 to I14 are the receiver's. T1 to T20 are the treasury's. D1 to D4 are the deposit factory's on every source chain. S1 and S2 are the Test mode pair's. That is 40 in all. A test checks that each named test exists, not that it covers the whole rule.
 
 ## Receiver
 
