@@ -146,7 +146,7 @@ export async function readMemos(
     ({ opened } = all);
   } catch (error) {
     if (error instanceof BeforeHistory) return update({ phase: 'unreadable', historyStart: error.from });
-    return update({ phase: status === 429 || status >= 500 ? 'busy' : 'offline' });
+    return update({ phase: status === 429 || status >= 500 ? 'busy' : 'offline', left: [] });
   }
   const week = read.deposits.toSorted((a, b) => Number(a.token - b.token));
   const senders = historiesBySender(week);
@@ -154,8 +154,12 @@ export async function readMemos(
   const asked: Payment[] = [];
   for (const deposit of noMemo(read)) {
     const memos = senders.get(deposit.sender)?.memos.size ?? 0;
-    if (memos >= 2) owners.set(deposit.token, { answer: 'shared', earlier: 0, memos });
-    else asked.push(deposit);
+    if (memos >= 2) {
+      const before = week.filter(
+        (d) => d.sender === deposit.sender && d.token < deposit.token && d.hash !== deposit.hash,
+      );
+      owners.set(deposit.token, { answer: 'shared', earlier: 0, memos, withoutMemo: historyOf(before).bare.size });
+    } else asked.push(deposit);
   }
   update({ phase: 'checking', ...(opened && { capped: false }) });
   // Asked newest first, so a whole history also answers for the sender's older deposits.
@@ -492,7 +496,7 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (read.phase === 'missing')
     return alertMessage(`There is no account with this address on Stellar ${nameOf(read)}.`);
   if (read.phase === 'done' && read.deposits.length === 0)
-    return `${cut}${notCheckedHtml(read)}${empty('card', `No XLM or USDC deposits ${periodOf(read)}.`)}`;
+    return `${cut}${notCheckedHtml(read)}${empty('card', `No XLM or USDC deposits ${read.left?.length ? 'to check ' : ''}${periodOf(read)}.`)}`;
   const notes = [
     cut,
     read.phase === 'done' && read.unreached ? message('warn', 'Could not check every sender.', RETRY) : '',
@@ -503,7 +507,7 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
       ? message('warn', 'Most deposits here carry no memo, so this may not be a pooled account.')
       : '',
-    read.phase === 'checking' || read.phase === 'done' ? notCheckedHtml(read) : '',
+    read.phase === 'reading' ? '' : notCheckedHtml(read),
   ].join('');
   if (failed(read) && read.deposits.length === 0) return notes;
   const odd =

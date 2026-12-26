@@ -427,6 +427,21 @@ describe('what the missing memos page says it could not do', () => {
     expect(text(body)).toContain('was seen, only 1 without one. Ask the sender.');
   });
 
+  it('counts earlier deposits without a memo on a sender known to be shared', async () => {
+    const { body } = await read([{ day: 18 }, { memo: 'a', day: 19 }, { memo: 'b', day: 19 }, { day: 20 }]);
+    expect(text(body)).toContain('used 2 memos in the deposits read. 1 earlier deposit had no memo.');
+  });
+
+  it('does not say there were no deposits when some were left out', async () => {
+    const { body } = await read([{ amount: '0.5000000' }]);
+    expect(text(body)).toContain('No XLM or USDC deposits to check in the last 7 days.');
+  });
+
+  it('keeps the count of what it left out when the sender checks are refused', async () => {
+    const { body } = await read([{ from: BOB }, { amount: '0.5000000' }], (_, asked) => (asked <= 2 ? 200 : 429));
+    expect(text(body)).toContain('Not checked: 1 deposit under 1 XLM or USDC');
+  });
+
   it('says from when payments are kept when the window starts before that', async () => {
     const shown = text(bodyHtml(await kept('2026-12-20T00:00:00Z')));
     expect(shown).toContain('keeps payments only from 20 Dec 2026, 00:00 UTC, so nothing before it was read.');

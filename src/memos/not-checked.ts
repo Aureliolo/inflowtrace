@@ -45,7 +45,9 @@ function counted(items: readonly (Unchecked & { kind: Kind })[], show: Show): st
     .map(([, words]) => words);
   const last = kinds.pop() ?? '';
   const which = kinds.length === 0 ? last : `${kinds.join(', ')} or ${last}`;
-  return `${many(items.length)} ${which} (${assets.join(', ')})`;
+  const more = assets.length - NAMED;
+  const others = more > 0 ? ` and ${String(more)} other ${more === 1 ? 'asset' : 'assets'}` : '';
+  return `${many(items.length)} ${which} (${assets.slice(0, NAMED).join(', ')}${others})`;
 }
 
 const hasKind = (item: Unchecked): item is Unchecked & { kind: Kind } => item.kind !== 'hashOrReturnMemo';

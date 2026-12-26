@@ -321,14 +321,14 @@ describe('checking an account again', () => {
   });
 
   it('reads again, not from memory, when the sender of an odd memo was not reached', async () => {
-    const { byId, answer, click, submit, shows } = mount();
+    const { answer, click, submit, shows } = mount();
     await shows('Done. 0 deposits read');
     const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
     const records = Array.from({ length: 501 }, (_, i) => ({
       ...unmemoed(),
       paging_token: String(i + 1),
       transaction_hash: `hash${String(i)}`,
-      from: i === 500 ? SENDER : DEPOSITOR,
+      from: SENDER,
       to: account,
       transaction: { memo_type: 'text', memo: i === 500 ? '1000001' : '100000' },
     }));

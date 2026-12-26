@@ -78,7 +78,7 @@ export function evidence({ answer, owner = '', earlier, memos, withoutMemo = 0, 
   }
   if (answer === 'shared')
     return (
-      `Earlier deposits from this sender used ${String(memos)} memos${and}, so no owner is named.${cut} ` +
+      `Earlier deposits from this sender used ${String(memos)} memos${withoutMemo === 0 ? '' : ` (${String(withoutMemo)} more had none)`}, so no owner is named.${cut} ` +
       'A refund goes back to an account that pays for several customers, so ask first.'
     );
   const seen =

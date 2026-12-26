@@ -643,6 +643,12 @@ describe('what the list says it left out', () => {
     ]);
   });
 
+  it('names three assets and counts the rest', async () => {
+    const sent = ['VELO', 'VELO', 'AAA', 'BBB', 'CCC'].map((asset) => ({ asset }));
+    const { out } = await runMemos([DESK], ledger(sent).io);
+    expect(out).toContain(`1 BBB issued by ${short(ISSUER)} and 1 other asset).`);
+  });
+
   it('says nothing when nothing was left out', async () => {
     const { out } = await runMemos([DESK], ledger([{}]).io);
     expect(out).not.toContain('Not checked');
@@ -674,10 +680,19 @@ describe('a window Horizon no longer keeps', () => {
     expect(JSON.parse((await run(['--json'])).out)).toMatchObject({ from: '2026-12-01T00:00:00Z', readFrom: kept });
   });
 
+  it('refuses a --check-from that leaves no history before it', async () => {
+    const flags = [...dates('2026-12-01', '2026-12-20'), '--check-from', '2026-12-05'];
+    const { code, out } = await runMemos(flags, ledger([], [], kept).io);
+    expect({ code, out }).toEqual({
+      code: 1,
+      out: `--check-from must be after ${kept}, where the history Horizon keeps begins.`,
+    });
+  });
+
   it('refuses a --from after now', async () => {
     const { code, out } = await runMemos(dates('2027-01-01', '2027-01-08'), ledger([]).io);
     expect(code).toBe(2);
-    expect(out).toContain('--from must not be after now.');
+    expect(out).toContain('The period must not start after now.');
   });
 });
 
@@ -693,5 +708,16 @@ describe('earlier deposits without a memo', () => {
     expect((await runMemos([DESK, '--from', '2026-12-20'], unnamed)).out).toContain(
       'No earlier deposit with a memo from this sender was seen, only 2 without one.',
     );
+  });
+
+  it('counts them beside the memos of a shared sender', async () => {
+    const sent = [{ day: 9 }, ...earlier(ALICE, ['a', 'b'], 10), {}];
+    const { out } = await runMemos([DESK, '--from', '2026-12-20'], ledger(sent).io);
+    expect(out).toContain('used 2 memos (1 more had none), so no owner is named.');
+  });
+
+  it('does not count a payment of the same transaction as earlier', async () => {
+    const json = JSON.parse((await runMemos([DESK, '--json'], ledger([{ tx: 't' }, { tx: 't' }]).io)).out) as object;
+    expect(json).toMatchObject({ deposits: [{ withoutMemo: 0 }, { withoutMemo: 0 }] });
   });
 });

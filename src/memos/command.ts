@@ -3,7 +3,7 @@ import type { HorizonIo } from './horizon.ts';
 
 export const memosCommand: Command<Omit<HorizonIo, 'sleep'>> = {
   summary:
-    'List the deposits to a pooled account that arrived with no memo and whose each likely is, and those whose memo does not fit. Only XLM and USDC payments of at least 1 are checked, other assets, smaller amounts, contract transfers and hash or return memos are only counted, and account merges are not read. Read only.',
+    'List the deposits to a pooled account that arrived with no memo and whose each likely is, and those whose memo does not fit. Only XLM and USDC payments of at least 1 are checked. Arrivals without a memo in another asset, of a smaller amount or by contract transfer are only counted, as are those with a hash or return memo. Account merges are not read. Read only.',
   options: [
     '<G address>  One or more pooled accounts that name customers by memo.',
     '--from <date>  The first UTC day. Defaults to seven days before --to.',

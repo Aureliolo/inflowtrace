@@ -107,7 +107,7 @@ function request(args: string[], now: Date): Request | Before {
   const to = values.to === undefined ? tomorrow : dayOf(values.to, '--to');
   const from = values.from === undefined ? to - DEFAULT_DAYS * DAY_MS : dayOf(values.from, '--from');
   if (from >= to) throw new Error('--from must be before --to.');
-  if (from > now.getTime()) throw new Error('--from must not be after now.');
+  if (from > now.getTime()) throw new Error('The period must not start after now.');
   const text = values['check-from'];
   const checkFrom = text === undefined ? undefined : dayOf(text, '--check-from');
   if (checkFrom !== undefined && (checkFrom < from || checkFrom >= to))
@@ -203,6 +203,8 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   const ledger = horizon(network, json ? { ...io, say: () => undefined } : io);
   const start = await ledger.historyStart();
   if (start !== undefined && to <= start) throw new Error(beforeHistory(start));
+  if (start !== undefined && checkFrom !== undefined && checkFrom <= start)
+    throw new Error(`--check-from must be after ${start}, where the history Horizon keeps begins.`);
   const cut = start !== undefined && start > from;
   const readFrom = cut ? start : from;
   const since = cut ? start : day(from);
