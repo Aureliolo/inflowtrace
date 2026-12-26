@@ -195,6 +195,13 @@ describe('the lookup', () => {
     expect(pageHtml('b'.repeat(64))).not.toContain('not a transaction hash');
   });
 
+  it('puts the search on the coloured side and says what a result will show on the other', () => {
+    const [side = '', result = ''] = pageHtml('').split('<main class="right"');
+    expect(side).toMatch(/<section class="left"[^]*class="bn"[^]*>Find a deposit<\/h1>[^]*<form[^]*Try an example/);
+    expect(side).not.toContain('id="result"');
+    expect(result).toMatch(/<div id="result">[^]*shows here[^]*Received on Stellar/);
+  });
+
   it('finds an arrival by its Stellar hash in the books', async () => {
     const recorded = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const direct = recorded.find((d) => d.sourceChain === 'stellar');
@@ -447,7 +454,7 @@ describe('the lookup', () => {
     const payout = { kind: 'payout' as const, txHash: 'c'.repeat(64) };
     settledOnChain(new Map([[txHash, { ...payout, amount: 1_000_000n }]]), arrival(item));
     const part = await shown(reads(item));
-    expect(part).toContain('Payout transaction');
+    expect(part).not.toContain('Payout transaction');
     expect(part).toContain(`/tx/${payout.txHash}`);
     expect(part).toContain('Paid out amount</dt><dd>0.10 USDC');
     settledOnChain(new Map([[txHash, { ...payout, amount: 15_000_390n }]]), arrival(item));
@@ -683,7 +690,7 @@ describe('the lookup', () => {
     expect(html).toContain('name="tx"');
     expect(html).toContain('method="get"');
     expect(html).toContain(`deposit.html?tx=${EXAMPLE_TX}`);
-    expect(html).not.toContain('<b>');
+    expect(html).not.toContain('value=""><b>');
     expect(html).not.toContain('role="status"');
     expect(readFileSync(new URL('deposit.html', import.meta.url), 'utf8')).toContain('id="said" role="status"');
   });
@@ -834,6 +841,18 @@ describe("Circle's transfer, step by step", () => {
     expect(await steps(clocked(), [], paid.txHash)).toContain('Sending transaction not known.');
     scannedWithBurn(paid);
     expect(times(await steps(clocked(), [], paid.txHash))).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('names each transaction once, in the steps and not again in the table', async () => {
+    scanned(deposit(999n, refunded));
+    const html = await shown(clocked(), [deposit(999n, refunded)]);
+    expect(html).toContain("Circle's transfer, step by step");
+    for (const label of ['Source transaction', 'Stellar transaction', 'Refund transaction'])
+      expect(html).not.toContain(label);
+    for (const tx of [EXAMPLE_TX, 'b'.repeat(64), MINT]) expect(html.split(`/tx/${tx}"`)).toHaveLength(2);
+    scanned();
+    const onTheWay = await shown(reads({ ...real(), destinationMintTxHash: undefined }));
+    expect(onTheWay).toContain('Source transaction');
   });
 
   it('lists nothing before the arrival or for another business, and calls that time Sent', async () => {

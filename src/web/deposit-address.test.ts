@@ -101,7 +101,7 @@ describe('a plain transfer', () => {
     expect(html).toContain('Arrived on Stellar');
     expect(html).toContain('moved on to Stellar. Everything the address held moved together');
     expect(html).toContain('Sent from Ethereum Sepolia');
-    expect(html).toContain('Onward transaction');
+    expect(html).not.toContain('Onward transaction');
     expect(html).toContain('Amount moved on');
     expect(html).toContain('Your amount</dt><dd>2.00 USDC');
     expect(html).toContain(`sepolia.etherscan.io/tx/${SWEEP}`);

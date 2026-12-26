@@ -130,7 +130,7 @@ export const FOOT =
   `<a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a>` +
   `<a href="./">See the demo desk</a>`;
 
-export const brand = (back: string): string =>
+const brand = (back: string): string =>
   `<div class="bar-top">${back}${LOGO}<span class="bn">${escapeHtml(MERCHANT_NAME)}</span>` +
   `<span class="badge">Demo</span><span class="badge tm">` +
   `${icon('flask')}Testnet</span></div>`;
@@ -142,7 +142,11 @@ const backLink = (returnUrl: string | undefined, canBack: boolean): string =>
       ? `<a class="backb" href="#" data-back aria-label="Back">${icon('back')}</a>`
       : '';
 
-export const footer = (inner: string): string => `<footer class="lf"><div class="lfoot">${inner}</div></footer>`;
+const footer = (inner: string): string => `<footer class="lf"><div class="lfoot">${inner}</div></footer>`;
+
+export const split = (title: string, side: string, label: string, body: string, foot: string): string =>
+  `<section class="left" aria-labelledby="page-title"><div class="lin">${brand('')}<h1 id="page-title">${title}</h1>${side}</div></section>` +
+  `<main class="right" id="main" aria-label="${label}"><div class="rin">${body}</div></main>${footer(foot)}`;
 
 const copyButton = (value: string, what: string): string =>
   `<button class="btn cp" type="button" data-copy="${escapeHtml(value)}" aria-label="${what}">${icon('copy')}<span>Copy</span></button>`;
@@ -708,25 +712,26 @@ export function payHtml(v: PayView): string {
 
 const EXAMPLE_LINK = 'pay.html?id=43&amount=2';
 
+const unpaid = (body: string): string =>
+  split(`Pay ${escapeHtml(MERCHANT_NAME)}`, '', 'Payment', body, '<span>Powered by Inflowtrace</span>');
+
 export function demoHtml(): string {
-  return (
-    `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat">` +
-    `<div class="sh"><h2>Demo business checkout</h2></div><p class="muted">` +
-    `${MERCHANT_NAME} is a demo business. This is its checkout, run by Inflowtrace. ` +
-    `A payment link carries a customer ID and an amount.</p><div class="acts">` +
-    `<a class="btn primary" href="${escapeHtml(EXAMPLE_LINK)}">Pay 2 USDC as an example</a>` +
-    `<a class="btn" href="./">Back to the desk</a></div></div></div></main>` +
-    footer('<span>Powered by Inflowtrace</span>')
+  return unpaid(
+    `<div class="stat">` +
+      `<div class="sh"><h2>Demo business checkout</h2></div><p class="muted">` +
+      `${MERCHANT_NAME} is a demo business. This is its checkout, run by Inflowtrace. ` +
+      `A payment link carries a customer ID and an amount.</p><div class="acts">` +
+      `<a class="btn primary" href="${escapeHtml(EXAMPLE_LINK)}">Pay 2 USDC as an example</a>` +
+      `<a class="btn" href="./">Back to the desk</a></div></div>`,
   );
 }
 
 export function invalidHtml(why?: string): string {
-  return (
-    `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat">` +
-    `<div class="sh"><span class="badge-i bad">${icon('x')}</span><h2>This payment link does not work</h2></div>` +
-    `<p class="muted">${escapeHtml(why ?? '')}` +
-    (why?.endsWith('new link.') ? '' : `${why ? ' ' : ''}Ask ${MERCHANT_NAME} for a new one.`) +
-    `</p></div></div></main>` +
-    footer('<span>Powered by Inflowtrace</span>')
+  return unpaid(
+    `<div class="stat">` +
+      `<div class="sh"><span class="badge-i bad">${icon('x')}</span><h2>This payment link does not work</h2></div>` +
+      `<p class="muted">${escapeHtml(why ?? '')}` +
+      (why?.endsWith('new link.') ? '' : `${why ? ' ' : ''}Ask ${MERCHANT_NAME} for a new one.`) +
+      `</p><div class="acts"><a class="btn" href="pay.html">Go to the checkout</a></div></div>`,
   );
 }
