@@ -67,7 +67,7 @@ For a burn to a contract the guard does not know, `--live` says whether that con
 
 A burn that cannot be read exits 2. A burn that names no caller shows as a warning, because anyone can deliver it. So does a refusal that only concerns the desk, such as an amount below 1 USDC on the inflowtrace route.
 
-A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the printed answer says so, `--json` does not. It does not look up whether the burn has already arrived. Mainnet burns are not read. Check the plan file instead.
+A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the printed answer says so. The `--json` answer does not. It does not look up whether the burn has already arrived. Mainnet burns are not read. Check the plan file instead.
 
 ## On the account you already have
 
