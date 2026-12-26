@@ -243,7 +243,7 @@ The pages are hosted on Cloudflare Pages at https://inflowtrace.paradisia.ch, de
 
 ```sh
 npm run build:web
-npx vite preview --outDir ../../dist-web
+npx vite preview
 ```
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
@@ -306,14 +306,14 @@ For one deposit that arrived with no memo, the Missing memos page and `inflowtra
 
 The package exports the same check as `checkSendBack({ account, hash }, { network })` from `inflowtrace/memos`. It returns `deposit.amount` as a `bigint` in units of 0.0000001 and no `code` on a pass, so `JSON.stringify` on its result throws when a deposit was read.
 
-- **S1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
-- **S2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.
-- **S3.** A sender that is listed, asks for a memo or looks shared is refused, with no override. A return memo never counts as the memo it asks for. No question is offered for a sender the directory marks malicious or unsafe, or lists under the account's own domain.
-- **S4.** A later payment of that asset to the sender stops the refund when it comes from the account, whatever the amount, or from any account for the deposit's amount or up to 1 unit less. A payment whose return memo names this deposit stops it from any account, whatever the amount or asset. One whose return memo names another transaction does not count. A payment of about that amount is reported before the sender is called closed, listed, flagged, shared or without a trustline. A later payment from the account in any asset whose return memo names this deposit means it was sent back.
-- **S5.** The refund goes to the deposit's sender, in the same asset, for the full amount, with the deposit's transaction hash as return memo. No input changes these.
-- **S6.** The account's sequence number is read before the sender's payments. A refund sent after that read uses the number, so our transaction fails.
-- **S7.** The unsigned transaction is valid for one hour and costs at most 0.001 XLM. Nothing is sent without a signature from the account's owner.
-- **S8.** A pass says "no sign", never that a refund is safe. A refund from another account is seen only as a payment of about the same amount among the sender's last 200. A refund to another account, a claimable balance or a credit in the books is not seen.
+- **R1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
+- **R2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.
+- **R3.** A sender that is listed, asks for a memo or looks shared is refused, with no override. A return memo never counts as the memo it asks for. No question is offered for a sender the directory marks malicious or unsafe, or lists under the account's own domain.
+- **R4.** A later payment of that asset to the sender stops the refund when it comes from the account, whatever the amount, or from any account for the deposit's amount or up to 1 unit less. A payment whose return memo names this deposit stops it from any account, whatever the amount or asset. One whose return memo names another transaction does not count. A payment of about that amount is reported before the sender is called closed, listed, flagged, shared or without a trustline. A later payment from the account in any asset whose return memo names this deposit means it was sent back.
+- **R5.** The refund goes to the deposit's sender, in the same asset, for the full amount, with the deposit's transaction hash as return memo. No input changes these.
+- **R6.** The account's sequence number is read before the sender's payments. A refund sent after that read uses the number, so our transaction fails.
+- **R7.** The unsigned transaction is valid for one hour and costs at most 0.001 XLM. Nothing is sent without a signature from the account's owner.
+- **R8.** A pass says "no sign", never that a refund is safe. A refund from another account is seen only as a payment of about the same amount among the sender's last 200. A refund to another account, a claimable balance or a credit in the books is not seen.
 
 A deposit that came by a contract call or an account merge is not covered and is refused. A pass also names a memo the sender used at the account only after the deposit. This skips the four-deposit bar, since a customer who forgot the memo may have paid only once or twice since, so the line says it may be for a new order. When another account's payment stops a refund to a listed sender, a question is still offered.
 
@@ -359,7 +359,7 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 - `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, `EVM_RPC_URL_BASE_SEPOLIA` and the three like them, or the public ones when empty). The Worker does the same on all five. It then delivers the burn on Stellar.
 - Send at least the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
 - An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
-- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [deployment.md](deployment.md).
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. Our factories are in [deployment.md](deployment.md).
 
 The package exports the same address as `depositAddress` from `inflowtrace/deposit`, with no network read. The recipe is CREATE2 from the factory, the ID as 32 bytes big-endian as salt, and the recorded init code hash. This prints the address of customer 43:
 
