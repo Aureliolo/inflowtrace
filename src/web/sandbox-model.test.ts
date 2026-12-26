@@ -31,6 +31,7 @@ import {
   type Approval,
   type Pins,
 } from './sandbox-model.ts';
+import { perform } from './actions.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../desk/items.ts';
 import { when } from '../desk/html.ts';
@@ -235,7 +236,7 @@ describe('pinAfterSettle', () => {
 
   it.each([
     ['a success', { ok: true, ...signed } as const],
-    ['a signed failure', { ok: false, message: 'unknown', signed } as const],
+    ['a signed failure', { ok: false, kind: 'failed', message: 'unknown', signed } as const],
   ])('keeps the pressed card after %s even when the chain already shows it settled', (_name, outcome) => {
     const pinned: Pins = new Map();
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, outcome);
@@ -254,7 +255,12 @@ describe('pinAfterSettle', () => {
 
   it('gives the settle buttons back when the chain still reads the pinned stray as open', () => {
     const pinned: Pins = new Map();
-    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, { ok: false, message: 'unknown', signed });
+    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, {
+      ok: false,
+      kind: 'failed',
+      message: 'unknown',
+      signed,
+    });
     const read = readCards(cards, [a, b], pinned);
     expect(pinned.size).toBe(0);
     expect(read.filter((c) => !pinned.has(c.deposit.txHash) && isOpenStray(c))).toHaveLength(2);
@@ -262,7 +268,7 @@ describe('pinAfterSettle', () => {
 
   it('keeps the buttons away while a sent transaction has no answer', () => {
     const pinned: Pins = new Map();
-    const unanswered = { ok: false, message: 'late', signed, unanswered: true } as const;
+    const unanswered = { ok: false, kind: 'unanswered', message: 'late', signed, unanswered: true } as const;
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, unanswered);
     readCards(cards, [a, b], pinned);
     expect(testCards(cards, pinned, undefined).current?.deposit.txHash).toBe(a.deposit.txHash);
@@ -285,7 +291,9 @@ describe('pinAfterSettle', () => {
 
   it('pins nothing when nothing was signed', () => {
     const pinned: Pins = new Map();
-    expect(pinAfterSettle([a], pinned, a.deposit.txHash, { ok: false, message: 'refused' })).toEqual([a]);
+    expect(pinAfterSettle([a], pinned, a.deposit.txHash, { ok: false, kind: 'failed', message: 'refused' })).toEqual([
+      a,
+    ]);
     expect(pinned.size).toBe(0);
   });
 });
@@ -473,11 +481,10 @@ describe('the sandbox desk', () => {
     ['a re-keyed account', 'Error(Auth, InvalidAction)'],
     ['an approver the treasury no longer lists', 'Error(Contract, #1)'],
     ['an account out of XLM', 'transaction failed: tx_insufficient_balance'],
-  ])('says the key was disabled for %s', (_name, raw) => {
-    expect(sandboxOutcome({ ok: false, message: plainSettleError(new Error(raw)) })).toEqual({
-      ok: false,
-      message: SANDBOX_DISABLED,
-    });
+  ])('says the key was disabled for %s', async (_name, raw) => {
+    const send = (): Promise<never> => Promise.reject(new Error(raw));
+    const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: send, settleCredit: send });
+    expect(sandboxOutcome(outcome)).toEqual({ ok: false, kind: 'disabled', message: SANDBOX_DISABLED });
   });
 
   const rejected = (result: xdr.TransactionResultResult) => {
@@ -512,11 +519,16 @@ describe('the sandbox desk', () => {
     ['opNoAccount', () => xdr.TransactionResultResult.txFailed([xdr.OperationResult.opNoAccount()])],
   ])('says the key was disabled when the send is rejected with %s, signed or not', async (_code, result) => {
     const failure = await rejected(result());
-    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toEqual({
+    expect(sandboxOutcome({ ok: false, kind: 'refused', ...failure, signed: { hash: 'abc', url: 'u' } })).toEqual({
       ok: false,
+      kind: 'disabled',
       message: SANDBOX_DISABLED,
     });
-    expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    expect(sandboxOutcome({ ok: false, kind: 'refused', ...failure })).toEqual({
+      ok: false,
+      kind: 'disabled',
+      message: SANDBOX_DISABLED,
+    });
     expect(SANDBOX_DISABLED).toContain(
       'Test mode cannot settle anything right now. The other pages still work. Please try again later.',
     );
@@ -526,12 +538,23 @@ describe('the sandbox desk', () => {
     const failure = await rejected(xdr.TransactionResultResult.txBadSeq());
     const { message } = failure;
     expect(message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64} \(txBadSeq\)$/);
-    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
+    expect(sandboxOutcome({ ok: false, kind: 'refused', ...failure, signed: { hash: 'abc', url: 'u' } })).toMatchObject(
+      { message },
+    );
   });
 
   it('leaves other failures, signed results and successes alone', () => {
-    const other = { ok: false, message: 'The treasury refused: the arrival was already settled.' } as const;
-    const signed = { ok: false, message: 'Account not found', signed: { hash: 'a', url: 'u' } } as const;
+    const other = {
+      ok: false,
+      kind: 'failed',
+      message: 'The treasury refused: the arrival was already settled.',
+    } as const;
+    const signed = {
+      ok: false,
+      kind: 'failed',
+      message: 'Account not found',
+      signed: { hash: 'a', url: 'u' },
+    } as const;
     const done = { ok: true, hash: 'a', url: 'u' } as const;
     expect([sandboxOutcome(other), sandboxOutcome(signed), sandboxOutcome(done)]).toEqual([other, signed, done]);
   });
@@ -614,7 +637,12 @@ describe('settling several cards in one visit', () => {
     const pinned: Pins = new Map();
     const signedAt = new Map([[tx('9'), 500]]);
     let cards = readCards([], [...old, open('9', 900)], pinned, signedAt);
-    cards = pinAfterSettle(cards, pinned, tx('9'), { ok: false, message: 'x', signed: { hash: tx('f'), url: 'u' } });
+    cards = pinAfterSettle(cards, pinned, tx('9'), {
+      ok: false,
+      kind: 'failed',
+      message: 'x',
+      signed: { hash: tx('f'), url: 'u' },
+    });
     cards = readCards(cards, [...old, open('9', 900)], pinned, signedAt);
     cards = readCards(cards, [...old, done('9', 900)], pinned, signedAt);
     expect(ids(cards)).toEqual(['9', '3', '2', '1']);

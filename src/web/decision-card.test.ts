@@ -6,7 +6,6 @@ import {
   decisionView,
   defaultPick,
   evidenceTicks,
-  refusalCode,
   refusalText,
   whyText,
   type Choice,
@@ -17,13 +16,13 @@ import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision
 import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
-import { config, stray } from './testing.ts';
+import { FakeElement, config, stray } from './testing.ts';
 import { deskItems } from '../desk/items.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
 const OK: Simulation = { ok: true };
-const ISSUED = 'Error(Contract, #5)';
+const ISSUED = { ok: false, message: 'Error(Contract, #5)', code: '5' } as const;
 
 const alice = {
   id: '43',
@@ -151,7 +150,7 @@ const STATES: Row[] = [
   [
     'treasury refuses',
     strong,
-    { picked: 'credit:258', check: { ok: false, message: ISSUED } },
+    { picked: 'credit:258', check: ISSUED },
     'The treasury refuses this credit: Dana BV is not set up on it yet. Pick someone else.',
     'credit:258',
     'Approve credit',
@@ -324,7 +323,7 @@ describe('the decision card', () => {
   it('says one status line, the first that applies', () => {
     const unsent: DecisionView = { ...strong, saved: true, wallet: { kind: 'none' } };
     const all: DecisionView = { ...unsent, approval: 'unanswered' };
-    const refused: DecisionUi = { picked: ALICE, check: { ok: false, message: ISSUED } };
+    const refused: DecisionUi = { picked: ALICE, check: ISSUED };
     expect(read(all, refused).status).toMatch(/^No answer yet/);
     expect(read({ ...all, approval: 'signing' }, refused).status).toMatch(/^Sign it/);
     expect(read(unsent, refused).status).toMatch(/^The treasury refuses/);
@@ -426,7 +425,7 @@ describe('the decision card', () => {
     expect(read(strong).html).toContain('Strong match');
     expect(read({ ...weak, claim: '43' }).html).toContain('Claimed by sender');
     expect(read(weak).html).toContain('Possible match');
-    const refused = read(strong, { picked: ALICE, check: { ok: false, message: ISSUED } }).html;
+    const refused = read(strong, { picked: ALICE, check: ISSUED }).html;
     expect(refused).toContain('Refused');
     expect(refused).not.toContain('Strong match');
     expect(read({ ...weak, claim: '7' }).html.indexOf('p-credit:7')).toBeLessThan(
@@ -472,7 +471,6 @@ describe('the decision card', () => {
     expect(lateText(NOW - 86_400, NOW)).toBeUndefined();
     expect(lateText(NOW - 90_000, NOW)).toBe('Late, 1 day');
     expect(lateText(NOW - 7 * 86_400, NOW)).toBe('Late, 7 days');
-    expect(refusalCode('The treasury refused: the arrival was already settled.')).toBe('3');
     expect(refusalText('refund', '12', '')).toBe('The treasury refuses this refund: this key is not an approver.');
     expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know. Reload the page and try again.');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42, usually 1 to 5 minutes');
@@ -505,18 +503,14 @@ describe('the decision card', () => {
   });
 });
 
-class Slot {
+class Slot extends FakeElement {
   className = '';
-  private html = '';
-  get innerHTML(): string {
-    return this.html;
+  override get innerHTML(): string {
+    return super.innerHTML;
   }
-  set innerHTML(value: string) {
+  override set innerHTML(value: string) {
     if (active?.slot === this) active = undefined;
-    this.html = value;
-  }
-  querySelector(): null {
-    return null;
+    super.innerHTML = value;
   }
 }
 
@@ -705,7 +699,7 @@ describe('the decision card on a page', () => {
     expect(check).toHaveBeenCalledTimes(1);
     page.choose(ALICE);
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    answers[0]?.({ ok: false, message: ISSUED });
+    answers[0]?.(ISSUED);
     await vi.advanceTimersByTimeAsync(0);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     answers[1]?.(OK);
@@ -715,7 +709,7 @@ describe('the decision card on a page', () => {
 
   it('turns the button off for a refused choice and on again after another is checked', async () => {
     const page = mount({
-      check: (action) => Promise.resolve(action.kind === 'credit' ? { ok: false, message: ISSUED } : OK),
+      check: (action) => Promise.resolve(action.kind === 'credit' ? ISSUED : OK),
     });
     page.card.show(strong);
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);

@@ -137,14 +137,14 @@ describe('the sandbox expiry', () => {
 
   it('counts only the refunds that went through', async () => {
     const run = deps([at(STALE_SECONDS + 1, 'a'), at(10, 'b')]);
-    run.refund.mockResolvedValueOnce({ ok: false, message: 'no' });
+    run.refund.mockResolvedValueOnce({ ok: false, kind: 'failed', message: 'no' });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 1');
   });
 
   it('stops after a refund with no known result and keeps its summary', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const run = deps([at(STALE_SECONDS + 2, 'a'), at(STALE_SECONDS + 1, 'b'), at(10, 'c')]);
-    run.refund.mockResolvedValueOnce({ ok: false, message: 'no answer', unanswered: true });
+    run.refund.mockResolvedValueOnce({ ok: false, kind: 'unanswered', message: 'no answer', unanswered: true });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 2');
     expect(run.refund).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
@@ -173,14 +173,14 @@ describe('the live expiry', () => {
   });
 
   it('keeps a stray in the shared list when its refund fails', async () => {
-    perform.mockResolvedValue({ ok: false, message: 'no' });
+    perform.mockResolvedValue({ ok: false, kind: 'failed', message: 'no' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, env, shared), NOW);
     expect(await shared.list()).toEqual([old, fresh]);
   });
 
   it('keeps a deposit whose approvals only wait, and counts no refund', async () => {
-    perform.mockResolvedValue({ ok: false, message: RECORDED });
+    perform.mockResolvedValue({ ok: false, kind: 'recorded', message: RECORDED });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     expect(await expireStale(liveExpire(withSandbox, env, shared), NOW)).toContain('refunded 0 of 1');
     expect(await shared.list()).toEqual([old, fresh]);
@@ -204,7 +204,7 @@ describe('the live expiry', () => {
     perform.mockImplementation((_action, item: ReturnType<typeof stray>, by: object) =>
       Promise.resolve(
         'releasePaid' in by && item.deposit.amount > 15_000_000n
-          ? { ok: false, message: RECORDED }
+          ? { ok: false, kind: 'recorded', message: RECORDED }
           : { ok: true, hash: 'h', url: 'u' },
       ),
     );
@@ -224,7 +224,9 @@ describe('the live expiry', () => {
     const shared = sharedStrays(() => Promise.resolve([large(9000, 'a'), large(8000, 'b'), later, fresh]));
     perform.mockImplementation((_action, item: ReturnType<typeof stray>) =>
       Promise.resolve(
-        item.deposit.amount > 15_000_000n ? { ok: false, message: RECORDED } : { ok: true, hash: 'h', url: 'u' },
+        item.deposit.amount > 15_000_000n
+          ? { ok: false, kind: 'recorded', message: RECORDED }
+          : { ok: true, hash: 'h', url: 'u' },
       ),
     );
     await expireStale(liveExpire(limited, { ...env, ...(secret && { TEST_MODE_PQ_SECRET: secret }) }, shared), NOW);
@@ -246,7 +248,7 @@ describe('the live expiry', () => {
         ],
       },
     };
-    perform.mockResolvedValue({ ok: false, message: RECORDED });
+    perform.mockResolvedValue({ ok: false, kind: 'recorded', message: RECORDED });
     const run = liveExpire(
       limited,
       { ...env, TEST_MODE_PQ_SECRET: seed },

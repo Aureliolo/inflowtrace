@@ -32,7 +32,7 @@ vi.mock('../scan/scan.ts', async () => ({
 
 describe('loadDesk with a saved arrival the RPC has dropped', () => {
   it('still applies a settlement the RPC reads', async () => {
-    const view = await loadDesk(() => Promise.reject(new Error('unused')), config, undefined, undefined, [gone]);
+    const view = await loadDesk(() => Promise.reject(new Error('unused')), config, { snapshot: [gone] });
     expect(view.deposits.find((d) => d.txHash === gone.txHash)?.chain?.settled).toEqual(settled);
   });
 });

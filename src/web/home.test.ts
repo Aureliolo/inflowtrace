@@ -16,7 +16,7 @@ import {
 import { sessionKey } from './pay-model.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
-import { config, plain, stray } from './testing.ts';
+import { config, fakeStorage, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
 const DAY = 86_400;
@@ -368,10 +368,7 @@ describe('route health', () => {
 
   it('keeps a step done once seen, and reads the pay page step from its saved session', () => {
     const kept = new Map<string, string>();
-    const store = {
-      getItem: (key: string) => kept.get(key) ?? null,
-      setItem: (key: string, value: string) => void kept.set(key, value),
-    };
+    const store = fakeStorage(kept);
     expect(tryDone(store, [])).toEqual([]);
     expect(tryDone(store, [], 'send')).toEqual(['send']);
     expect(tryDone(store, [sessionKey('C', '43', '2')])).toEqual(['send', 'pay']);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detailId, paymentRows } from './payments.ts';
 import { mountSearch, opensSearch, stepOption, suggestHtml, suggestions, type Page } from './search-suggest.ts';
-import { config, stray } from './testing.ts';
+import { FakeElement, config, stray } from './testing.ts';
 
 const T = 20_800 * 86_400;
 const rows = paymentRows(
@@ -92,10 +92,8 @@ describe('instant search answers', () => {
 });
 
 describe('the search box', () => {
-  class Fake {
-    value = '';
-    hidden = true;
-    innerHTML = '';
+  class Fake extends FakeElement {
+    override hidden = true;
     offsetLeft = 0;
     offsetWidth = 0;
     readonly style: Record<string, string> = {};
