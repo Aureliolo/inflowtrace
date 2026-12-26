@@ -1,7 +1,7 @@
 import { nativeToScVal } from '@stellar/stellar-sdk';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../scan/message.ts';
 import {
@@ -188,10 +188,6 @@ describe('the live refund leg', () => {
     STELLAR_RPC_URL: 'https://stellar.test',
     EVM_RPC_URL_ETHEREUM_SEPOLIA: 'https://eth.test',
   };
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   function stub({ messages = [] as unknown[], balance = '0x2386f26fc10000', used = '0x0' } = {}) {
     const calls: { method: string; params: unknown }[] = [];
     const settled = {

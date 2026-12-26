@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEPLOYMENTS } from '../live/fake.ts';
 import { runDeployFactory } from './cli.ts';
 import { stubRpc } from './rpc-urls.ts';
@@ -35,10 +35,6 @@ function run(args: string[]) {
   };
   return { result: runDeployFactory(args, io, { deployments: 'deployments', artifact: 'artifact' }), written };
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe('inflowtrace deploy-factory', () => {
   it('deploys through the RPC of the network given by --network and records the matching field', async () => {

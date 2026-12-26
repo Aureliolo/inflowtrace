@@ -293,7 +293,7 @@ describe('catching up after a pause', () => {
   const logged = () => vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
   it.each([10_000, 1000])('sends every event of 30,000 ledgers once and in order, %s a call', async (span) => {
-    const log = logged();
+    logged();
     const rpcs = ledgers(gap, 30_100, 1, span);
     const { run, sent } = delivering(await started(), rpcs.fetchFn);
     for (let i = 0; i < 6; i += 1) {
@@ -301,7 +301,6 @@ describe('catching up after a pause', () => {
       rpcs.chain.latest += 12;
     }
     expect(sent).toEqual(all);
-    log.mockRestore();
   });
 
   it('reads 14 pages a run, moves the start only as far as it has read and logs it', async () => {
@@ -317,13 +316,12 @@ describe('catching up after a pause', () => {
     ]);
     await read(notes, fetchFn);
     expect(starts[14]).toBe(14_099);
-    log.mockRestore();
   });
 
   it('does not take a full page at the newest ledger for the end', async () => {
     const notes = await started();
     let pages = 0;
-    const filler = event(110, receiver.id, tx(1), [symbol('other')], amount);
+    const filler = event(110, config.deployments.usdc, tx(1), [symbol('other')], amount);
     const full = Array.from({ length: 10_000 }, () => filler);
     const fetchFn: RpcFetch = () => {
       pages += 1;
@@ -356,7 +354,6 @@ describe('catching up after a pause', () => {
     expect(log).toHaveBeenCalledWith(
       `main treasury events: the catch-up is over, so any event before ledger ${String(rpcs.chain.latest - STRAY_SCAN_LEDGERS)} that was not sent is lost.`,
     );
-    log.mockRestore();
   });
 
   it('makes a fixed number of storage calls however many payments it catches up', async () => {
@@ -405,12 +402,11 @@ describe('catching up after a pause', () => {
     JSON.parse((await notes.pending(`watch:${treasury.id}`)) ?? '{}');
 
   it('holds what a pause held back after a catch-up of several runs', async () => {
-    const log = logged();
+    logged();
     const notes = await started();
     const { fetchFn } = ledgers(gap, 30_100, 1, 1000);
     for (let i = 0; i < 3; i += 1) await read(notes, fetchFn);
     expect(await watched(notes)).toMatchObject({ until: 30_100 + STRAY_SCAN_LEDGERS });
-    log.mockRestore();
   });
 
   it('counts a pause of 3000 ledgers', async () => {
@@ -427,7 +423,6 @@ describe('catching up after a pause', () => {
     expect(await watched(notes)).toMatchObject({ mark: 5000 });
     expect(await watched(notes)).not.toHaveProperty('until');
     expect(log).not.toHaveBeenCalled();
-    log.mockRestore();
   });
 
   it('holds what a pause held back on a watch saved without a mark', async () => {
@@ -460,7 +455,6 @@ describe('catching up after a pause', () => {
         'main treasury events: the RPC no longer holds ledgers 100 to 50099, so any event in them that was not sent is lost.',
       ],
     ]);
-    log.mockRestore();
   });
 });
 
@@ -603,7 +597,6 @@ describe('noting where a relayed payment came from', () => {
     );
     await expect(wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array())).resolves.toBe(done);
     expect(log).toHaveBeenCalledWith('origin: TypeError');
-    log.mockRestore();
   });
 
   it('keeps them when the confirmation of a receive fails', async () => {

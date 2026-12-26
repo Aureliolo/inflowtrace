@@ -722,7 +722,7 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number, seenAt?: number): 
   if (answer?.kind === 'foreign')
     return [
       'Refund arrival',
-      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
+      'The refund left Stellar, but we did not deliver it, because its details do not match this deposit. Open the Stellar transaction to check it.',
     ];
   if (answer?.kind === 'received') {
     const seen =
