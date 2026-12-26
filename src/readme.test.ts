@@ -41,6 +41,12 @@ const states = (first: string | number, second: string, text = readme): void => 
 const word = (n: number): string =>
   ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);
 
+const everyCount = (pattern: RegExp, expected: string): void => {
+  const counts = [...readme.matchAll(pattern)].map(([, count = '']) => count);
+  expect(counts, pattern.source).not.toEqual([]);
+  expect(counts, pattern.source).toEqual(counts.map(() => expected));
+};
+
 const slugs = (markdown: string): string[] =>
   [...markdown.matchAll(/^#{1,6} (.+)$/gmu)].map(([, heading = '']) =>
     heading
@@ -201,7 +207,7 @@ describe('README', () => {
     );
     states(ethereum, 'blocks of Ethereum Sepolia');
     states(Number(base).toLocaleString('en-US'), 'blocks of Base Sepolia');
-    states(constant('./worker/relayer.ts', 'MAX_BURNS'), 'newest');
+    states(`${String(constant('./worker/relayer.ts', 'MAX_BURNS'))} newest burns`, 'chain');
     states(`${String(MIN_ATTRIBUTABLE / 10_000_000n)} USDC`, 'newest');
   });
 
@@ -379,12 +385,12 @@ describe('README quality and comparison', () => {
     );
     states(cases, 'unmatched deposits');
     states(answered, 'suggested');
-    states(right, 'were right');
-    states(wrong, 'credited');
-    states(refunds, 'refunds');
+    states(`${right} were right`, 'credited');
+    states(`${wrong} credited`, 'right');
+    states(`${refunds} were refunds`, 'credited');
     states(left, 'person');
-    states(`${topThree}%`, 'top three');
-    states(`${first}%`, 'first');
+    states(`top three in ${topThree}%`, 'owner cases');
+    states(`first in ${first}%`, 'owner cases');
     states(`${named}%`, 'no owner');
     states(baseline, 'refunding every deposit');
     states(wrongRefunds, 'wrong refunds');
@@ -400,8 +406,8 @@ describe('README quality and comparison', () => {
     const [busy = '', theirs = '', all = ''] = found(report, /The (\d+) busiest gave (\d+) of the (\d+)/u);
     const count = (text: string): number => Number(text.replaceAll(',', ''));
     states(count(deposits).toLocaleString('en-US'), 'deposits');
-    states(suggested, 'suggested');
-    states(right, 'right');
+    states(`owner for ${suggested}`, 'right');
+    states(`right for ${right}`, 'wrong');
     states(count(suggested) - count(right), 'wrong');
     states(busy, 'busy senders');
     expect(Math.round(count(all) / count(theirs))).toBe(3);
@@ -451,11 +457,11 @@ describe('README at a glance', () => {
     states(total, 'deposits');
     states(missing, 'no memo');
     states(`${usdc} USDC`, `${xlm} XLM`);
-    states(oneSender, 'one sender');
+    states(`${oneSender} of the ${missing}`, 'one sender');
     states(exchange, "exchange's name");
-    states(likely, 'likely owner');
-    states(possible, 'possible owner');
-    states(Number(missing) - Number(likely) - Number(possible), 'none');
+    states(`${likely} have a likely owner`, 'sender');
+    states(`${possible} have a possible owner`, 'none');
+    states(`${String(Number(missing) - Number(likely) - Number(possible))} have none`, 'possible owner');
     states(text, 'text');
     expect(read('../docs/real-deposits.md')).toContain('not a blind test');
   });
@@ -523,7 +529,7 @@ describe('README at a glance', () => {
       expect(market).toContain(figure);
     const [traced = ''] = found('../docs/market.md', /We traced (\d+) deposits that reached Binance/u);
     states(traced, 'Binance');
-    states(rows.length, 'came back');
+    everyCount(/(\d+) came back/gu, String(rows.length));
     states(median.toFixed(0), 'median');
     states(hours.filter((h) => h > 24).length, 'more than a day');
   });
@@ -614,9 +620,7 @@ describe('the Try to break it panel and the Resolved export', () => {
     for (const text of [reference, threats]) {
       expect(text).toContain('Try to break it');
       expect(text).toContain('Resolved');
-      const count = ['zero', 'one', 'two', 'three', 'four', 'five'][TRIES.length];
-      expect(count).toBeDefined();
-      expect(text).toContain(`${String(count)} attacks`);
+      expect(text).toContain(`${word(TRIES.length)} attacks`);
     }
   });
 
@@ -660,7 +664,7 @@ describe('the docs match what the code does', () => {
     const [commit = ''] = found('../docs/deployment.md', /source at commit `([0-9a-f]+)`/u);
     states(commit, 'main treasury');
     states(constant('../contracts/treasury/src/lib.rs', 'MAX_BATCH'), 'releases');
-    states(word(Object.keys(CHAINS).length), 'EVM testnets');
+    everyCount(/(\w+) EVM testnets/gu, word(Object.keys(CHAINS).length));
     states(`${String(MIN_ATTRIBUTABLE / 10_000_000n)} USDC`, 'paid');
     states(`${String(constant('./guard/hook.ts', 'ID_BYTES'))}-byte`, 'hook data');
     for (const standard of ['CAP-84', 'CAP-87', 'ML-DSA-44']) {
@@ -687,13 +691,13 @@ describe('the docs match what the code does', () => {
 
     const day = constant('./worker/refill.ts', 'DAY_LIMIT');
     const gap = (constant('./worker/refill.ts', 'GAP_BLOCKS') * 12) / 60;
-    states(day, 'test payments a day');
-    states(word(VISITOR_DAILY), 'visitor');
-    states(`${String(gap)} minutes`, 'every');
+    states(`${String(day)} test payments a day`, 'across everyone');
+    states(`${word(VISITOR_DAILY)} for each visitor`, 'test payments');
+    states(`one every ${String(gap)} minutes`, 'visitor');
     states(`${word(constant('./worker/refill.ts', 'CHECK_MS') / 60_000)} minutes`, 'looks');
     states(`${String(QUIET_MS / 60_000)} minutes`, 'approval');
-    states(day, 'shares');
-    states(constant('./worker/refill.ts', 'REFILL_DAY_LIMIT'), 'stops');
+    states(`shares the ${String(day)} a day`, 'stops');
+    states(`once ${String(constant('./worker/refill.ts', 'REFILL_DAY_LIMIT'))} have left`, 'a day');
   });
 
   it('counts refund receives for both treasuries', () => {
