@@ -26,6 +26,7 @@ export function withFileLock<T>(path: string, run: () => T, waitMs = STALE_MS + 
       // Windows answers EPERM, not EEXIST, while the last holder's lock is still being deleted.
       const { code } = error as { code?: unknown };
       if (code !== 'EEXIST' && code !== 'EPERM') throw error;
+      if (Date.now() > end && code === 'EPERM') throw error;
       if (Date.now() > end)
         throw new FileBusyError(
           `Another run is writing ${path}, so nothing was written. Run this again. If no other run is going, delete ${lock}.`,
@@ -44,8 +45,9 @@ export function withFileLock<T>(path: string, run: () => T, waitMs = STALE_MS + 
 // Only one waiter may remove a given stale lock, or a second one would remove the new holder's lock.
 function removeStale(lock: string): void {
   try {
-    if (Date.now() - statSync(lock).mtimeMs < STALE_MS) return;
+    // Read before the age check, so a lock replaced in between is seen as fresh or fails the second read.
     const held = readFileSync(lock, 'utf8');
+    if (Date.now() - statSync(lock).mtimeMs < STALE_MS) return;
     const claim = `${lock}.stale-${held}`;
     writeFileSync(claim, '', { flag: 'wx' });
     if (readFileSync(lock, 'utf8') === held) rmSync(lock);

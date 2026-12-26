@@ -134,7 +134,7 @@ export function standingApproval(approvals: readonly Decision[], approvers: read
   const damaged = latest.find((d) => (d === decision || d === other) && !verify(d, d.decidedBy));
   const disagreement =
     decision && other && !damaged
-      ? `The approvers disagree: ${decision.decidedBy} chose ${choiceText(decision)}, ${other.decidedBy} chose ${choiceText(other)}. Nothing settles until they agree. One of them must approve again with --replace.`
+      ? `The approvers disagree: ${decision.decidedBy} chose ${choiceText(decision)}, ${other.decidedBy} chose ${choiceText(other)}. The refund and credit commands refuse until they agree. One of them must approve again with --replace.`
       : undefined;
   return { decision, latest, damaged, disagreement };
 }
