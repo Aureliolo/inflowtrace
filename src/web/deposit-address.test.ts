@@ -46,7 +46,14 @@ const reads = (open: OpenSource, sweepKnown = true): Reads => ({
     Promise.resolve(
       sweepKnown && url.includes('/0?') && url.includes(SWEEP)
         ? reply(200, {
-            messages: [{ message: '0x', status: 'complete', destinationMintTxHash: 'd'.repeat(64) }],
+            messages: [
+              {
+                message: '0x',
+                status: 'complete',
+                destinationMintTxHash: 'd'.repeat(64),
+                decodedMessage: { decodedMessageBody: { amount: '2000000' } },
+              },
+            ],
           })
         : reply(404, {}),
     ),

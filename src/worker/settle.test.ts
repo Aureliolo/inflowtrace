@@ -5,7 +5,7 @@ import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { SANDBOX_DISABLED } from '../web/sandbox-model.ts';
 import { stray } from '../web/testing.ts';
-import { FailedError, RejectedError } from '../relayer/stellar.ts';
+import { FailedError, PlainError, RejectedError } from '../relayer/stellar.ts';
 import { SendLock } from './send-lock.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
 import { memoryStorage } from './testing.ts';
@@ -336,15 +336,27 @@ describe('the settle route', () => {
   it.each([
     [
       'an unknown error',
-      'fetch failed at https://rpc.example/key',
+      new Error('fetch failed at https://rpc.example/key'),
+      'failed',
       'The Stellar network gave an error. Try again later.',
     ],
-    ['a known refusal', 'Error(Contract, #3)', 'The treasury refused: the arrival was already settled.'],
-    ['a disabled key', 'Account not found: GABC', SANDBOX_DISABLED],
-  ])('answers %s in a fixed sentence', async (_name, raw, message) => {
+    [
+      'a known refusal',
+      new Error('Error(Contract, #3)'),
+      'failed',
+      'The treasury refused: the arrival was already settled.',
+    ],
+    ['a disabled key', new Error('Account not found: GABC'), 'disabled', SANDBOX_DISABLED],
+    [
+      'a sentence of our own',
+      new PlainError('The network fee is too high right now. Nothing was sent.'),
+      'failed',
+      'The network fee is too high right now. Nothing was sent.',
+    ],
+  ])('answers %s in a fixed sentence', async (_name, thrown, kind, message) => {
     const run = setup();
-    run.settleRefund.mockRejectedValueOnce(new Error(raw));
-    expect(await (await run.ask(refund)).json()).toMatchObject({ ok: false, message });
+    run.settleRefund.mockRejectedValueOnce(thrown);
+    expect(await (await run.ask(refund)).json()).toEqual({ ok: false, kind, message });
   });
 
   it.each([
