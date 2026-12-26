@@ -497,7 +497,7 @@ describe('inputs of the wrong type from a caller without TypeScript', () => {
     ['issuedCustomerIds', ['7', '43'], /plan\.issuedCustomerIds must be a list of bigint/],
     ['hasTrustline', 'false', /plan\.hasTrustline must be true or false/],
   ])('names the plan field %s given %j', (field, value, message) => {
-    const plan = { ...good(), [field]: value } as BurnPlan;
+    const plan = { ...good(), [field]: value };
     expect(() => checkBurn(plan, fwd)).toThrow(TypeError);
     expect(() => checkBurn(plan, fwd)).toThrow(message);
   });
