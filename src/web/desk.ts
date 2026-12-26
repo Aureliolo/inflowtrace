@@ -1,6 +1,6 @@
 import './polyfill.ts';
 import * as freighter from '@stellar/freighter-api';
-import { rpc } from '@stellar/stellar-sdk';
+import { Networks, rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
@@ -11,7 +11,6 @@ import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { RECORDED } from '../refund/stellar.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
 import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
@@ -147,7 +146,6 @@ const readers = Object.fromEntries(
     evmReader(name, receiver, { transport: sourceTransport(name) }),
   ]),
 ) as Record<ChainName, TimedReader>;
-const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 let tab: 'open' | 'done' = 'open';
 let selected: string | undefined;
 let detail = false;
@@ -393,7 +391,7 @@ const hooks: DecisionHooks = {
       new rpc.Server(TESTNET_RPC),
       treasury,
       wallet?.status === 'approver' ? wallet.address : approverOf(config.deployments, treasury),
-      TESTNET_PASSPHRASE,
+      Networks.TESTNET,
     );
   },
   approve: (action) => void approve(action),
@@ -687,7 +685,7 @@ async function connect(fromCard = false): Promise<void> {
   if (button) button.disabled = true;
   looking = true;
   drawCards();
-  wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
+  wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
   looking = false;
   showWallet();
   if (fromCard && wallet.status === 'missing') byId('wallet-status').replaceChildren();
@@ -725,7 +723,7 @@ async function approve(action: StrayAction): Promise<void> {
       createSettler({
         server: new rpc.Server(TESTNET_RPC),
         signer: key,
-        networkPassphrase: TESTNET_PASSPHRASE,
+        networkPassphrase: Networks.TESTNET,
         treasury: settlingTreasury(item.deposit, config.deployments),
       }),
     flying,
@@ -736,7 +734,7 @@ async function approve(action: StrayAction): Promise<void> {
     const flight = flights.get(tx);
     if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
     else if (flight) flight.doneAt = now();
-  } else if (outcome.message === RECORDED) {
+  } else if (outcome.kind === 'recorded') {
     flights.delete(tx);
     if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
     const approver = { kind: 'stellar' as const, id: signer };
@@ -1174,14 +1172,12 @@ if (sandboxed)
     if (current) showHome();
   });
 if (sandboxed)
-  sandboxRefresh = mountSandbox(
-    byId('sandbox-body'),
-    config,
+  sandboxRefresh = mountSandbox(byId('sandbox-body'), config, {
     lookup,
-    () => {
+    sent: () => {
       go('sandbox', true);
     },
-    (payment, arrived) => {
+    onMine: (payment, arrived) => {
       const next = onTestPayment(mine, payment, arrived, tried);
       if (!next) return;
       mine = next;
@@ -1196,7 +1192,7 @@ if (sandboxed)
           Math.min((payment.sentAt + GIVE_UP_S) * 1000 - Date.now(), GIVE_UP_S * 1000),
         );
     },
-    () => {
+    recovered: () => {
       if (failed) void refresh();
     },
-  );
+  });

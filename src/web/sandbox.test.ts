@@ -152,7 +152,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const recovered = vi.fn();
   const sent = vi.fn();
   const app = byId('app') as unknown as HTMLElement;
-  const refresh = mountSandbox(app, config, undefined, sent, undefined, recovered);
+  const refresh = mountSandbox(app, config, { sent, recovered });
   const host = byId('sandbox-card');
   const card = (): string => [...host.held.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {

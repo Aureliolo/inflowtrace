@@ -3,11 +3,11 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../desk/html.ts';
 import type { RecordedDecision } from '../recovery/types.ts';
 import { createPqSettler, pqApproverMatches, pqKeyId } from '../refund/pq.ts';
-import { createSettler, RECORDED, type Settler } from '../refund/stellar.ts';
+import { createSettler, type Settler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
 import { actionsOf, perform, type Outcome, type StrayAction } from '../web/actions.ts';
-import { SANDBOX_DISABLED, sandboxOutcome } from '../web/sandbox-model.ts';
+import { sandboxOutcome } from '../web/sandbox-model.ts';
 import { guarded, noteOnce, SendBusy, type Approvals, type SendGate, type Visitors } from './send-lock.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 import { errorName } from '../result.ts';
@@ -17,7 +17,6 @@ const TX_HASH = /^[0-9a-f]{64}$/;
 const FIELDS = new Set(['treasury', 'deposit', 'action', 'customerId', 'postQuantum']);
 
 const SETTLE_DAILY = 8;
-const OWN_WORDS = /^(?:The treasury refused: |Stellar transaction \w+ ended as )|Nothing was sent\.$/;
 const UNKNOWN_FAILURE = 'The Stellar network gave an error. Try again later.';
 
 export interface SettleRequest {
@@ -104,7 +103,8 @@ export async function handleSettle(request: Request, deps: SettleDeps, config: S
   }
 }
 
-const wasSent = (outcome: Outcome): boolean => outcome.ok || (outcome.signed !== undefined && !outcome.refused);
+const wasSent = (outcome: Outcome): boolean =>
+  outcome.ok || (outcome.signed !== undefined && outcome.kind !== 'refused');
 
 const countKey = (visitor: string): string => `settle:${visitor}`;
 
@@ -118,14 +118,10 @@ async function overCap(visitors: Visitors, visitor: string): Promise<Response | 
 
 function publicOutcome(outcome: Outcome): Outcome {
   const shown = sandboxOutcome(outcome);
-  if (
-    shown.ok ||
-    shown.refused ||
-    [RECORDED, SANDBOX_DISABLED].includes(shown.message) ||
-    OWN_WORDS.test(shown.message)
-  )
-    return shown;
-  return { ...shown, message: UNKNOWN_FAILURE };
+  if (shown.ok) return shown;
+  const { plain, ...said } = shown;
+  if (plain || ['recorded', 'disabled', 'refused'].includes(said.kind)) return said;
+  return { ...said, message: UNKNOWN_FAILURE };
 }
 
 async function sendCounted(
