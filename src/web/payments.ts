@@ -214,17 +214,15 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
       },
     ];
   }
-  return [
-    {
-      ...base,
-      status: settled.kind === 'release' ? 'Released' : 'Refunded',
-      ...owner,
-      ...moved,
-      ...below,
-      ...(settled.creditTx !== undefined && { why, creditTx: settled.creditTx }),
-      ...(settled.creditAt !== undefined && { creditAt: settled.creditAt }),
-    },
-  ];
+  const sent = {
+    ...base,
+    ...owner,
+    ...moved,
+    ...below,
+    ...(settled.creditTx !== undefined && { why, creditTx: settled.creditTx }),
+    ...(settled.creditAt !== undefined && { creditAt: settled.creditAt }),
+  };
+  return [settled.kind === 'release' ? { ...sent, status: 'Released' } : { ...sent, status: 'Refunded' }];
 }
 
 function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treasury): Audit {
