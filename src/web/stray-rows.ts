@@ -3,7 +3,7 @@ import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
-import { escapeHtml, when, type StrayItem } from '../desk/html.ts';
+import { decided, escapeHtml, when, type StrayItem } from '../desk/html.ts';
 import type { Approver, DeskItem } from '../desk/items.ts';
 import { SETTLED_BADGES, refundBadge, refundState } from './badges.ts';
 import type { RefundLeg } from './sandbox-model.ts';
@@ -21,9 +21,6 @@ export function lateText(time: number, now: number): string | undefined {
 
 export const keyOf = (action: StrayAction): string =>
   action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`;
-
-export const decided = (item: StrayItem): StrayItem['choice'] =>
-  item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
 
 const WAITS_FOR_SECOND = 'Waiting for second approval';
 
