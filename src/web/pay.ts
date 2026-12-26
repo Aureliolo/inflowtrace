@@ -151,6 +151,7 @@ function start(customerId: string, amount: string): void {
       ...(link.returnUrl && { returnUrl: link.returnUrl }),
       canBack: canGoBack(),
       ...(feeBps !== undefined && { feeBps }),
+      ...(!fees.has(network) && capped.has(network) && { feeCap: true as const }),
     });
     if (html === shown) {
       fillEta();

@@ -304,7 +304,10 @@ describe('pay page wallet request', () => {
   it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
     const page = await boot();
     await page.wait(0);
-    expect(page.page()).toContain('<dt>Transfer fee</dt><dd>Up to ');
+    expect(page.page()).toContain(
+      '<dt>Transfer fee</dt><dd>Up to 0.002 USDC (the limit, the network did not answer)</dd>',
+    );
+    expect(page.page()).toContain('Up to 0.002 USDC fee (the limit, the network did not answer), under 5 min');
     expect(page.page()).not.toContain('Calculating');
   });
 
