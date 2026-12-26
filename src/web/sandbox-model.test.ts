@@ -27,6 +27,7 @@ import {
   isExample,
   testCards,
   testView,
+  exampleOf,
   waitingRowHtml,
   type Approval,
   type Pins,
@@ -351,6 +352,31 @@ describe('the sandbox desk', () => {
       stray({ txHash: tx(digit) }, { kind: 'refund', txHash: tx('b'), at: when });
     const [early, late] = [at('1', 100), at('2', 200)];
     expect(testCards([early, late], new Map(), undefined).done).toEqual([late, early]);
+  });
+
+  it('gives Home the waiting deposit with its likely owner, then the last settled one', () => {
+    const facts = {
+      pinned: new Map<string, string>(),
+      approved: new Map(),
+      config,
+      treasury: config.treasury,
+      issued: ['7', '43'],
+    };
+    const past = (c: string) => stray({ txHash: tx(c) }, { kind: 'credit', customerId: '43', txHash: tx('b') });
+    const waiting = stray({ txHash: tx('2'), hookCustomerId: 443n, amount: 13_500_000n });
+    const items = [past('1'), past('3'), past('4'), waiting];
+    expect(exampleOf([waiting], { ...facts, items })).toMatchObject({
+      state: 'waiting',
+      tx: tx('2'),
+      amount: '1.35',
+      named: '443',
+      owner: { id: '43' },
+    });
+    const done = stray({ txHash: tx('5') }, { kind: 'refund', txHash: tx('b') });
+    const settled = exampleOf([done], { ...facts, items: [done] });
+    expect(settled).toMatchObject({ state: 'settled', outcome: 'Refunded' });
+    expect(settled.state === 'settled' && settled.url.endsWith(tx('b'))).toBe(true);
+    expect(exampleOf([], { ...facts, items: [] })).toEqual({ state: 'none' });
   });
 
   it('says so when no stray is open', () => {

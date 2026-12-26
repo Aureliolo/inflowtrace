@@ -1,7 +1,7 @@
 import { payLinkButton } from './customers.ts';
 import { connectButton } from './freighter.ts';
 import { MERCHANT_NAME } from './config.ts';
-import { homeLoadingHtml, introHtml } from './home.ts';
+import { homeHeadHtml, homeLoadingHtml } from './home.ts';
 import { ICONS, LOGO, icon, type IconName } from './icons.ts';
 import { THEME_SWITCH, listLoadingHtml } from './shared.ts';
 
@@ -58,11 +58,9 @@ ${THEME_SWITCH}
 <main class="page" id="main">
 
 <div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
-    `</div>
-${introHtml(sandboxed)}
+${homeHeadHtml()}
 <div class="res warn offline" data-offline role="status"></div>
-<div id="home-body">${homeLoadingHtml()}</div>
+<div id="home-body">${homeLoadingHtml(sandboxed)}</div>
 </div>
 
 <div data-view="unmatched" class="unm">

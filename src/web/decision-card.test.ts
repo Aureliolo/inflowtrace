@@ -15,7 +15,6 @@ import {
 } from './decision-card.ts';
 import { CHECK_WAIT_MS, CODE_RETRY_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
-import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
 import { FakeElement, config, stray } from './testing.ts';
 import { deskItems } from '../desk/items.ts';
@@ -732,13 +731,6 @@ describe('the decision card on a page', () => {
     expect(page.html()).toContain('aria-label="Progress"');
     expect(page.html()).not.toContain('View transaction');
     expect(page.html()).not.toContain('data-a="approve"');
-  });
-
-  it('keeps the transaction link in the steps, which Home reads to tick its settle step', () => {
-    expect(SETTLED_LINK).toBe('#sandbox-card .dc-steps [data-f="tx"]');
-    const page = mount();
-    page.card.show({ ...strong, progress: { ...sent, state: 'sending' } as never });
-    expect(page.html()).toMatch(/<ol class="dc-steps"[^>]*>(?:(?!<\/ol>).)*data-f="tx"/);
   });
 
   it('keeps the focus through an update, and moves it to the amount once sent', async () => {

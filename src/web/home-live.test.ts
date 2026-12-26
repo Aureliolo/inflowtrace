@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskView } from './desk-model.ts';
-import {
-  idleClock,
-  isLive,
-  onRevisit,
-  onTestPayment,
-  rereadDue,
-  watchSettled,
-  SETTLED_LINK,
-  type Reread,
-} from './home-live.ts';
-import { sessionKey } from './pay-model.ts';
-import { FakeElement } from './testing.ts';
+import { idleClock, isLive, onRevisit, onTestPayment, rereadDue, type Reread } from './home-live.ts';
 
 const due: Reread = { hidden: false, view: 'home', live: true, card: false, dialog: false, reading: false, idleMs: 0 };
 
@@ -55,55 +44,22 @@ describe('reading again', () => {
   });
 });
 
-describe('the Try it wiring', () => {
+describe('the visitor own payment', () => {
   const payment = { txHash: 'a', amount: '1' };
 
-  it('ticks send for a payment the visitor made, and not for another arrival', () => {
-    const ticked: string[] = [];
-    const tick = (step: string): void => void ticked.push(step);
-    const mine = onTestPayment(undefined, payment, false, tick);
+  it('keeps a payment the visitor made, and not another arrival', () => {
+    const mine = onTestPayment(undefined, payment, false);
     expect(mine).toEqual({ ...payment, arrived: false });
-    expect(onTestPayment(mine, { txHash: 'b', amount: '1' }, true, tick)).toBeUndefined();
-    expect(ticked).toEqual(['send']);
+    expect(onTestPayment(mine, { txHash: 'b', amount: '1' }, true)).toBeUndefined();
   });
 
-  it('ticks settle once when the link appears, then stops watching', () => {
-    let run = (): void => undefined;
-    let watching = false;
-    let ticks = 0;
-    class Fake {
-      constructor(callback: () => void) {
-        run = callback;
-      }
-      observe(): void {
-        watching = true;
-      }
-      disconnect(): void {
-        watching = false;
-      }
-    }
-    const fake = new FakeElement();
-    const host = fake as unknown as Element;
-    const observer = Fake as unknown as typeof MutationObserver;
-    watchSettled(host, true, () => (ticks += 1), observer);
-    expect(watching).toBe(false);
-    watchSettled(host, false, () => (ticks += 1), observer);
-    run();
-    expect([watching, ticks]).toEqual([true, 0]);
-    fake.holds(SETTLED_LINK, new FakeElement());
-    run();
-    expect([watching, ticks]).toEqual([false, 1]);
-  });
-
-  it('draws again on a back-cache return and when a pay page in another tab saves its session', () => {
+  it('draws again on a back-cache return', () => {
     const target = new EventTarget();
     let draws = 0;
     onRevisit(target, () => (draws += 1));
     target.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
-    target.dispatchEvent(Object.assign(new Event('storage'), { key: 'theme' }));
     expect(draws).toBe(0);
     target.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
-    target.dispatchEvent(Object.assign(new Event('storage'), { key: sessionKey('C', '43', '2') }));
-    expect(draws).toBe(2);
+    expect(draws).toBe(1);
   });
 });

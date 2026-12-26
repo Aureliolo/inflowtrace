@@ -413,7 +413,7 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     });
     desk.transits[0]?.({ burns: [], failed: [] });
     await vi.waitFor(() => {
-      expect(byId('home-body').innerHTML).toContain('No payments in transit');
+      expect(byId('home-body').innerHTML).toContain('<span title="0.00">0.00</span> <small>USDC</small></b>');
     });
   });
 
@@ -426,7 +426,7 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     });
     desk.transits[1]?.({ burns: [], failed: [] });
     await vi.waitFor(() => {
-      expect(byId('home-body').innerHTML).toContain('No payments in transit');
+      expect(byId('home-body').innerHTML).toContain('<span title="0.00">0.00</span> <small>USDC</small></b>');
     });
     older?.({ burns: [], failed: [0, 6, 3, 2, 1] });
     await new Promise((done) => {
