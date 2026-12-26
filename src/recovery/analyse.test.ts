@@ -98,6 +98,7 @@ describe('analyse', () => {
   it.each<[string, Deposit]>([
     ['named nobody', deposit({ txHash: 'other' })],
     ['was credited to the same customer', creditedTo(777n, unissued)],
+    ['wrote that id with leading zeros', deposit({ txHash: 'other', memo: { type: 'text', value: '00777' } })],
   ])('keeps a sender steady when an earlier unmatched deposit %s', (_, other) => {
     expect(lastOf([...paidBob, other, deposit({ txHash: 'late' })]).candidates[0]?.kinds).toEqual(['steadySender']);
   });

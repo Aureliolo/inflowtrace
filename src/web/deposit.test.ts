@@ -13,6 +13,7 @@ import {
   EXAMPLE_TX,
   LookupFailed,
   findTransfer,
+  holdsCode,
   lookUp,
   signClaim,
   targetsOf,
@@ -739,5 +740,17 @@ describe('signing a claim', () => {
   it('tells a wallet that did not pay, before any signature', async () => {
     expect(await signClaim(wallet(PAYER), held(), '43', irisOf(real()))).toEqual({ wrongWallet: PAYER });
     expect(wrongWalletHtml(PAYER, account.address)).toContain('did not send the payment');
+  });
+});
+
+describe('whether a paying address is a contract', () => {
+  it.each([
+    [undefined, false],
+    ['0x', false],
+    [`0xef0100${'1'.repeat(40)}`, false],
+    ['0x6080', true],
+  ] as const)('reads code %s as %s', async (code, contract) => {
+    const read = () => Promise.resolve(code as `0x${string}` | undefined);
+    expect(await holdsCode('base-sepolia', `0x${'35'.repeat(20)}`, read)).toBe(contract);
   });
 });

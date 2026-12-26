@@ -301,6 +301,19 @@ describe('checking a withdrawal', () => {
   });
 });
 
+describe('a withdrawal with inputs of the wrong type', () => {
+  it.each([
+    [{ amount: 25 }, {}, /amount must be a string/],
+    [{ address: undefined }, {}, /address must be a string/],
+    [{}, { network: 'public' }, /network must be testnet or mainnet/],
+  ])('names what is wrong in %j %j and reads nothing', async (asked, options, message) => {
+    const { urls, options: io } = net({});
+    const withdrawal = { address: binance.address, ...asked } as unknown as Withdrawal;
+    await expect(checkWithdrawal(withdrawal, { ...io, ...(options as object) })).rejects.toThrow(message);
+    expect(urls).toEqual([]);
+  });
+});
+
 describe('memos --before-sending', () => {
   const run = (to: Recorded, extra: string[] = [], changes: World = {}) => {
     const { options } = net({ account: to.account, listing: to.listing, ...changes });

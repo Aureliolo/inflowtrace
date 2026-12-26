@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   claimLine,
   clockText,
+  searchCustomers,
   decisionCard,
   decisionView,
   defaultPick,
@@ -12,7 +13,7 @@ import {
   type DecisionUi,
   type DecisionView,
 } from './decision-card.ts';
-import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { CHECK_WAIT_MS, CODE_RETRY_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
@@ -795,5 +796,137 @@ describe('what the Unmatched page asks of the card', () => {
     expect(read(view).html).toContain('Refund sent</span>');
     expect(read(view).html).not.toContain('Refunded</span>');
     expect(read(view).html).toContain('<li class=""><span class="sd"></span><b>Arrived</b>');
+  });
+});
+
+describe('the faults a trial of the Unmatched page found', () => {
+  const view = (change: Partial<DecisionView> = {}): DecisionView => ({ ...noOwner, ...change });
+  const html = (v: DecisionView, ui?: DecisionUi): string => text(read(v, ui).html);
+
+  it('says a deposit someone else settled was already settled, and how', () => {
+    const progress = { state: 'resolved', choice: { kind: 'credit', customerId: 43n } } as const;
+    const got = read(view({ progress, stayed: true }));
+    expect(got.status).toBe('This deposit was already settled. There is nothing to approve.');
+    expect(text(got.html)).toContain('Credited to Alice Ltd, Customer 43');
+  });
+
+  it('says a refund goes to exactly the paying address, on the list and on the lone refund', () => {
+    const said = 'The money goes back to exactly the paying address. A contract or exchange may not pass it on.';
+    expect(html(view())).toContain(said);
+    expect(html(strong)).toContain(said);
+    expect(html(view({ noRefund: 'it came through a deposit address' }))).not.toContain(said);
+  });
+
+  it('warns once the sender is known to hold contract code', async () => {
+    vi.useFakeTimers();
+    const source = 'ethereum-sepolia' as const;
+    const holdsCode = vi.fn(() => Promise.resolve(true));
+    const page = mount({ holdsCode });
+    page.card.show(view({ source }));
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
+    expect(holdsCode).toHaveBeenCalledExactlyOnceWith(source, noOwner.sender);
+  });
+
+  it('says the sender code was not read, tries a few times and reads again on the next show', async () => {
+    vi.useFakeTimers();
+    const unread = 'Could not check whether the paying address is a contract.';
+    const source = 'ethereum-sepolia' as const;
+    let down = true;
+    const holdsCode = vi.fn(() => (down ? Promise.reject(new Error('down')) : Promise.resolve(true)));
+    const page = mount({ holdsCode });
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(page.status()).toContain(`Cannot be undone. ${unread}`);
+    await vi.advanceTimersByTimeAsync(CODE_RETRY_MS * 5);
+    expect(holdsCode).toHaveBeenCalledTimes(3);
+    down = false;
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.html()).not.toContain(unread);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
+  });
+
+  it('keeps a credit approvable when the sender code was not read', () => {
+    const got = read(strong, { picked: ALICE, check: OK, contract: 'unread' });
+    expect(got.status).not.toContain('Could not check');
+    expect(got.off).toBe(false);
+  });
+
+  it('counts every customer a sender pays for, not the three shown', () => {
+    const five = ['1', '2', '3', '4', '5'].map((n) => ({
+      id: BigInt(n),
+      label: `C${n}`,
+      knownSenders: [stray().deposit.sender],
+      usualAmounts: [],
+      openInvoices: [],
+    }));
+    const [item] = deskItems({
+      deposits: [stray({ hookCustomerId: 999n }).deposit],
+      records: [],
+      customers: five,
+      treasury: config.treasury,
+    });
+    if (item?.status !== 'stray') throw new Error('expected a stray');
+    const got = decisionView(item, { customers: five, treasury: config.treasury, issued: ['1', '2', '3', '4', '5'] });
+    expect(got.owners).toHaveLength(3);
+    expect(got.shared).toBe(5);
+  });
+
+  it('never suggests or calls a strong match a customer not set up on the treasury', () => {
+    const deposit = stray({ hookCustomerId: 999n });
+    const item = {
+      ...deposit,
+      candidates: [{ customerId: 43n, label: 'Alice Ltd', kinds: ['invoice' as const], score: 90, evidence: [] }],
+      choice: { kind: 'credit' as const, customerId: 43n },
+    };
+    const got = decisionView(item, { customers: config.customers, treasury: config.treasury, issued: ['258'] });
+    expect(got.suggested).toBeUndefined();
+    expect(defaultPick(got)).toBeUndefined();
+    const card = decisionCard(got, {}, NOW);
+    expect(card).toContain('Not set up');
+    expect(card).not.toContain('Strong match');
+    expect(card).toMatch(/value="credit:43"[^>]* disabled/);
+  });
+
+  it.each(['043', 'Customer 43', '#43', '43'])('finds customer 43 by %s', (query) => {
+    expect(searchCustomers(weak.customers, query).hits.map((c) => c.id)).toEqual(['43']);
+  });
+
+  it('puts the exact ID first, so Enter takes it', () => {
+    const customers = [
+      { id: '120', name: 'Kappa AG' },
+      { id: '7', name: 'Studio 12 Ltd' },
+      { id: '12', name: 'Omega SA' },
+    ];
+    expect(searchCustomers(customers, '12').hits[0]?.id).toBe('12');
+  });
+
+  it.each([
+    [300, '5 minutes apart'],
+    [60, '1 minute apart'],
+    [5, 'less than a minute apart'],
+  ])('names the other open deposit of the same amount %s seconds away', (seconds, apart) => {
+    const first = stray();
+    const second = stray({ txHash: 'c'.repeat(64), ledgerTime: first.deposit.ledgerTime + seconds });
+    const context = { customers: config.customers, treasury: config.treasury, issued: [] };
+    for (const [item, other] of [
+      [first, second],
+      [second, first],
+    ] as const)
+      expect(decisionCard(decisionView(item, { ...context, open: [item, other] }), {}, NOW)).toContain(
+        `Another open deposit of the same amount from this sender, ${apart}.`,
+      );
+  });
+
+  it('asks for Approve again when signing took too long, and never to retry a settled deposit', () => {
+    const failed = (failure: string): string => read({ ...strong, approval: 'failed', failure }).status;
+    expect(failed(`Stellar rejected the transaction ${'ab'.repeat(32)} (txTooLate)`)).toBe(
+      'Signing took longer than a minute. Press Approve again.',
+    );
+    expect(failed('The treasury refused: the arrival was already settled.')).toBe(
+      'It did not go through. No money moved. The treasury refused: the arrival was already settled.',
+    );
   });
 });
