@@ -472,7 +472,9 @@ describe('a forwarder recipient that would lose the money', () => {
 
   it('sends nobody to the receiver contract as hook recipient', () => {
     for (const recipient of [W, FORWARDERS.testnet]) {
-      expect(checkBurn(to(recipient), fwd).refusals[0]?.fix).toContain('the receiver contract as mint recipient');
+      expect(checkBurn(to(recipient), fwd).refusals[0]?.fix).toContain(
+        'a receiver contract you deployed as mint recipient',
+      );
     }
   });
 
