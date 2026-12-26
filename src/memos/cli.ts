@@ -7,10 +7,20 @@ import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
 import { ownerOfDeposit } from './rows.ts';
-import { checkSendBack, fieldsOf, headingOf, MAINNET_NEXT, passLines, questionOf, unsignedOf } from './send-back.ts';
+import {
+  checkSendBack,
+  fieldsOf,
+  headingOf,
+  MAINNET_NEXT,
+  passLines,
+  questionOf,
+  unsignedOf,
+  type SendBack,
+} from './send-back.ts';
+import { checkWithdrawal, isBlankMemo, paymentOf, type Withdrawal } from './withdrawal.ts';
 
 export const MEMOS_USAGE =
-  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>]';
+  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>], or inflowtrace memos --before-sending <address> [--memo <memo>] [--asset USDC|XLM] [--amount <n>] [--testnet] [--json]';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
@@ -25,6 +35,12 @@ interface Request {
   sendBack: string | undefined;
 }
 
+interface Before {
+  before: Withdrawal;
+  network: 'mainnet' | 'testnet';
+  json: boolean;
+}
+
 function dayOf(text: string, option: string): number {
   const time = Date.parse(`${text}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(time) || !new Date(time).toISOString().startsWith(text))
@@ -34,7 +50,7 @@ function dayOf(text: string, option: string): number {
 
 const iso = (time: number): string => new Date(time).toISOString().replace('.000Z', 'Z');
 
-function request(args: string[], now: Date): Request {
+function request(args: string[], now: Date): Request | Before {
   const { values, positionals } = parse({
     args,
     allowPositionals: true,
@@ -45,8 +61,27 @@ function request(args: string[], now: Date): Request {
       testnet: { type: 'boolean' },
       json: { type: 'boolean' },
       'send-back': { type: 'string' },
+      'before-sending': { type: 'string' },
+      memo: { type: 'string' },
+      asset: { type: 'string' },
+      amount: { type: 'string' },
     },
   });
+  const { 'before-sending': address, memo, asset, amount } = values;
+  if (address !== undefined) {
+    const other = [values.from, values.to, values['check-from'], values['send-back']].some((v) => v !== undefined);
+    if (positionals.length > 0 || other)
+      throw new Error(
+        '--before-sending takes one address and no other option but --memo, --asset, --amount, --testnet and --json.',
+      );
+    return {
+      before: { address, memo, asset: paymentOf(asset, amount), amount },
+      network: values.testnet === true ? 'testnet' : 'mainnet',
+      json: values.json === true,
+    };
+  }
+  if ([memo, asset, amount].some((v) => v !== undefined))
+    throw new Error('--memo, --asset and --amount go with --before-sending.');
   if (positionals.length === 0) throw new Error('Name at least one account.');
   for (const account of positionals) {
     if (!StrKey.isValidEd25519PublicKey(account)) throw new Error(`${account} is not a Stellar G address.`);
@@ -54,8 +89,8 @@ function request(args: string[], now: Date): Request {
   const sendBack = values['send-back']?.toLowerCase();
   if (sendBack !== undefined) {
     const dated = values.from !== undefined || values.to !== undefined || values['check-from'] !== undefined;
-    if (positionals.length !== 1 || dated || values.json === true)
-      throw new Error('--send-back takes one account and no other option but --testnet.');
+    if (positionals.length !== 1 || dated)
+      throw new Error('--send-back takes one account and no other option but --testnet and --json.');
     if (!/^[0-9a-f]{64}$/.test(sendBack)) throw new Error('--send-back needs a 64 character transaction hash.');
   }
   const tomorrow = (Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS;
@@ -152,8 +187,27 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   return printable(JSON.stringify({ from, to, deposits }, null, 2));
 }
 
-async function sendBackText(account: string, hash: string, network: Network, io: HorizonIo): Promise<CliResult> {
-  const result = await checkSendBack(horizon(network, io), io, network, account, hash);
+function sendBackJson(result: SendBack, network: Network): string {
+  const { ok, deposit } = result;
+  const answer = {
+    ok,
+    code: result.ok ? 'pass' : result.code,
+    text: result.ok ? passLines(result, network).join(' ') : result.text,
+    ask: !result.ok && result.ask,
+    deposit: deposit
+      ? {
+          time: deposit.time,
+          amount: formatUsdc(deposit.amount),
+          asset: deposit.asset,
+          sender: deposit.sender,
+          transaction: deposit.hash,
+        }
+      : null,
+  };
+  return printable(JSON.stringify(answer, null, 2));
+}
+
+function sendBackText(result: SendBack, account: string, network: Network, io: HorizonIo): string {
   const lines = [headingOf(result)];
   if (!result.ok) {
     lines.push(result.text);
@@ -166,20 +220,61 @@ async function sendBackText(account: string, hash: string, network: Network, io:
       ...(unsigned ? ['Unsigned transaction:', unsigned.xdr, unsigned.note] : [MAINNET_NEXT]),
     );
   }
-  return { code: result.ok ? 0 : 1, out: lines.join('\n') };
+  return lines.join('\n');
+}
+
+async function sendBackResult(account: string, hash: string, asked: Request, io: HorizonIo): Promise<CliResult> {
+  const { network, json } = asked;
+  const result = await checkSendBack(horizon(network, io), io, network, account, hash);
+  return {
+    code: result.ok ? 0 : 1,
+    out: json ? sendBackJson(result, network) : sendBackText(result, account, network, io),
+  };
+}
+
+function passText({ address, memo = '', asset }: Withdrawal, network: Before['network']): string {
+  const numbered = StrKey.isValidMed25519PublicKey(address) || !isBlankMemo(memo);
+  return [
+    'Clear on these checks only.',
+    asset === 'XLM' ? 'The account exists.' : 'The account exists and its USDC trustline can take the payment.',
+    numbered
+      ? 'Whether the memo or the number in the address is the right one was not checked.'
+      : 'The account does not ask for a memo on chain.',
+    network === 'testnet'
+      ? 'StellarExpert lists mainnet accounts only, so it was not asked.'
+      : `StellarExpert does not mark it unsafe${numbered ? '' : ' or list it as needing a memo or holding money for others'}. It does not list every exchange.`,
+  ].join(' ');
+}
+
+async function beforeSending({ before, network, json }: Before, { fetch, sleep }: HorizonIo): Promise<CliResult> {
+  try {
+    const result = await checkWithdrawal(before, { network, fetch, sleep });
+    const notes = [
+      ...result.refusals.map((r) => `- ${r.code}: ${r.text}`),
+      ...result.warnings.map((w) => `- warning ${w.code}: ${w.text}`),
+    ];
+    const heading = result.ok ? 'Not refused, but check this first.' : 'Refused: do not send this payment.';
+    const text = result.ok && notes.length === 0 ? passText(before, network) : [heading, ...notes].join('\n');
+    const out = json ? printable(JSON.stringify(result, null, 2)) : text;
+    return { code: result.ok ? 0 : 1, out };
+  } catch (error) {
+    const reason = messageOf(error).replaceAll(/\s+/g, ' ');
+    return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+  }
 }
 
 export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult> {
-  let asked: Request;
+  let asked: Request | Before;
   try {
     asked = request(args, io.now());
   } catch (error) {
     return usageError(error, MEMOS_USAGE);
   }
+  if ('before' in asked) return beforeSending(asked, io);
   try {
     const [account] = asked.accounts;
     if (asked.sendBack !== undefined && account !== undefined)
-      return await sendBackText(account, asked.sendBack, asked.network, io);
+      return await sendBackResult(account, asked.sendBack, asked, io);
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
     return { code: 1, out: messageOf(error) };
