@@ -245,7 +245,8 @@ describe('the missing memos page', () => {
     const { body, strip } = await read([]);
     expect(text(body)).toContain('No XLM or USDC deposits in the last 7 days.');
     expect(body).not.toContain('memo hidden');
-    expect(strip).toBe('');
+    expect(strip).not.toContain('No memo');
+    expect(strip).toContain('657 of 665');
   });
 
   it('keeps the check when every deposit has a memo', async () => {
@@ -331,6 +332,8 @@ describe('the missing memos page', () => {
     expect(body).toContain("Stellar's server is busy.");
     expect(body).toContain('data-memo-retry');
     expect(body).toContain('Not checked');
+    expect(panes(last)).toContain('The sender is not checked.');
+    expect(panes(last)).not.toContain('not checked yet');
     expect(statusText(last)).toBe('');
     expect(urls.length).toBeLessThan(10);
   });
@@ -408,6 +411,12 @@ describe('the missing memos page', () => {
     expect(open).toContain('aria-expanded="true"');
     expect(open).toContain('<div class="memo-result"><h3>answer</h3></div>');
     expect(closed).toContain(`data-memo-row="${String(token)}" aria-current="true"`);
+  });
+
+  it('shows the list, not the past case, when the open deposit is gone', async () => {
+    const { last } = await read([{ from: BOB }]);
+    expect(bodyHtml(last, { selected: 7n, detail: true })).toContain('data-m="list"');
+    expect(bodyHtml(last, { detail: true })).toContain('data-m="detail"');
   });
 
   it('selects the past case first, outside the figures, and keeps its section when another row is picked', async () => {

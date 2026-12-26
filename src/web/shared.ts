@@ -353,3 +353,11 @@ export function initCopy(): void {
     );
   });
 }
+
+export function detailEntry(key: string) {
+  const open = (): boolean => (history.state as Record<string, unknown> | null)?.[key] === true;
+  const enter = (address?: string): void => {
+    history[open() ? 'replaceState' : 'pushState']({ [key]: true }, '', address);
+  };
+  return { open, enter };
+}
