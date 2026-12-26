@@ -38,6 +38,12 @@ export function initTheme(): void {
 const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
+export function hashInLink(input: string): string {
+  if (!/^https:\/\//i.test(input) || !URL.canParse(input)) return input;
+  const [hash, ...more] = new URL(input).pathname.split('/').filter((part) => isTxHash(part) || isStellarHash(part));
+  return hash !== undefined && more.length === 0 ? hash : input;
+}
+
 export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
 
 export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
