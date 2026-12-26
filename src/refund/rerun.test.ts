@@ -42,6 +42,7 @@ describe('refund rerun after a rejected send', () => {
         f.set(p, t);
       },
       say: vi.fn(),
+      demoRecord: 'demo-refunds.json',
     };
     const first = await runRefund(
       ARGS,
@@ -71,6 +72,7 @@ describe('refund rerun after a rejected send', () => {
         f.set(p, t);
       },
       say: vi.fn(),
+      demoRecord: 'demo-refunds.json',
     };
     const withdraw = vi
       .fn<RefundClient['settleRefund']>()

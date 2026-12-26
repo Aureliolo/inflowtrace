@@ -24,6 +24,7 @@ const approvers = [{ name: 'Test approver', publicKey: approver.publicKey() }];
 const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 const STRAY = 'a'.repeat(64);
 const NONCE = `0x${'12'.repeat(32)}`;
+const DEMO_RECORD = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
 
 function approval(
   overrides: {
@@ -119,6 +120,7 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string, l
           files.set(p, text);
         },
         say: vi.fn(),
+        demoRecord: DEMO_RECORD,
       },
       fakeLive({ refundClient: () => refundClient, preflight: () => approver.publicKey(), ...live }),
     );
@@ -189,9 +191,8 @@ describe('two approvers in one approvals file', () => {
 
 describe('the demo refund record', () => {
   it('is found wherever the command is run from', async () => {
-    const demo = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
     const { run, files } = desk(approval(), client());
-    files.set(demo, json({ refunds: [{ stray: STRAY, approval: approval(), receiveTx: 'demo-receive' }] }));
+    files.set(DEMO_RECORD, json({ refunds: [{ stray: STRAY, approval: approval(), receiveTx: 'demo-receive' }] }));
     expect((await run()).out).toContain('was already refunded, receive demo-receive.');
   });
 });
@@ -478,6 +479,7 @@ describe('refund safety', () => {
           files.set(p, text);
         },
         say: vi.fn(),
+        demoRecord: DEMO_RECORD,
       },
       fakeLive({ refundClient: () => c, preflight: () => approver.publicKey() }),
     );
