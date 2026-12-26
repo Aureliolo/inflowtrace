@@ -199,6 +199,24 @@ describe('inflowtrace CLI', () => {
     expect(r.out).toContain('The customer id is missing.');
   });
 
+  it.each([
+    [['w', '43'], 0],
+    [['deposit-address', '43'], 1],
+    [['deploy-factory'], 1],
+  ])('reads the contract record that --deployments names for %j', async (args, code) => {
+    const read = vi.fn((path: string) => (path === 'own.json' ? JSON.stringify(DEPLOYMENTS) : missing()));
+    const r = await run([...args, '--deployments', 'own.json'], io({ read }));
+    expect(r.code).toBe(code);
+    expect(read).toHaveBeenCalledWith('own.json');
+    expect(read.mock.calls.some(([path]) => path.endsWith('deployments.json'))).toBe(false);
+  });
+
+  it('says in the help of deploy what --customers does and which key is used', async () => {
+    const { out } = await run(['deploy', '--help'], io());
+    expect(out).toContain('--customers <ids>  Issues these customer IDs');
+    expect(out).toContain('STELLAR_SECRET_KEY is not used.');
+  });
+
   it('routes w, burn and relay to the live commands', async () => {
     const noLive = io({
       read: () => JSON.stringify(DEPLOYMENTS),
