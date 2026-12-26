@@ -252,6 +252,7 @@ describe('the missing memos page', () => {
     const { body } = await read([...typed, ...missing]);
     expect(body).toContain('10 digits. Almost every number here has 9.');
     expect(body).not.toContain('only 9 digit number');
+    expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
   });
 
   it('explains a pooled account and a memo before it asks for an address', () => {

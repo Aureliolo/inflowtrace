@@ -96,6 +96,21 @@ describe('numbers with an unusual number of digits', () => {
     expect(run([...numbered(500), before], [], payment('3992454321'))?.[0]?.owner).toBe('399245431');
   });
 
+  it('names nobody when the history of the sender was not read back to its opening', () => {
+    const deposit = payment('3992454321');
+    const cut = { payments: [payment('399245431')], opened: false, oldestAt: '2026-12-13T06:00:00Z' };
+    const rows = oddMemos([...numbered(500), deposit], new Map([[deposit.token, cut]]));
+    expect(rows?.map(({ digits, usual }) => [digits?.has, usual])).toEqual([[10, undefined]]);
+  });
+
+  it('names nobody on an account that gets a new memo for almost every deposit', () => {
+    const fresh = Array.from({ length: 500 }, (_, i) => payment(String(100_000_000 + i), `GNOISE${String(i)}`));
+    const sent = [payment('399245431')];
+    expect(run(fresh, sent, payment('3992454321'))).toEqual([
+      { has: 10, usual: 9, owner: undefined, oneTypo: undefined },
+    ]);
+  });
+
   it('lists a number with no name before its sender is read', () => {
     const rows = oddMemos([...numbered(500), payment('399245431'), payment('3992454321')]);
     expect(rows?.map(({ digits, usual }) => [digits?.has, usual])).toEqual([[10, undefined]]);
