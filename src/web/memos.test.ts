@@ -69,11 +69,6 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
 function mount() {
   const byId = elementsById(() => new FakeElement());
   byId('memo-body').holdsFocusable(`[data-memo-check="${TOKEN}"]`);
@@ -141,6 +136,10 @@ async function withDeposit(directory = { status: 404, body: {} as object }) {
   await page.shows('Check refund');
   return { ...page, fake };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('checking a refund on the page', () => {
   it('shows the four fields on mainnet and builds nothing', async () => {

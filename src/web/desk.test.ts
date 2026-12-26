@@ -111,6 +111,7 @@ vi.mock('./desk-model.ts', async (original) => {
 
 class Fake extends FakeElement {
   disabled = false;
+  validity = { badInput: false };
   classList = { toggle: vi.fn(), contains: () => false };
   addEventListener = vi.fn();
   removeAttribute = vi.fn();
@@ -172,11 +173,14 @@ async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
 const hooks = (): DecisionHooks => desk.hooks as DecisionHooks;
 const view = (): DecisionView => desk.views.at(-1) as DecisionView;
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
 describe('approving on the main desk above the approver limit', () => {
   afterEach(() => {
     desk.down = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('tries a failed desk read again by itself', async () => {
@@ -226,7 +230,6 @@ describe('approving on the main desk above the approver limit', () => {
     const onMine = desk.mine as (payment: unknown, arrived: boolean) => void;
     onMine({ txHash: '0xa', amount: '1', sentAt: Date.now() / 1000 - 29 * 60 }, false);
     expect(later).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
-    later.mockRestore();
   });
 
   it('takes Enter from Unmatched to the payment the search suggested, also after Escape', async () => {
@@ -294,10 +297,6 @@ describe('approving on the main desk above the approver limit', () => {
 });
 
 describe('what the desk tells a screen reader and keeps from slow reads', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('marks the current page and the open deposit with a value', async () => {
     vi.resetModules();
     const byId = await open();
@@ -377,8 +376,6 @@ describe('where the keyboard and the screen reader are left', () => {
   afterEach(() => {
     desk.down = false;
     media.matches = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   interface Page {
@@ -518,14 +515,49 @@ describe('where the keyboard and the screen reader are left', () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(byId('filtered').textContent).toBe('No customers match');
   });
+
+  it('keeps a half typed date in its field, marks an end before the start and drops a cleared one', async () => {
+    const byId = await start('#payments');
+    class Select extends FakeElement {}
+    vi.stubGlobal('HTMLSelectElement', Select);
+    const host = byId('payments-body');
+    const day = (end: string): Fake => {
+      const input = host.holds(`[data-end="${end}"]`, new Fake());
+      input.dataset = { facet: 'date', end };
+      return input;
+    };
+    const from = day('from');
+    const to = day('to');
+    await vi.waitFor(() => {
+      expect(host.innerHTML).toContain('data-facet="date"');
+    });
+    const type = (input: Fake, value: string): void => {
+      input.value = value;
+      fire(host, 'change', input);
+    };
+
+    type(from, '2026-12-02');
+    expect(host.innerHTML).toContain('data-end="from" min="2000-01-01" value="2026-12-02"');
+    type(to, '2026-12-01');
+    expect(host.innerHTML).toContain('From is after To.');
+    expect(host.innerHTML).toContain('value="2026-12-01" aria-invalid="true"');
+
+    const before = host.innerHTML;
+    from.validity.badInput = true;
+    type(from, '');
+    expect(host.innerHTML).toBe(before);
+
+    from.validity.badInput = false;
+    from.focus.mockClear();
+    type(from, '');
+    expect(host.innerHTML).not.toContain('From is after To.');
+    expect(host.innerHTML).toContain('data-end="from" min="2000-01-01" value=""');
+    expect(host.innerHTML).toContain('data-end="to" min="2000-01-01" value="2026-12-01"');
+    expect(from.focus).toHaveBeenCalled();
+  });
 });
 
 describe('the minute read on the Test mode page', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   async function testMode() {
     vi.useFakeTimers();
     vi.resetModules();
