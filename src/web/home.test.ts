@@ -195,6 +195,24 @@ describe('unmatched figures', () => {
     expect(figures(released)).toMatchObject({ unmatched: 1, settled: 1, median: 240 });
   });
 
+  it('times a deposit released without a credit to the release', () => {
+    const released = stray({ ledgerTime: arrived }, { kind: 'release', txHash: 'e'.repeat(64), at: arrived + 80 });
+    expect(figures(released, refunded(720))).toMatchObject({ unmatched: 2, settled: 2, median: 400 });
+  });
+
+  it('counts a direct transfer to a customer, and the caption does not deny it', () => {
+    const muxed = {
+      ...plain({ sourceChain: 'stellar', ledgerTime: NOW - 50, amount: 100_000_000n }),
+      status: 'paid',
+      customerId: 43n,
+      customer: 'Bob GmbH',
+      via: 'muxed',
+    } as unknown as DeskItem;
+    const rows = rowsOf([muxed]);
+    expect(inflow(rows, NOW, '7d').total).toBe(100_000_000n);
+    expect(homeHtml({ rows, transit: undefined, now: NOW, period: '7d' })).not.toContain('Direct transfers');
+  });
+
   it('times a named direct transfer that was paid out to the payout', () => {
     const paidOut = plain(
       { sourceChain: 'stellar', hookCustomerId: 999n, ledgerTime: arrived },
@@ -549,7 +567,9 @@ describe('home page', () => {
       period: '7d',
     });
     expect(html).toContain('<div class="kpi-c key">1 arrival in the last 7 days</div>');
-    expect(html).toContain('Paid and unmatched arrivals. Direct transfers and payouts are not counted.');
+    expect(html).toContain(
+      'Paid and unmatched arrivals. Transfers with no payment record and payouts are not counted.',
+    );
   });
 
   it('leaves a plain transfer to the treasury out of the count and the total', () => {
@@ -560,7 +580,7 @@ describe('home page', () => {
       period: '7d',
     });
     expect(html).toContain('1 arrival in the last 7 days');
-    expect(html).toContain('Direct transfers and payouts');
+    expect(html).toContain('Transfers with no payment record and payouts');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {

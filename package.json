@@ -91,6 +91,10 @@
     "./memos": {
       "types": "./dist/memos/index.d.ts",
       "default": "./dist/memos/index.js"
+    },
+    "./deposit": {
+      "types": "./dist/deposit/index.d.ts",
+      "default": "./dist/deposit/index.js"
     }
   }
 }

@@ -105,7 +105,7 @@ export function memoOf({ transaction: { memo_type: type, memo = '' } }: Operatio
   return (type === 'text' || type === 'id') && memo !== '' ? memo : null;
 }
 
-export function depositOf(op: Operation, account: string, network: Network): Payment | undefined {
+export function depositOf(op: Operation, account: string, network: Network, least = UNIT): Payment | undefined {
   if (
     !op.transaction_successful ||
     !PAYMENT_TYPES.has(op.type) ||
@@ -118,7 +118,7 @@ export function depositOf(op: Operation, account: string, network: Network): Pay
   if (asset === undefined || op.from === undefined || op.amount === undefined) return undefined;
   const amount = parseUnits(op.amount, STELLAR_DECIMALS);
   const { memo_type: type } = op.transaction;
-  if (amount < UNIT || type === 'hash' || type === 'return') return undefined;
+  if (amount < least || type === 'hash' || type === 'return') return undefined;
   return {
     token: BigInt(op.paging_token),
     time: op.created_at,
@@ -181,7 +181,7 @@ export function horizon(
   async function deposits(
     of: string,
     to: string,
-    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY, onPage }: ReadOptions,
+    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY, onPage, least }: ReadOptions,
   ): Promise<Read | undefined> {
     const found: Payment[] = [];
     let next = cursor;
@@ -196,7 +196,7 @@ export function horizon(
       const before = found.length;
       for (const op of records) {
         if (op.created_at < since) break;
-        const deposit = depositOf(op, to, network);
+        const deposit = depositOf(op, to, network, least);
         if (deposit) found.push(deposit);
       }
       const last = records.at(-1);
@@ -259,6 +259,7 @@ interface ReadOptions {
   cursor: bigint | undefined;
   since?: string;
   maxPages?: number;
+  least?: bigint;
   onPage?: (payments: Payment[], oldestAt: string | undefined) => void;
 }
 
