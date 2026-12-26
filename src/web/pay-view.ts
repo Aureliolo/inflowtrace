@@ -174,7 +174,7 @@ function feeWarning(v: PayView): string {
 
 const COVERED = `Covered by ${MERCHANT_NAME}`;
 
-const capNote = (v: PayView): string => (v.feeCap ? ' (the limit, the network did not answer)' : '');
+const capNote = (v: PayView): string => (v.feeCap ? ' (the maximum, the current rate could not be read)' : '');
 
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
