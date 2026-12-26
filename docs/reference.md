@@ -96,6 +96,10 @@ A further test, `contracts/treasury/src/test/sequence.rs`, runs 2,000 random ste
 
 `npm run attack` needs no secret and submits nothing. The post-quantum attacks need an open unmatched deposit in Test mode. If there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
+### The zod override
+
+`package.json` overrides zod to version 4, in place of the zod 3 that Hardhat asks for, so that `npm audit` reports no vulnerabilities. Hardhat's `hardhat-zod-utils` still calls the zod 3 API, so the patches in `patches/` move it to zod 4 and an invalid Hardhat config is reported as error HHE15.
+
 ## Your own pair
 
 This takes a fresh clone to a first credited deposit on testnet. You need Node 24 or newer, the stellar CLI 30.0.1 or newer, and Rust with the `wasm32v1-none` target.
