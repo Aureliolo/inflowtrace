@@ -1,6 +1,6 @@
 import { Account, Asset, Memo, Operation, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
-import { STELLAR_DECIMALS } from '../burn/chains.ts';
+import { STELLAR_DECIMALS } from '../cctp.ts';
 import { formatUsdc, UNIT } from '../recovery/usdc.ts';
 import {
   assetOf,

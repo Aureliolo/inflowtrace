@@ -1,7 +1,6 @@
 import { Networks } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
-import { STELLAR_DECIMALS } from '../burn/chains.ts';
-import { STELLAR_USDC_ISSUER } from '../cctp.ts';
+import { STELLAR_DECIMALS, STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { messageOf } from '../result.ts';
 
