@@ -442,14 +442,12 @@ export function decidedDifferently(item: DeskItem & { status: 'stray' }): string
     approval.choice.kind === item.choice.kind
   )
     return null;
-  return `Decided on ${approval.at.slice(0, 10)}: ${approval.choice.kind}.`;
+  return `An approver chose ${approval.choice.kind} on ${approval.at.slice(0, 10)}, from what the desk showed then.`;
 }
-
-export const suggestedToday = ({ verdict }: DeskItem & { status: 'stray' }): string =>
-  `Today the desk suggests ${verdict}.`;
 
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
+  const changedText = decidedDifferently(item);
   const { approval } = item;
   const settled = d.chain?.settled;
   const waiting = approvalLines(item);
@@ -459,7 +457,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
-    ...(decidedDifferently(item) === null ? [] : [`  ${decidedDifferently(item) ?? ''} ${suggestedToday(item)}`]),
+    ...(changedText === null ? [] : [`  ${changedText}`]),
     ...waiting.map((line) => `  ${line}`),
     ...(settled
       ? [settledLine(settled)]
