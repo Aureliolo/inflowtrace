@@ -122,7 +122,7 @@ export interface Unmatched {
 
 const settledTime = (row: PaymentRow): number | undefined => {
   if (row.creditTx !== undefined) return row.creditAt;
-  if (row.status === 'Refunded') return row.outAt;
+  if (row.status === 'Refunded' || row.status === 'Released') return row.outAt;
   // Only a payout leaves a stray 'Received', and its time is on the audit alone.
   return row.status === 'Received' ? row.audit?.settledAt : undefined;
 };
@@ -302,7 +302,7 @@ function inflowPanel(
     `</div></div>
 <div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c${updating ? '' : ' key'}">` +
     `${updating ? '&nbsp;' : arrivals}</div>` +
-    `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
+    `<div class="kpi-c">Paid and unmatched arrivals. Transfers with no payment record and payouts are not counted.</div></div>` +
     `<div class="t"><div class="kpi-h${updating ? '' : ' key was'}">${updating ? '&nbsp;' : previousLabel}</div>` +
     `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
     unmatchedHtml(unmatchedFigures(all, now, period), updating) +
