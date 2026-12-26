@@ -61,6 +61,11 @@ export class SendBusy extends Error {
   override name = 'SendBusy';
 }
 
+export function noteOnce(visitors: Visitors, key: string): () => Promise<void> {
+  let noted: Promise<void> | undefined;
+  return () => (noted ??= visitors.note(key).catch(() => undefined));
+}
+
 export const burnWasSent = (error: unknown): boolean => error instanceof BurnSentError;
 
 export async function guarded<T>(
