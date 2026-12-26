@@ -99,10 +99,10 @@ describe('the missing memos page', () => {
     expect(text(strip)).toContain('Owner 1 likely, 1 possible 1 from a shared sender, 1 from an unknown sender.');
     expect(text(strip)).not.toContain('Not safe to refund');
     const shown = text(body);
-    expect(shown).toContain('Likely owner Memo "a". All 4 earlier deposits from this sender used it.');
-    expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
+    expect(shown).toContain('Likely owner Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
+    expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit with a memo. Confirm before crediting.');
     expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
-    expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
+    expect(shown).toContain('Unknown sender No earlier deposit with a memo from this sender was seen. Ask the sender.');
     expect(shown).toContain(
       'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
     );
@@ -125,7 +125,7 @@ describe('the missing memos page', () => {
 
   it('asks nothing about a sender that used two memos in the week', async () => {
     const { urls } = await read([...past(ALICE, ['a', 'b']), {}]);
-    expect(urls).toHaveLength(1);
+    expect(urls).toHaveLength(2);
   });
 
   it('withdraws a name when a later deposit uses a second memo', async () => {
@@ -235,7 +235,7 @@ describe('the missing memos page', () => {
   it('lists memos that are not a number once the whole read is in', async () => {
     const sent = [...Array.from({ length: 200 }, (_, i) => ({ memo: String(i % 5) })), { memo: 'kraken' }];
     expect((await read(sent)).body).toContain('Memos that are not a number');
-    const cut = await read(sent, (_, asked) => (asked === 1 ? 200 : 500));
+    const cut = await read(sent, (_, asked) => (asked <= 2 ? 200 : 500));
     expect(cut.body).not.toContain('Memos that are not a number');
   });
 
@@ -272,9 +272,9 @@ describe('the missing memos page', () => {
   ])('keeps the rows already read when a later page answers %i', async (code, message) => {
     const { body, strip, urls } = await read(
       Array.from({ length: 201 }, () => ({})),
-      (_, asked) => (asked === 1 ? 200 : code),
+      (_, asked) => (asked <= 2 ? 200 : code),
     );
-    expect(urls).toHaveLength(3);
+    expect(urls).toHaveLength(4);
     expect(body).toContain(message);
     expect(body).toContain('data-memo-retry');
     expect(body).toContain('Incomplete');
@@ -295,7 +295,7 @@ describe('the missing memos page', () => {
   it('stops and offers a retry when Horizon limits the sender checks', async () => {
     const { body, urls, last } = await read(
       Array.from({ length: 100 }, (_, i) => ({ from: address(10 + i) })),
-      (_, asked) => (asked === 1 ? 200 : 429),
+      (_, asked) => (asked <= 2 ? 200 : 429),
     );
     expect(body).toContain("Stellar's server is busy.");
     expect(body).toContain('data-memo-retry');
@@ -306,7 +306,7 @@ describe('the missing memos page', () => {
 
   it('asks once about a sender whose whole history was read', async () => {
     const { urls, strip } = await read([...Array.from({ length: 30 }, () => ({})), ...past(ALICE, ['a'])]);
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(text(strip)).toContain('30 possible');
   });
 
@@ -324,14 +324,14 @@ describe('the missing memos page', () => {
 
   it('stops asking about senders at the limit of one read, and says so', async () => {
     const { body, strip, urls } = await read(Array.from({ length: 250 }, (_, i) => ({ from: address((i % 250) + 5) })));
-    expect(urls).toHaveLength(202);
+    expect(urls).toHaveLength(203);
     expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
     expect(text(strip)).toContain('50 not checked');
   });
 
   it('says how far a very busy account was read, and skips the check', async () => {
     const { body, strip, urls } = await read(Array.from({ length: 4200 }, () => ({ memo: 'a' })));
-    expect(urls).toHaveLength(20);
+    expect(urls).toHaveLength(21);
     expect(body).toContain('Very busy account. Read back to 23 Dec 2026, 10:00 UTC only.');
     expect(body).toContain('Not enough history was read to run this check.');
     expect(strip).toContain('No memo, since 23 Dec');
@@ -340,7 +340,7 @@ describe('the missing memos page', () => {
   it('takes an account opened this week as read in full, even on the last page', async () => {
     const sent: Sent[] = [{ opens: true }, ...Array.from({ length: 3899 }, () => ({ memo: 'a' }))];
     const { body, urls } = await read(sent);
-    expect(urls).toHaveLength(20);
+    expect(urls).toHaveLength(21);
     expect(body).not.toContain('Very busy account');
   });
 
@@ -362,7 +362,7 @@ describe('the missing memos page', () => {
       if (state.deposits.length > 0) current = false;
     });
     await readMemos(DESK, io, () => current, show);
-    expect(urls).toHaveLength(1);
+    expect(urls).toHaveLength(2);
     expect(show).toHaveBeenCalledTimes(2);
   });
 
@@ -385,5 +385,45 @@ describe('the missing memos page', () => {
     expect(EXAMPLES.map(([name]) => name)).toEqual(['Kraken', 'Coinbase', 'Bitpanda', 'Gate.io']);
     for (const [, account] of EXAMPLES) expect(StrKey.isValidEd25519PublicKey(account)).toBe(true);
     expect(memosShellHtml()).toContain('No address is sent to us.');
+  });
+});
+
+describe('what the missing memos page says it could not do', () => {
+  const kept = (closedAt: string, status = 200) => {
+    const { io } = horizonOf([{ from: BOB }, { from: CAROL, amount: '0.5000000' }]);
+    const fetch: HorizonIo['fetch'] = (url, init) => {
+      if (url.includes('order=asc'))
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ _embedded: { records: [{ closed_at: closedAt }] } }),
+        });
+      if (status !== 200) return Promise.resolve({ ok: false, status, json: () => Promise.resolve({}) });
+      return io.fetch(url, init);
+    };
+    return readMemos(
+      DESK,
+      { ...io, fetch },
+      () => true,
+      () => undefined,
+    );
+  };
+
+  it('counts what it did not check, and how earlier deposits without a memo stand', async () => {
+    const { body } = await read([{ day: 19 }, {}, { from: CAROL, amount: '0.5000000' }]);
+    expect(text(body)).toContain('Not checked: 1 deposit under 1 XLM or USDC (0.50 XLM from');
+    expect(text(body)).toContain('was seen, only 1 without one. Ask the sender.');
+  });
+
+  it('says from when payments are kept when the window starts before that', async () => {
+    const shown = text(bodyHtml(await kept('2026-12-20T00:00:00Z')));
+    expect(shown).toContain('keeps payments only from 20 Dec 2026, 00:00 UTC, so nothing before it was read.');
+    expect(shown).not.toContain('in the last 7 days');
+  });
+
+  it('says the window cannot be read on a 410, not that there is no account', async () => {
+    const shown = text(bodyHtml(await kept('2026-12-25T00:00:00Z', 410)));
+    expect(shown).toContain('keeps payments only from 25 Dec 2026, so this window cannot be read.');
+    expect(shown).not.toContain('no account');
   });
 });
