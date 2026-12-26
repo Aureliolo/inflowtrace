@@ -152,6 +152,25 @@ export const cannedRoute = (problems: string[]) => {
   };
 };
 
+export const testPaymentRoute = (offer: () => object) => (route: Route) => {
+  const method = route.request().method();
+  if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  if (method === 'POST')
+    return route.fulfill(
+      answers(200, { txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }),
+    );
+  return route.fulfill(answers(200, offer()));
+};
+
+export const pressRetry = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const press = document.createElement('button');
+    press.setAttribute('data-retry', '');
+    document.body.append(press);
+    press.click();
+    press.remove();
+  });
+
 export const contractRoute = (shared: { contractSays: ContractSays }) => {
   const account = xdr.LedgerEntryData.account(
     new xdr.AccountEntry({
@@ -230,7 +249,7 @@ export const testModeReplies = () => {
       .toEnvelope()
       .toXdr('base64');
   };
-  const openDeposits = (page: Page) =>
+  const openDeposits = (page: Page, listed: () => typeof opened = () => opened) =>
     page.route('https://soroban-testnet.stellar.org/**', (route) => {
       const body = route.request().postData() ?? '';
       const reply = (result: object) =>
@@ -239,13 +258,13 @@ export const testModeReplies = () => {
         return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
       if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
         return reply({
-          events: opened,
+          events: listed(),
           cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
           latestLedger: LEDGER,
         });
       return route.fallback();
     });
-  return { sandbox, sc, at, burnEnvelope, openDeposits };
+  return { sandbox, sc, at, burnEnvelope, opened, openDeposits };
 };
 
 export const moneyRoute =
