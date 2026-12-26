@@ -1,4 +1,4 @@
-import { limit } from '../guard/live.ts';
+import { limit } from '../memos/horizon.ts';
 import { pacedFetch } from '../web/iris.ts';
 
 export const DEADLINE_MS = 100_000;

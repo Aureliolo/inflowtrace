@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseDeployments } from '../deploy/record.ts';
-import { netFetch } from '../guard/live.ts';
+import { netFetch } from '../memos/horizon.ts';
 import { DEPLOYMENTS, root } from '../paths.ts';
 import { targetsOf } from '../ttl/extend.ts';
 import { verify } from './check.ts';
