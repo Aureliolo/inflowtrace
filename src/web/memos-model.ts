@@ -32,10 +32,10 @@ import { dateOf, dayOf } from './payments.ts';
 import { copyHtml, rowsSkeletonHtml, shortId } from './shared.ts';
 
 export const EXAMPLES = [
-  ['Kraken', 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM'],
   ['Coinbase', 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37'],
   ['Bitpanda', 'GABRNO3RCFT5VS3JZ5K6A5PBVI47BKKNO6SH3XFQQHIPCW5AWIU3F4SL'],
   ['Gate.io', 'GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW'],
+  ['Kraken', 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM'],
 ] as const;
 
 export const DEMO_ACCOUNT = 'GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E';
@@ -52,6 +52,20 @@ const MAX_SENDER_REQUESTS = 200;
 export const PACE = { paceMs: 300, waitsMs: [2000] };
 const EXPERT = 'https://stellar.expert/explorer';
 const REAL_DEPOSITS = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/real-deposits.md';
+const TYPO_COMMAND = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/reference.md#memos-that-do-not-fit';
+const TYPO_PAYMENTS = [
+  ['13 Dec, 06:14', '0.30 USDC, memo 399245431', 'fad696a6e128cbcc9737f861acd2275a2afc597ab95b96e2cf735e65897394d1'],
+  [
+    '13 Dec, 06:26',
+    '20.14 USDC, memo 3992454321, one digit too many',
+    '20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54',
+  ],
+  [
+    '14 Dec, 17:01',
+    '19.14 USDC came back, 1 USDC less',
+    '7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28',
+  ],
+] as const;
 
 export interface MemoRead {
   readonly network: Network;
@@ -526,6 +540,18 @@ export function rereadReason({ phase }: MemoRead): string {
 
 export const rereadFailedHtml = (read: MemoRead): string => message('warn', rereadReason(read), RETRY);
 
+const typoHtml = (): string =>
+  `<section class="panel t" aria-label="One wrong digit"><div class="ph"><div><h2>One wrong digit, 13 December 2026</h2>` +
+  `<p class="lede">A sender paid an account the StellarExpert directory lists as Binance.</p></div></div>` +
+  `<table><thead><tr><th>Sent (UTC)</th><th>Payment</th><th>Transaction</th></tr></thead><tbody>` +
+  TYPO_PAYMENTS.map(
+    ([sent, payment, hash]) =>
+      `<tr><td>${sent}</td><td>${payment}</td><td>${external(`tx/${hash}`, hash, NETWORKS.public)}</td></tr>`,
+  ).join('') +
+  `</tbody></table><div class="ph"><p class="lede">Inflowtrace names 399245431 as the possible owner, one typo away. ` +
+  `<a href="${TYPO_COMMAND}" target="_blank" rel="noreferrer noopener">The command that lists it</a> ` +
+  `(this page reads the last seven days only).</p></div></section>`;
+
 export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +
   `<span class="sr" id="memo-said" role="status"></span></div>` +
@@ -533,6 +559,7 @@ export const memosShellHtml = (): string =>
   `<p class="muted lead">Some businesses take every customer's money in one pooled account and tell them apart by a memo, ` +
   `a short note on the payment. Find the deposits with no memo, and what the sender's ` +
   `earlier payments say about the owner.</p>` +
+  typoHtml() +
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
   `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +
   `<button class="btn primary" type="submit">Check account</button></div></div><div class="acts"><span>Or try</span>` +
