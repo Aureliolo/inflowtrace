@@ -8,9 +8,10 @@ import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from '.
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
 import { ownerOfDeposit } from './rows.ts';
 import { checkSendBack, fieldsOf, headingOf, MAINNET_NEXT, passLines, questionOf, unsignedOf } from './send-back.ts';
+import { checkWithdrawal, paymentOf, type Withdrawal, type WithdrawalResult } from './withdrawal.ts';
 
 export const MEMOS_USAGE =
-  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>]';
+  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>], or inflowtrace memos --before-sending <address> [--memo <memo>] [--asset USDC|XLM] [--amount <n>] [--testnet] [--json]';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
@@ -25,6 +26,12 @@ interface Request {
   sendBack: string | undefined;
 }
 
+interface Before {
+  before: Withdrawal;
+  network: 'mainnet' | 'testnet';
+  json: boolean;
+}
+
 function dayOf(text: string, option: string): number {
   const time = Date.parse(`${text}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(time) || !new Date(time).toISOString().startsWith(text))
@@ -34,7 +41,7 @@ function dayOf(text: string, option: string): number {
 
 const iso = (time: number): string => new Date(time).toISOString().replace('.000Z', 'Z');
 
-function request(args: string[], now: Date): Request {
+function request(args: string[], now: Date): Request | Before {
   const { values, positionals } = parse({
     args,
     allowPositionals: true,
@@ -45,8 +52,27 @@ function request(args: string[], now: Date): Request {
       testnet: { type: 'boolean' },
       json: { type: 'boolean' },
       'send-back': { type: 'string' },
+      'before-sending': { type: 'string' },
+      memo: { type: 'string' },
+      asset: { type: 'string' },
+      amount: { type: 'string' },
     },
   });
+  const { 'before-sending': address, memo, asset, amount } = values;
+  if (address !== undefined) {
+    const other = [values.from, values.to, values['check-from'], values['send-back']].some((v) => v !== undefined);
+    if (positionals.length > 0 || other)
+      throw new Error(
+        '--before-sending takes one address and no other option but --memo, --asset, --amount, --testnet and --json.',
+      );
+    return {
+      before: { address, memo, asset: paymentOf(asset, amount), amount },
+      network: values.testnet === true ? 'testnet' : 'mainnet',
+      json: values.json === true,
+    };
+  }
+  if ([memo, asset, amount].some((v) => v !== undefined))
+    throw new Error('--memo, --asset and --amount go with --before-sending.');
   if (positionals.length === 0) throw new Error('Name at least one account.');
   for (const account of positionals) {
     if (!StrKey.isValidEd25519PublicKey(account)) throw new Error(`${account} is not a Stellar G address.`);
@@ -169,13 +195,33 @@ async function sendBackText(account: string, hash: string, network: Network, io:
   return { code: result.ok ? 0 : 1, out: lines.join('\n') };
 }
 
+function withdrawalText({ ok, refusals, warnings }: WithdrawalResult): string {
+  return [
+    ok ? 'Clear: no reason found to hold this payment.' : 'Refused: do not send this payment.',
+    ...refusals.map(({ code, text }) => `- ${code}: ${text}`),
+    ...warnings.map(({ code, text }) => `- warning ${code}: ${text}`),
+  ].join('\n');
+}
+
+async function beforeSending({ before, network, json }: Before, { fetch, sleep }: HorizonIo): Promise<CliResult> {
+  try {
+    const result = await checkWithdrawal(before, { network, fetch, sleep });
+    const out = json ? printable(JSON.stringify(result, null, 2)) : withdrawalText(result);
+    return { code: result.ok ? 0 : 1, out };
+  } catch (error) {
+    const reason = messageOf(error).replaceAll(/\s+/g, ' ');
+    return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+  }
+}
+
 export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult> {
-  let asked: Request;
+  let asked: Request | Before;
   try {
     asked = request(args, io.now());
   } catch (error) {
     return usageError(error, MEMOS_USAGE);
   }
+  if ('before' in asked) return beforeSending(asked, io);
   try {
     const [account] = asked.accounts;
     if (asked.sendBack !== undefined && account !== undefined)
