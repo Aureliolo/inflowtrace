@@ -207,6 +207,16 @@ describe('approving on the main desk above the approver limit', () => {
     expect(desk.reads).toBe(before + 1);
   });
 
+  it('logs why a desk read failed', async () => {
+    vi.resetModules();
+    desk.down = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await open();
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(expect.any(TypeError));
+    });
+  });
+
   it('says where to look for a linked deposit that is not listed, under a banner in plain words', async () => {
     vi.useFakeTimers();
     vi.resetModules();

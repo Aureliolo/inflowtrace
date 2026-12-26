@@ -96,7 +96,8 @@ export async function relayOnce(
 function readPending(text: string | undefined): WatchState {
   try {
     return parseState(text ?? '{}');
-  } catch {
+  } catch (error) {
+    console.log(`pending burns: ${errorName(error)}`);
     return {};
   }
 }
@@ -105,7 +106,8 @@ function readList(text: string | undefined): string[] {
   try {
     const list: unknown = JSON.parse(text ?? '[]');
     return Array.isArray(list) ? list.filter((tx) => typeof tx === 'string') : [];
-  } catch {
+  } catch (error) {
+    console.log(`pending burns: ${errorName(error)}`);
     return [];
   }
 }
