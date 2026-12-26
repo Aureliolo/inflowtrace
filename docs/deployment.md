@@ -95,17 +95,21 @@ The admin of the main treasury is the `deployer` and its approver is the `approv
 
 ## Webhooks
 
-The one-minute run sends the Test mode treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them and the main treasury's events to your own system, set two Worker secrets and deploy:
+For your own pair, deploy it first, so that `data/deployments.json` names it. Then set four Worker secrets and deploy the Worker:
 
 ```sh
+npx wrangler secret put EVM_PRIVATE_KEY
+npx wrangler secret put STELLAR_SECRET_KEY
 npx wrangler secret put WEBHOOK_SECRET
 npx wrangler secret put WEBHOOK_URLS
 npm run deploy:relayer
 ```
 
-`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in [webhooks.md](webhooks.md). The fields of each event are in [reference.md](reference.md#webhook-events).
+`EVM_PRIVATE_KEY` and `STELLAR_SECRET_KEY` are the testnet keys the Worker relays with. `WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in [webhooks.md](webhooks.md). The fields of each event are in [reference.md](reference.md#webhook-events).
 
-The main treasury is read only while an endpoint is set. The first run ever sends nothing and notes the newest ledger, so earlier events are never sent. If you remove the endpoints and set them again later, events from the pause can still be sent. After a pause the Worker reads on from where it stopped and sends what it missed, at most 5 events a minute to each endpoint, for about 6 hours. What is still unsent then is lost, and the log says so. After a pause longer than the RPC keeps events, about 7 days, it starts at the oldest ledger the RPC holds and logs the ledgers lost, and their events are never sent. The Worker sends events only while `data/deployments.json` records a Test mode pair.
+A Worker with a Test mode pair also sends that treasury's events to your endpoints, and to its own `/webhook-receiver` route, which needs no webhook secret.
+
+The main treasury is read only while an endpoint is set. The first run ever sends nothing and notes the newest ledger, so earlier events are never sent. If you remove the endpoints and set them again later, events from the pause can still be sent. After a pause the Worker reads on from where it stopped and sends what it missed, at most 5 events a minute to each endpoint, for about 6 hours. What is still unsent then is lost, and the log says so. After a pause longer than the RPC keeps events, about 7 days, it starts at the oldest ledger the RPC holds and logs the ledgers lost, and their events are never sent.
 
 ## Test mode pair with two approvers
 

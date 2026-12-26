@@ -191,7 +191,7 @@ export function liveWebhooks(
       return [...test, ...main];
     },
     hooks,
-    targets: [builtIn, ...operators],
+    targets: [...(sandbox ? [builtIn] : []), ...operators],
     mainTreasury: config.deployments.treasury.id,
     now: () => Math.floor(Date.now() / 1000),
   };
