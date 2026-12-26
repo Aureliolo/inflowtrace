@@ -65,6 +65,8 @@ describe('test names in the invariants', () => {
     expect(lists).toHaveLength([...invariants.matchAll(/Tests?:/gu)].length);
     const named = lists.flatMap((list) => [...(list[1] ?? '').matchAll(/`([^`]+)`/gu)].map((m) => m[1] ?? ''));
     expect(named.filter((name) => !existing.has(name))).toEqual([]);
+    const all = ['contracts/receiver/src', 'contracts/treasury/src'].flatMap((folder) => sources(folder, '.rs'));
+    expect(all.join('\n')).not.toMatch(/#\[ignore/u);
   });
 });
 
