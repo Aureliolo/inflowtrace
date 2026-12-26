@@ -14,6 +14,7 @@ import { checkWithdrawal, isBlankMemo, paymentOf } from "./withdrawal.js";
 export const MEMOS_USAGE = 'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>], or inflowtrace memos --before-sending <address> [--memo <memo>] [--asset USDC|XLM] [--amount <n>] [--testnet] [--json]';
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
+const SHORT_PERIOD = "This period is under seven days, so fewer of a sender's memos are seen and an owner can be wrong.";
 function dayOf(text, option) {
     const time = Date.parse(`${text}T00:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(time) || !new Date(time).toISOString().startsWith(text))
@@ -153,6 +154,7 @@ async function read({ accounts, from, to, checkFrom, network, json }, io) {
     const readFrom = cut ? start : from;
     const since = cut ? start : day(from);
     const cursor = await ledger.cursorAt(to);
+    const warning = Date.parse(to) - Date.parse(from) < DEFAULT_DAYS * DAY_MS ? [SHORT_PERIOD] : [];
     const left = [];
     const rows = [];
     const odd = [];
@@ -178,6 +180,7 @@ async function read({ accounts, from, to, checkFrom, network, json }, io) {
             return JSON.stringify({ from, readFrom, to, checkFrom, accounts: tallies, total: sum }, null, 2);
         return [
             `Memos hidden from ${day(checkFrom)} up to ${day(to)}, history from ${since}.`,
+            ...warning,
             ...tallies.map((tally) => tallyText(tally.account, tally)),
             tallyText('Total', sum),
         ].join('\n');
@@ -186,6 +189,7 @@ async function read({ accounts, from, to, checkFrom, network, json }, io) {
         const unchecked = notCheckedText(left, { text: (text) => text, account: short, transaction: (hash) => hash });
         return [
             ...(cut ? [`Horizon keeps payments only from ${start}, so nothing before it was read.`] : []),
+            ...warning,
             listText(rows, since, to),
             ...oddText(odd, since, to),
             ...(unchecked ? [unchecked] : []),

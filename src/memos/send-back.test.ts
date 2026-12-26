@@ -310,8 +310,9 @@ describe('checking a refund', () => {
     };
     const { out } = await runMemos([POOL, '--send-back', HASH], fakeWorld(changes).io);
     expect(out).toContain(
-      'The sender used memo "402487233" after this deposit, maybe for a new order. Crediting that customer may be the better step. Ask first.',
+      'The sender used a memo after this deposit\nThe sender used memo "402487233" after this deposit, maybe for a new order. Crediting that customer may be the better step. Ask first.',
     );
+    expect(out).not.toContain('No sign against a refund');
   });
 
   it.each<[string, Sent[]]>([

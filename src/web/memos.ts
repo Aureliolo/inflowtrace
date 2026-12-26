@@ -7,6 +7,8 @@ import {
   CHECKING_TEXT,
   earlierText,
   EXAMPLES,
+  fieldErrorHtml,
+  firstRow,
   memosShellHtml,
   networkOf,
   PACE,
@@ -42,6 +44,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let panel: Panel | undefined;
   let selected: bigint | undefined;
   let detail = false;
+  let pickRow = false;
   const phone = matchMedia('(max-width: 860px)');
   const entry = detailEntry('memo');
   let checking = 0;
@@ -51,7 +54,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   };
   const draw = (asked = false): void => {
     if (!drawn) return;
-    const html = notice + bodyHtml(drawn, { selected, detail, panel });
+    const html = notice + bodyHtml(drawn, { selected, detail, panel, unpicked: pickRow });
     // Writing the same skeleton again reads its status out again.
     if (html === written) return;
     const body = byId('memo-body');
@@ -72,6 +75,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   };
   const find = (selector: string): HTMLElement | null => byId('memo-body').querySelector<HTMLElement>(selector);
   const select = (row: string): void => {
+    pickRow = false;
     selected = row === 'case' ? undefined : BigInt(row);
     detail = true;
     draw(true);
@@ -93,6 +97,12 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     byId('memo-status').textContent = statusText(read);
     if (!above && read.phase !== 'checking') say(saidText(read));
     redraw(byId('memo-strip'), stripHtml(read));
+    field.setAttribute('aria-invalid', String(read.phase === 'invalid'));
+    byId('memo-bad').innerHTML = fieldErrorHtml(read);
+    if (pickRow && read.phase === 'done') {
+      selected = firstRow(read);
+      pickRow = selected === undefined;
+    }
     draw();
   };
   const drawPanel = (token: bigint, html: string): void => {
@@ -133,6 +143,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (account !== shown) {
       selected = undefined;
       detail = false;
+      pickRow = latest > 1;
     }
     shown = account;
     for (const example of host.querySelectorAll<HTMLElement>('[data-memo-example]'))
