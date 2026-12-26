@@ -2,8 +2,8 @@ import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { formatExact } from '../recovery/format.ts';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
-import { notStarted, type CliResult } from '../result.ts';
-import { approverRefusal, loadApproved, ownApproval } from './refund.ts';
+import type { CliResult } from '../result.ts';
+import { openApproved } from './refund.ts';
 import { plainSettleError, recordedText, sentLine, type Settler } from './stellar.ts';
 
 export const CREDIT_USAGE =
@@ -22,35 +22,11 @@ export async function runCredit(args: string[], read: (path: string) => string, 
   } catch (error) {
     return usageError(error, CREDIT_USAGE);
   }
-  const { values, positionals } = options;
-  const [path] = positionals;
-  if (
-    path === undefined ||
-    positionals.length > 1 ||
-    values.tx === undefined ||
-    values.approvers === undefined ||
-    values.deposits === undefined
-  )
-    return { code: 2, out: `Usage: ${CREDIT_USAGE}` };
   let signed: string | undefined;
   try {
-    const approved = loadApproved(
-      path,
-      { stray: values.tx, approvers: values.approvers, deposits: values.deposits },
-      read,
-      'credit',
-    );
-    if ('code' in approved) return approved;
-    const { arrival } = approved;
-    let approver: string;
-    try {
-      approver = live.preflight({ evm: false });
-    } catch (error) {
-      return notStarted(error);
-    }
-    const decision = ownApproval(approved, approver);
-    const mismatch = approverRefusal(decision, approver);
-    if (mismatch !== undefined) return { code: 1, out: `Refused: ${mismatch}` };
+    const opened = openApproved('credit', options, CREDIT_USAGE, read, live);
+    if (opened.kind === 'stopped') return opened.result;
+    const { arrival, decision } = opened.approved;
     const { customerId } = decision;
     if (customerId === null) throw new Error('The credit names no customer.');
     const { hash, settled } = await live
