@@ -592,7 +592,7 @@ describe('names and marks', () => {
     }
   });
 
-  it('draws each network with its own mark, all six as a round disc', () => {
+  it('draws each network with its own mark, five as a round disc and OP as published', () => {
     const tiles = [...payHtml(view()).matchAll(/data-net="[^"]+"[^>]*>(<svg.*?<\/svg>)/g)].map((m) => m[1] ?? '');
     expect(tiles.map((svg) => /class="mark (\w+)"/.exec(svg)?.[1])).toEqual([
       'eth',
@@ -602,8 +602,8 @@ describe('names and marks', () => {
       'avax',
       'xlm',
     ]);
-    for (const svg of tiles) {
-      expect(svg).toMatch(/<circle [^>]*\br="(912|12|140)"|<rect [^>]*rx="408.5"/);
+    for (const [i, svg] of tiles.entries()) {
+      expect(svg).toMatch(i === 3 ? /<rect [^>]*rx="80"/ : /<circle [^>]*\br="(912|12|140)"/);
       expect(svg).not.toContain('<text');
     }
   });
@@ -1131,6 +1131,13 @@ describe('picking a network and paying by wallet', () => {
     expect(css).toContain(".co .netd .nets button[aria-pressed='true'] {\n    display: none;");
     expect(css).toContain('#said {\n  top: 0;');
     expect(html).toContain('Ethereum Sepolia<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button>');
+  });
+
+  it('keeps each network name on one line, with the check in the corner of its tile', () => {
+    const css = readFileSync(new URL('./pay.css', import.meta.url), 'utf8');
+    expect(css).toContain('grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));');
+    expect(css).toContain('white-space: nowrap;');
+    expect(css).toContain('.co .nets button .ic {\n  position: absolute;');
   });
 
   it('keeps the amount and address rows evenly padded beside the QR code', () => {
