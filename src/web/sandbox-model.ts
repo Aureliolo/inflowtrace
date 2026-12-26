@@ -1,23 +1,24 @@
 import type { DeskItem } from '../desk/items.ts';
 import { escapeHtml, when, type StrayItem } from '../desk/html.ts';
-import { chainLabel, formatRounded } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatRounded } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { Lookups } from '../scan/scan.ts';
 import { type Outcome, type StrayAction } from './actions.ts';
-import { approvalsOf, approvedBefore, ruleOf } from './approvals.ts';
+import { approvalsOf, approvedBefore, ruleOf, withVoteTx } from './approvals.ts';
 import { refundBadge, refundState } from './badges.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
-import { shortId } from './shared.ts';
+import { isStellarHash, isTxHash, shortId } from './shared.ts';
 import { DELAYED_AFTER } from './transit.ts';
 import { usdcText } from './test-payment.ts';
-import { displayAddress } from '../recovery/address.ts';
+import { displayAddress, sameAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/chains.ts';
 import { REFUND_WINDOW_LEDGERS } from '../worker/routes.ts';
 import {
   amountText,
+  burnTxOf,
   customerLabel,
   customerName,
   PQ_LABEL,
@@ -42,7 +43,7 @@ export const EXAMPLE_ID = 443n;
 
 export const SANDBOX_FULL =
   'Test mode already holds five open unmatched deposits, so it cannot take a payment to an unknown customer. ' +
-  'Settle one of them first, or pay a listed customer.';
+  'Settle one of them first, or clear the customer ID to pay a real one.';
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
@@ -53,7 +54,7 @@ export const emptyHtml = (): string =>
   `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
 
 export const SANDBOX_DISABLED =
-  'The Test mode key was disabled or ran out of test XLM. It is off until the operator restores it.';
+  'Test mode cannot settle anything right now. The other pages still work. Please try again later.';
 
 const DISABLED_KEY =
   /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
@@ -302,6 +303,53 @@ export function saveMine(storage: Pick<Storage, 'setItem'>, mine: ReadonlySet<st
   }
 }
 
+const FACTS_KEY = 'inflowtrace.test-facts';
+const FACTS_KEPT = 10;
+
+export interface TabFacts {
+  readonly paidTxs: Map<string, string>;
+  readonly voteTxs: Map<string, string>;
+  readonly approved: Map<string, Approval>;
+}
+
+export function loadFacts(storage: Pick<Storage, 'getItem'>): TabFacts {
+  const facts: TabFacts = { paidTxs: new Map(), voteTxs: new Map(), approved: new Map() };
+  try {
+    const stored: unknown = JSON.parse(storage.getItem(FACTS_KEY) ?? '[]');
+    for (const row of (Array.isArray(stored) ? stored : []).slice(-FACTS_KEPT)) {
+      const { deposit, paid, vote, tx, at, postQuantum, doneAt } = Object(row) as Record<string, unknown>;
+      if (typeof deposit !== 'string') continue;
+      if (typeof paid === 'string' && isTxHash(paid)) facts.paidTxs.set(deposit, paid);
+      if (typeof vote === 'string' && isStellarHash(vote)) facts.voteTxs.set(deposit, vote);
+      if (typeof tx !== 'string' || !isStellarHash(tx) || typeof at !== 'number') continue;
+      facts.approved.set(deposit, {
+        choice: { kind: 'refund' },
+        at,
+        postQuantum: postQuantum === true,
+        tx,
+        ...(typeof doneAt === 'number' && { doneAt }),
+      });
+    }
+  } catch {
+    return facts;
+  }
+  return facts;
+}
+
+export function saveFacts(storage: Pick<Storage, 'setItem'>, { paidTxs, voteTxs, approved }: TabFacts): void {
+  const deposits = [...new Set([...paidTxs.keys(), ...voteTxs.keys(), ...approved.keys()])].slice(-FACTS_KEPT);
+  const rows = deposits.map((deposit) => {
+    const approval = approved.get(deposit);
+    const { tx, at, postQuantum, doneAt } = approval?.choice.kind === 'refund' ? approval : {};
+    return { deposit, paid: paidTxs.get(deposit), vote: voteTxs.get(deposit), tx, at, postQuantum, doneAt };
+  });
+  try {
+    storage.setItem(FACTS_KEY, JSON.stringify(rows));
+  } catch {
+    return;
+  }
+}
+
 export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly PendingPayment[], now: number): void {
   const kept = pending
     .filter((payment) => !isLate(payment, now))
@@ -319,15 +367,12 @@ export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly
   }
 }
 
-const sourceOf = (item: DeskItem): string | undefined =>
-  item.links.find((l) => l.label.startsWith('Sent from'))?.value.toLowerCase();
-
 export function matchPending(
   pending: readonly PendingPayment[],
   deposits: readonly Deposit[],
   items: readonly DeskItem[] = [],
 ): Match[] {
-  const sources = new Map(items.map((item) => [item.deposit.txHash, sourceOf(item)]));
+  const sources = new Map(items.map((item) => [item.deposit.txHash, burnTxOf(item)?.toLowerCase()]));
   const free = deposits.filter((d) => d.sourceChain === CHAINS[PENDING_CHAIN].domain);
   return pending.map((payment) => {
     let at = free.findIndex((d) => sources.get(d.txHash) === payment.txHash.toLowerCase());
@@ -365,7 +410,7 @@ export function arrivedHtml(
     .filter(({ item, tx }) => item?.status !== 'stray' || (isOpenCard(item) && pinned.get(tx) !== 'settled'));
   const lineOf = ({ payment, item }: (typeof arrived)[number]): string =>
     item?.status === 'stray'
-      ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.`
+      ? `Unmatched: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.`
       : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`;
   const listed = arrived.filter(({ tx }) => tx !== open);
   const held = listed.some(({ item }) => item?.status === 'stray');
@@ -417,7 +462,7 @@ export const pendingHtml = (payment: PendingPayment, now: number, customers: rea
     `${escapeHtml(shortId(txHash))}</a>`;
   const lands =
     outcome === 'paid'
-      ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.`
+      ? `It will be credited to ${escapeHtml(customerName(BigInt(customerId), customers))}.`
       : 'It lands in Test mode unmatched.';
   return (
     `<div class="det pending" data-pending="${escapeHtml(txHash)}" tabindex="-1"><div class="det-h"><div><div class="amt">` +
@@ -657,7 +702,7 @@ export function noteRefund(
   else signedAt.set(tx, now);
 }
 
-function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] {
+function legRow(item: StrayItem, leg: RefundLeg, now: number, seenAt?: number): [string, string] {
   const link = (url: string, text: string): string =>
     `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
   const name = escapeHtml(chainLabel(item.deposit.sourceChain));
@@ -676,22 +721,25 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
     return [`Arrival on ${name}`, `Arrival could not be read just now. The refund was sent.${recipient}`];
   if (answer?.kind === 'foreign')
     return [
-      'Refund receive',
-      'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.',
+      'Refund arrival',
+      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
     ];
-  if (answer?.kind === 'received')
+  if (answer?.kind === 'received') {
+    const seen =
+      seenAt === undefined ? '' : ` Seen here at ${new Date(seenAt * 1000).toISOString().slice(11, 16)} UTC.`;
     return [
       `Arrived on ${name}`,
       answer.tx !== undefined && chain !== undefined
-        ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx))
-        : `Arrived.${recipient}`,
+        ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) + seen
+        : `Arrived.${recipient}${seen}`,
     ];
+  }
   if (leg.unarrived === false) return [`Arrival on ${name}`, `No arrival record.${recipient}`];
   if (isDelayed(leg, now))
     return [
       `Arrival on ${name}`,
       leg.checked === true
-        ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
+        ? `Later than the usual 5 minutes. We retry every minute, so check back shortly. ` +
           `The Stellar transaction shows the refund was sent.${recipient}`
         : 'Checking arrival',
     ];
@@ -791,6 +839,8 @@ export function testView(
     leg,
     elsewhere,
     now = 0,
+    paidTx,
+    voteTx,
   }: {
     config: WebConfig;
     treasury: Treasury;
@@ -803,6 +853,8 @@ export function testView(
     leg?: RefundLeg | undefined;
     elsewhere?: string | undefined;
     now?: number;
+    paidTx?: string | undefined;
+    voteTx?: string | undefined;
   },
 ): DecisionView {
   const { settled } = item.deposit.chain ?? {};
@@ -810,32 +862,43 @@ export function testView(
   const pq = pqSwitch ? config.deployments.pqApprover : undefined;
   const approvals = approval ? undefined : testApprovals(item.deposit, pq);
   const pqNeedsSecond = ruleOf(item.deposit, config.deployments, true).needsSecond;
-  return {
-    ...decisionView(item, {
-      customers: config.customers,
-      treasury,
-      issued,
-      history: pastDeposits(item, items),
-    }),
-    ...ruleOf(item.deposit, config.deployments),
-    ...(pqNeedsSecond !== undefined && { pqNeedsSecond }),
-    ...(approvals && { approvals }),
-    ...(pqSwitch && { pqSwitch }),
-    ...(saved === true && { saved }),
-    ...(noFunds === true && { noFunds }),
-    ...(unanswered === true && { approval: 'unanswered' as const }),
-    ...(approval && {
-      progress: progressOf(
-        item,
-        approval,
-        leg,
-        pq,
-        ruleOf(item.deposit, config.deployments, approval.postQuantum).needsSecond === true,
-        now,
-      ),
-    }),
-    ...(elsewhere !== undefined && settled && { progress: elsewhereProgress(settled, elsewhere, leg, now) }),
-  };
+  const view = decisionView(item, {
+    customers: config.customers,
+    treasury,
+    issued,
+    history: pastDeposits(item, items),
+    paidTx,
+  });
+  const leftover =
+    item.deposit.chain?.cctp !== undefined &&
+    sameAddress(item.deposit.sender, sandboxSender.address) &&
+    exactIfRounded(item.deposit.amount, view.amount.replaceAll(',', '')) !== undefined;
+  return withVoteTx(
+    {
+      ...view,
+      bothYours: true as const,
+      ...(leftover && { leftover: true as const }),
+      ...ruleOf(item.deposit, config.deployments),
+      ...(pqNeedsSecond !== undefined && { pqNeedsSecond }),
+      ...(approvals && { approvals }),
+      ...(pqSwitch && { pqSwitch }),
+      ...(saved === true && { saved }),
+      ...(noFunds === true && { noFunds }),
+      ...(unanswered === true && { approval: 'unanswered' as const }),
+      ...(approval && {
+        progress: progressOf(
+          item,
+          approval,
+          leg,
+          pq,
+          ruleOf(item.deposit, config.deployments, approval.postQuantum).needsSecond === true,
+          now,
+        ),
+      }),
+      ...(elsewhere !== undefined && settled && { progress: elsewhereProgress(settled, elsewhere, leg, now) }),
+    },
+    voteTx,
+  );
 }
 
 export function testCards(
@@ -945,14 +1008,20 @@ export function historyHtml(
     const tx = escapeHtml(txHash);
     const open = expanded.has(txHash);
     const url = STELLAR_EXPLORER + escapeHtml(settled.txHash);
-    const link = (text: string): string => `<a href="${url}" target="_blank" rel="noreferrer noopener">${text}</a>`;
+    const link = (text: string, href = url): string =>
+      `<a href="${href}" target="_blank" rel="noreferrer noopener">${text}</a>`;
     const leg = legs.get(txHash);
+    const chainName = chainOfDomain(item.deposit.sourceChain);
+    const arrival =
+      leg?.answer?.kind === 'received' && leg.answer.tx !== undefined && chainName !== undefined
+        ? escapeHtml(CHAINS[chainName].explorer + leg.answer.tx)
+        : undefined;
     const to =
       settled.kind === 'credit' && settled.customerId !== undefined
         ? `${escapeHtml(customerName(BigInt(settled.customerId), customers))}, `
         : '';
     const facts: [string, string][] = [
-      ...(leg ? [legRow(item, leg, now)] : []),
+      ...(leg ? [legRow(item, leg, now, approved.get(txHash)?.doneAt)] : []),
       [
         settled.kind === 'refund' ? refundState(leg, settled.at, now) : RESOLUTION[settled.kind],
         to + link(escapeHtml(shortId(settled.txHash))),
@@ -970,7 +1039,7 @@ export function historyHtml(
         ? refundBadge(refundState(leg, settled.at, now))
         : resolution({ ...item, deposit: { ...item.deposit, chain } })) +
       `<span class="muted">${settled.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: settled.at })} UTC`}</span>` +
-      link('View') +
+      link('View', arrival) +
       `<span class="muted dc-who">${escapeHtml(
         `${customerLabel(settled.customerId ?? item.deposit.hookCustomerId, customers)}, from ${shortId(displayAddress(item.deposit.sender))}`,
       )}</span>` +

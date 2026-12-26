@@ -13,7 +13,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
-import { approvedBefore, holdsVote, ruleOf, withApproval } from './approvals.ts';
+import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
@@ -106,6 +106,7 @@ import {
   control,
   focusHeading,
   initCopy,
+  initMenus,
   initExpand,
   initTheme,
   redraw,
@@ -119,7 +120,8 @@ const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let failed = false;
-let sandboxRefresh: (() => Promise<void>) | undefined;
+let sandboxRefresh: ((auto?: boolean) => Promise<void>) | undefined;
+let rereadAt = Date.now();
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
@@ -154,6 +156,7 @@ let openCard: ReturnType<typeof mountDecisionCard> | undefined;
 const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mountDecisionCard> }>();
 const opened = new Set<string>();
 const flights = new Map<string, Flight>();
+const voteTxs = new Map<string, string>();
 const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
 const failures = new Map<string, string>();
 const claims = new Map<string, ClaimRead>();
@@ -189,11 +192,12 @@ const { deployments } = config;
 byId('app').innerHTML = deskShell(VIEWS, sandboxed);
 initTheme();
 initCopy();
+initMenus();
 initExpand();
 mountPayLink(config, () => rows);
 
-const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
-const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
+const TESTNET = `${icon('flask')}Testnet. Test USDC, no real money.`;
+const MAINNET = `${icon('search')}Reads the real Stellar network. Sends nothing.`;
 
 function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
   if (value === undefined) element.removeAttribute('aria-current');
@@ -207,7 +211,7 @@ function paintNet(): void {
   byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
 }
 function paint(): void {
-  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
+  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
     section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
@@ -309,7 +313,7 @@ function showLinked(): void {
   const answered = failed || !isSaved(current);
   const found = openDeposit(tx);
   wanted = answered ? undefined : tx;
-  if (answered && !found) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+  if (answered && !found) byId('link-note').textContent = 'This deposit is not in the list. Try Find a deposit.';
 }
 
 function addressDeposit(tx: string): void {
@@ -358,7 +362,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
   const leg = watcher.legs.get(tx);
   if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
   const { paid, done } = groupDesk(desk.items);
-  return unmatchedView(item, {
+  const shownView = unmatchedView(item, {
     treasury: desk.treasury,
     customers: config.customers,
     issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
@@ -375,6 +379,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
     rule: ruleOf(item.deposit, config.deployments),
     approvers,
   });
+  return withVoteTx(shownView, voteTxs.get(tx));
 }
 
 const hooks: DecisionHooks = {
@@ -733,6 +738,7 @@ async function approve(action: StrayAction): Promise<void> {
     else if (flight) flight.doneAt = now();
   } else if (outcome.message === RECORDED) {
     flights.delete(tx);
+    if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
     const approver = { kind: 'stellar' as const, id: signer };
     current &&= {
       ...current,
@@ -1120,7 +1126,8 @@ const openTestCard = (): boolean => {
   return slot?.hidden === false && slot.dataset['over'] !== 'true';
 };
 const idle = idleClock(window);
-window.setInterval(() => {
+const rereadNow = (idleMs: number, returned = false): void => {
+  if (returned && Date.now() - rereadAt < REREAD_MS) return;
   const state = {
     hidden: document.hidden,
     view,
@@ -1128,12 +1135,19 @@ window.setInterval(() => {
     card: openTestCard(),
     dialog: document.querySelector('dialog[open]') !== null,
     reading: reading > 0,
-    idleMs: idle(),
+    idleMs,
   };
   if (!rereadDue(state)) return;
-  if (view === 'sandbox') void sandboxRefresh?.();
-  else if (!waits.skips()) void reread();
+  rereadAt = Date.now();
+  if (view === 'sandbox') void sandboxRefresh?.(returned);
+  else if (!(returned ? waits.waiting() : waits.skips())) void reread();
+};
+window.setInterval(() => {
+  rereadNow(idle());
 }, REREAD_MS);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) rereadNow(0, true);
+});
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });

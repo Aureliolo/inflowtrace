@@ -97,8 +97,14 @@ describe('refusalAdvice', () => {
   it.each([
     ['txBadSeq', 'The payment did not go through. Press Pay to try again.'],
     ['txTooLate', 'The payment did not go through. Press Pay to try again.'],
-    ['txInsufficientBalance', 'Your wallet needs a little XLM to pay the network fee.'],
-    ['opNoAccount', 'Your wallet needs a little XLM to pay the network fee.'],
+    [
+      'txInsufficientBalance',
+      "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.",
+    ],
+    [
+      'opNoAccount',
+      "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.",
+    ],
     ['txInsufficientFee', 'The payment did not go through. Press Pay to try again.'],
     [undefined, 'The payment did not go through. Press Pay to try again.'],
   ])('says in plain words what to do after %s', (code, text) => {
@@ -112,7 +118,7 @@ describe('walletAdvice', () => {
       'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.',
     );
     expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe(
-      'Your wallet holds too little USDC for this payment.',
+      'Your wallet has too little USDC. Add some, then press Pay.',
     );
     expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe(
       'HostError: Error(Contract, #4). Press Pay to try again.',

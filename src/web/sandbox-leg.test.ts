@@ -88,11 +88,11 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
-  it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
+  it('says it is later than usual, with a next step, once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1801);
     expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('Arriving on Ethereum Sepolia');
     expect(html).toContain(
-      'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ' +
+      'Later than the usual 5 minutes. We retry every minute, so check back shortly. ' +
         'The Stellar transaction shows the refund was sent.',
     );
     expect(html).not.toContain('>Delayed</span>');
@@ -145,10 +145,29 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('sepolia.etherscan.io/token/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238?a=0x');
   });
 
+  it('opens the arrival from the History row and says when the page saw it', () => {
+    const answered: RefundLeg = { ...leg, answer: { kind: 'received', tx: receive } };
+    const item = done(answered);
+    const { txHash } = item.deposit;
+    const html = historyHtml([item], {
+      treasury: config.treasury,
+      legs: new Map([[txHash, answered]]),
+      approved: new Map([
+        [txHash, { choice: { kind: 'refund' }, at: leg.sentAt, postQuantum: false, tx: burn, doneAt: leg.sentAt + 60 }],
+      ]),
+      expanded: new Set([txHash]),
+    });
+    expect(html).toMatch(new RegExp(`sepolia\\.etherscan\\.io/tx/${receive}"[^>]*>View</a>`));
+    expect(html).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
+    expect(html).toContain(`Seen here at ${new Date((leg.sentAt + 60) * 1000).toISOString().slice(11, 16)} UTC.`);
+  });
+
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });
-    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain('The relayer did not complete it');
+    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain(
+      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
+    );
     expect(legWaiting({ ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toBe(false);
   });
 });

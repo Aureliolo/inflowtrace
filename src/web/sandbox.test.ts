@@ -254,14 +254,14 @@ describe('the decision card on Test mode', () => {
     expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
     chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.card()).toContain('is booked to Alice Ltd');
+    expect(page.card()).toContain('will be credited to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
   });
 
   it('takes a 2.00 USDC deposit to the second key, which settles it on the same button', async () => {
     chain.limit = '15000000';
     const answers = [
-      { ok: false, message: RECORDED, signed: 'b'.repeat(64) },
+      { ok: false, message: RECORDED, signed: { hash: 'b'.repeat(64), url: 'https://example.org' } },
       { ok: true, hash: 'c'.repeat(64) },
     ];
     const sent: { postQuantum?: boolean }[] = [];
@@ -278,6 +278,8 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('1 of 2 approvals');
     expect(page.card()).toContain('checked disabled');
     expect(page.card()).not.toContain('did not go through');
+    expect(page.card()).toContain('Approve as second approver');
+    expect(page.card()).toContain(`/tx/${'b'.repeat(64)}"`);
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(sent.map((s) => s.postQuantum === true)).toEqual([false, true]);
@@ -289,7 +291,7 @@ describe('the decision card on Test mode', () => {
     [
       'a first approval',
       { ok: false, message: RECORDED },
-      'First approval recorded. A second approver must approve too.',
+      'First approval recorded. Press again as the second approver.',
     ],
     [
       'a refusal',
@@ -498,7 +500,9 @@ describe('the decision card on Test mode', () => {
     const first = await live(fetchFn, exact());
     await first.openSend();
     first.submit();
+    expect(first.byId('test-payment-cancel').textContent).toBe('Close');
     await vi.advanceTimersByTimeAsync(10);
+    expect(first.byId('test-payment-cancel').textContent).toBe('Cancel');
     expect(first.sent).toHaveBeenCalledTimes(1);
     expect((await live(never, exact())).top.innerHTML).toContain(txHash);
     vi.setSystemTime(Date.now() + 31 * 60_000);
@@ -725,9 +729,9 @@ describe('Test mode on saved data', () => {
     };
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.card()).toContain('Test mode cannot sign right now.');
+    expect(page.card()).toContain('Test mode cannot settle anything right now.');
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
-    expect(page.card()).not.toContain('Test mode cannot sign right now.');
+    expect(page.card()).not.toContain('Test mode cannot settle anything right now.');
   });
 
   it.each([
@@ -864,7 +868,7 @@ describe('a card the visitor is looking at', () => {
     remembered([], travelling(burn, '1'));
     const { page, arrive } = await reading(older);
     await arrive(mine);
-    expect(page.byId('sandbox-said').innerHTML).toContain('Held for review');
+    expect(page.byId('sandbox-said').innerHTML).toContain('Unmatched:');
     await arrive(settledNow(mine));
     expect(page.byId('sandbox-said').innerHTML).toBe('');
   });
@@ -1019,7 +1023,7 @@ describe('a card the visitor is looking at', () => {
     const note = page.byId('test-payment-refused');
     expect(note.innerHTML).toContain('Checking whether');
     await vi.advanceTimersByTimeAsync(4000);
-    expect(note.innerHTML).toContain('Still waiting for the test payment service');
+    expect(note.innerHTML).toContain('Still checking. This can take half a minute.');
     expect(note.innerHTML).not.toContain('Try again');
     await vi.advanceTimersByTimeAsync(13_000);
     expect(note.innerHTML).toBe('');
@@ -1080,12 +1084,12 @@ describe('a card the visitor is looking at', () => {
   it('keeps a card settled elsewhere in place until the next one is asked for', async () => {
     const { page, arrive } = await reading(older, other);
     await arrive(settledNow(older), other);
-    expect(page.card()).toContain('Settled in another tab');
+    expect(page.card()).toContain('Already settled');
     expect(page.card()).not.toContain('data-a="approve"');
     expect(page.card()).toContain('data-next');
     expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
     click(page, { next: '' });
-    expect(page.card()).not.toContain('Settled in another tab');
+    expect(page.card()).not.toContain('Already settled');
     expect(page.rest.innerHTML).not.toContain(`data-open="${other.deposit.txHash}"`);
     expect(page.card()).not.toContain('data-next');
   });
@@ -1093,7 +1097,7 @@ describe('a card the visitor is looking at', () => {
   it('offers no next deposit when no other one waits', async () => {
     const { page, arrive } = await reading(older);
     await arrive(settledNow(older));
-    expect(page.card()).toContain('Settled in another tab');
+    expect(page.card()).toContain('Already settled');
     expect(page.card() + page.rest.innerHTML).not.toContain('data-next');
   });
 

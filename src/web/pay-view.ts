@@ -108,7 +108,7 @@ const MARKS: Record<NetworkId, string> = {
 
 const TAB = 'target="_blank" rel="noreferrer noopener"';
 const faucetNote = (token: string, url: string): string =>
-  `Your wallet also needs a little ${token} for gas. <a href="${url}" ${TAB}>Get ${token}</a>`;
+  `Your wallet also needs a little ${token} for the network fee. <a href="${url}" ${TAB}>Get ${token}</a>`;
 const EVM_FAUCETS: Record<ChainName, string> = {
   'ethereum-sepolia': faucetNote('Sepolia ETH', 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia'),
   'base-sepolia': faucetNote('Base Sepolia ETH', 'https://www.alchemy.com/faucets/base-sepolia'),
@@ -164,13 +164,13 @@ const plannedFee = (v: PayView): bigint | undefined =>
   v.feeBps === undefined ? undefined : feeOf(toStellarUnits(v.amount), v.feeBps);
 
 function offer(v: PayView, method: Method): string {
-  if (v.network === 'stellar') return 'No fee, in seconds';
-  if (method === 'wallet') return 'No fee, 15 to 20 min';
+  if (v.network === 'stellar') return 'Arrives in seconds';
+  if (method === 'wallet') return 'Takes 15 to 20 min';
   const fee = plannedFee(v);
   if (v.part && fee !== 0n) return 'Under 5 min';
   const price =
     fee === 0n
-      ? 'No fee'
+      ? 'No transfer fee'
       : invoiced(v)
         ? 'Fee covered'
         : fee === undefined
@@ -257,7 +257,7 @@ function summary(v: PayView): string {
       : v.network === 'stellar'
         ? ''
         : row(
-            'Network fee',
+            'Transfer fee',
             p.received <= p.credited
               ? 'None'
               : invoiced(v) && p.loose === undefined
@@ -265,7 +265,7 @@ function summary(v: PayView): string {
                 : usdc(exactText(p.received - p.credited)),
           )
     : p.stage === 'waiting'
-      ? row('Network fee', planned(v, v.method).fee)
+      ? row('Transfer fee', planned(v, v.method).fee)
       : '';
   return (
     `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
@@ -421,7 +421,11 @@ function walletPane(v: PayView): string {
     (w.missing ? missingWallet(v) : '') +
     who +
     (short && w.balance !== undefined
-      ? alertNote('warn', 'alert', `Your wallet holds ${roundedDown(w.balance)} USDC, less than this payment.`)
+      ? alertNote(
+          'warn',
+          'alert',
+          `Your wallet holds ${roundedDown(w.balance)} USDC, less than this payment. Add USDC, then press Pay.`,
+        )
       : '') +
     (w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : '') +
     (w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : '') +
@@ -579,7 +583,7 @@ function notes(v: PayView, unfound: boolean): string {
     return (
       `<div class="res info">${icon('info')}<span>` +
       `<b>You sent ${exactText(p.received)} USDC and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
-      `amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
+      `amount${network === 'stellar' ? '' : ', less the transfer fee,'} is credited.</span></div>`
     );
   return '';
 }
@@ -600,7 +604,7 @@ function details(p: Progress, network: NetworkId, sourceTx: string | undefined):
         ...(p.burnKnown
           ? [
               ['Paid, exact', p.received],
-              ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
+              ['Transfer fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
             ]
           : []),
         ['Credited, exact', p.credited],

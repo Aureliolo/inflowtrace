@@ -115,6 +115,8 @@ describe('after a failed turn', () => {
       return minutes;
     };
     expect([gap(), gap(), gap(), gap(), gap()]).toEqual([1, 2, 4, 8, 8]);
+    waits.ran(false);
+    expect([waits.waiting(), waits.waiting()]).toEqual([true, true]);
     waits.ran(true);
     expect(waits.skips()).toBe(false);
     expect(gap()).toBe(1);

@@ -210,6 +210,24 @@ describe('approving on the main desk above the approver limit', () => {
     expect(desk.reads).toBe(before + 1);
   });
 
+  it('says where to look for a linked deposit that is not listed, under a banner in plain words', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    desk.down = true;
+    const byId = await open(`#unmatched/${'f'.repeat(64)}`);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(byId('link-note').textContent).toBe('This deposit is not in the list. Try Find a deposit.');
+    expect(byId('net').innerHTML).toContain('Testnet. Test USDC, no real money.');
+    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+  });
+
+  it('names the real Stellar network on the memo page', async () => {
+    vi.resetModules();
+    const byId = await open('#memos');
+    expect(byId('net').innerHTML).toContain('Reads the real Stellar network. Sends nothing.');
+    expect((document as unknown as { title: string }).title).toContain(' | Inflowtrace desk');
+  });
+
   it('asks about refunds again when the tab is shown again', async () => {
     vi.resetModules();
     await open();
@@ -329,15 +347,22 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     const byId = await open();
     expect(byId('app').innerHTML).toContain('<p>Public</p>');
     expect(byId('app').innerHTML).not.toContain('<h4');
+    expect(byId('app').innerHTML).toContain('title="Does not count Test mode deposits."');
+    expect(byId('app').innerHTML).toContain('Test mode deposits are not listed or counted here.');
   });
 
-  it('shows the first source read while a newer one is still out', async () => {
+  async function homeReadingSources() {
     vi.resetModules();
     desk.transits = [];
     const byId = await open('#home');
     await vi.waitFor(() => {
       expect(desk.transits).toHaveLength(1);
     });
+    return byId;
+  }
+
+  it('shows the first source read while a newer one is still out', async () => {
+    const byId = await homeReadingSources();
     hooks().lookAgain();
     await vi.waitFor(() => {
       expect(desk.transits).toHaveLength(2);
@@ -349,12 +374,7 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
   });
 
   it('keeps the newer source read when an older one answers last', async () => {
-    vi.resetModules();
-    desk.transits = [];
-    const byId = await open('#home');
-    await vi.waitFor(() => {
-      expect(desk.transits).toHaveLength(1);
-    });
+    const byId = await homeReadingSources();
     const [older] = desk.transits;
     hooks().lookAgain();
     await vi.waitFor(() => {
@@ -565,6 +585,21 @@ describe('the minute read on the Test mode page', () => {
     card.hidden = false;
     card.dataset['over'] = 'true';
     expect(reads()).toBe(1);
+  });
+
+  it('reads at once when the tab is shown again, however long it was idle', async () => {
+    await testMode();
+    const spied = document as unknown as { addEventListener: Mock<(type: string, listen: () => void) => void> };
+    vi.advanceTimersByTime(60 * 60_000);
+    desk.test.mockClear();
+    const show = (): void => {
+      for (const [type, listen] of spied.addEventListener.mock.calls) if (type === 'visibilitychange') listen();
+    };
+    show();
+    show();
+    vi.advanceTimersByTime(59_000);
+    show();
+    expect(desk.test.mock.calls).toEqual([[true]]);
   });
 
   it('makes no read while hidden, in a dialog or idle, and reads again after a pointer move', async () => {

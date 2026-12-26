@@ -14,7 +14,13 @@ export interface Approvals extends Held {
   readonly second: 'you' | 'other' | 'postQuantum' | 'stellar' | 'open';
   readonly against?: Held;
   readonly only?: true;
+  readonly tx?: string;
 }
+
+export const withVoteTx = <V extends { readonly approvals?: Approvals }>(view: V, tx: string | undefined): V =>
+  view.approvals && !view.approvals.against && tx !== undefined
+    ? { ...view, approvals: { ...view.approvals, tx } }
+    : view;
 
 const actionFor = (choice: RecordedChoice): StrayAction | undefined => {
   if (choice.kind === 'refund') return { kind: 'refund' };

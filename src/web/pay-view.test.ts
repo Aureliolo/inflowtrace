@@ -118,7 +118,7 @@ describe('waiting view', () => {
     expect(html).toContain(
       '<b>Only USDC on Ethereum Sepolia.</b> Money sent as another token, or on the wrong network, may not be credited.',
     );
-    expect(html).toContain('Your wallet also needs a little Sepolia ETH for gas.');
+    expect(html).toContain('Your wallet also needs a little Sepolia ETH for the network fee.');
     expect(html).toContain('Get Sepolia ETH');
     expect(html).not.toContain('Open in wallet');
   });
@@ -246,7 +246,7 @@ describe('wallet method', () => {
       expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
       expect(html).toContain('data-act="connect">Try again</button>');
       expect(html).not.toContain('class="how"');
-      expect(html).not.toContain('for gas');
+      expect(html).not.toContain('for the network fee');
       expect(html).not.toContain('metamask');
     }
     expect(stellar).toContain('https://varialwallet.com');
@@ -323,7 +323,7 @@ describe('an amount only the wallet can pay', () => {
   it('matches the fee and the time on the whole page to the wallet route', () => {
     const html = payHtml(view({ amount: '1.0005', feeBps: 1.3 }));
     expect(html).toContain('An amount under 1.001002 USDC can only be paid with Connect wallet.');
-    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=1.0005 USDC']));
+    expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=1.0005 USDC']));
     expect(html).toContain('receives it, about 15 to 20 minutes.');
     expect(html).not.toContain('usually under 5 minutes');
   });
@@ -434,7 +434,7 @@ describe('following the money', () => {
     );
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain(
-      '<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the network fee, is credited.',
+      '<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the transfer fee, is credited.',
     );
   });
 
@@ -445,11 +445,11 @@ describe('following the money', () => {
     expect(html).not.toContain('more than requested');
     expect(html).toContain('Northwind Supply credited 2.00004 USDC to your account.');
     expect(rows(html)).toEqual(
-      expect.arrayContaining(['Paid=2.00008 USDC', 'Network fee=0.00004 USDC', 'Credited=2.00004 USDC']),
+      expect.arrayContaining(['Paid=2.00008 USDC', 'Transfer fee=0.00004 USDC', 'Credited=2.00004 USDC']),
     );
     expect(
       rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ received: 20_000_400n, credited: 20_000_400n }) }))),
-    ).toEqual(expect.arrayContaining(['Network fee=None', 'Credited=2.00004 USDC']));
+    ).toEqual(expect.arrayContaining(['Transfer fee=None', 'Credited=2.00004 USDC']));
   });
 
   it('shows only the credited amount when the burn is not known here', () => {
@@ -462,7 +462,7 @@ describe('following the money', () => {
     };
     const shown = rows(payHtml(view({ progress: unknown })));
     expect(shown).toContain('Credited=1.998998 USDC');
-    expect(shown.filter((r) => r.startsWith('Paid') || r.startsWith('Network fee'))).toEqual([]);
+    expect(shown.filter((r) => r.startsWith('Paid') || r.startsWith('Transfer fee'))).toEqual([]);
   });
 
   it('warns against paying again when delayed', () => {
@@ -507,7 +507,7 @@ describe('who pays the fee', () => {
 
   it('says the shop covers it on an invoice link, and that its whole amount is credited', () => {
     const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01 }));
-    expect(rows(html)).toContain(`Network fee=Covered by ${MERCHANT_NAME}`);
+    expect(rows(html)).toContain(`Transfer fee=Covered by ${MERCHANT_NAME}`);
     expect(rows(html)).toContain('To be credited=1.100022 USDC in full');
     expect(html).toContain('Fee covered, under 5 min');
     expect(html).not.toContain('Up to');
@@ -517,7 +517,7 @@ describe('who pays the fee', () => {
   it('keeps saying so once credited', () => {
     const progress = credited({ received: 11_000_220n, credited: 10_990_200n, burnKnown: true });
     expect(rows(payHtml(view({ customerId: '43', amount: '1.100022', progress })))).toContain(
-      `Network fee=Covered by ${MERCHANT_NAME}`,
+      `Transfer fee=Covered by ${MERCHANT_NAME}`,
     );
   });
 
@@ -575,7 +575,7 @@ describe('transfer fee', () => {
   it('says nothing about covering on a top-up, or when the arrival alone reached the amount', () => {
     const topUp = payHtml(view({ progress: credited(fee) }));
     expect(topUp).not.toContain('covers');
-    expect(rows(topUp).some((r) => r.startsWith('Network fee='))).toBe(true);
+    expect(rows(topUp).some((r) => r.startsWith('Transfer fee='))).toBe(true);
     for (const progress of [credited(), credited({ stage: 'overpaid' })])
       expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).not.toContain('covers');
   });
@@ -660,7 +660,7 @@ describe('order summary', () => {
     expect(scan).toEqual([
       'Description=Amount',
       'Account top-up=2.00 USDC',
-      'Network fee=Up to 0.001002 USDC',
+      'Transfer fee=Up to 0.001002 USDC',
       'To be credited=At least 1.998998 USDC',
       'Reference=Customer ' + customerId,
     ]);
@@ -670,46 +670,46 @@ describe('order summary', () => {
 
   it('says Calculating until the rate arrives and bounds both figures when only the cap is known', () => {
     expect(rows(payHtml(view()))).toEqual(
-      expect.arrayContaining(['Network fee=Calculating', 'To be credited=Calculating']),
+      expect.arrayContaining(['Transfer fee=Calculating', 'To be credited=Calculating']),
     );
     expect(rows(payHtml(view({ feeBps: 10 })))).toEqual(
-      expect.arrayContaining(['Network fee=Up to 0.002 USDC', 'To be credited=At least 1.998 USDC']),
+      expect.arrayContaining(['Transfer fee=Up to 0.002 USDC', 'To be credited=At least 1.998 USDC']),
     );
   });
 
   it('reads a zero fee as no fee, with the full amount and no fee note', () => {
     const html = payHtml(view({ feeBps: 0, network: 'avalanche-fuji' }));
-    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+    expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=2.00 USDC']));
     expect(html).not.toContain('Amount must be above zero');
     expect(html).not.toContain('comes out of your payment');
-    expect(html).toContain('No fee, under 5 min');
+    expect(html).toContain('No transfer fee, under 5 min');
   });
 
   it('shows no fee and the full amount on the standard route and on Stellar', () => {
     for (const html of [payHtml(view({ method: 'wallet' })), payHtml(view({ network: 'stellar' }))])
-      expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+      expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=2.00 USDC']));
   });
 
   it('shows paid, fee and credited at one precision with the exact figures in Details, and no fee for a plain Stellar payment', () => {
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(
       expect.arrayContaining([
         'Paid=2.00 USDC',
-        'Network fee=0.001002 USDC',
+        'Transfer fee=0.001002 USDC',
         'Credited=1.998998 USDC',
         'Paid, exact=2.00 USDC',
-        'Network fee, exact=0.001002 USDC',
+        'Transfer fee, exact=0.001002 USDC',
         'Credited, exact=1.998998 USDC',
       ]),
     );
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(
       expect.arrayContaining([
         'Paid=2.00 USDC',
-        'Network fee=0.105 USDC',
+        'Transfer fee=0.105 USDC',
         'Credited=1.895 USDC',
-        'Network fee, exact=0.105 USDC',
+        'Transfer fee, exact=0.105 USDC',
       ]),
     );
-    expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Network fee</dt>');
+    expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Transfer fee</dt>');
   });
 });
 
@@ -728,10 +728,10 @@ describe('the method cards', () => {
       [...html.matchAll(/<small>([^<]*)<\/small><\/span><\/button>/g)].map((m) => m[1] ?? '');
     expect(cards(payHtml(view({ feeBps: 5.01 })))).toEqual([
       'Up to 0.001002 USDC fee, under 5 min',
-      'No fee, 15 to 20 min',
+      'Takes 15 to 20 min',
     ]);
     expect(cards(payHtml(view()))[0]).toBe('Small fee, under 5 min');
-    expect(cards(payHtml(view({ network: 'stellar' })))).toEqual(['No fee, in seconds', 'No fee, in seconds']);
+    expect(cards(payHtml(view({ network: 'stellar' })))).toEqual(['Arrives in seconds', 'Arrives in seconds']);
   });
 
   it('says under the cards that the fee leaves the credit short of the amount, on the scan route only', () => {
@@ -860,7 +860,7 @@ describe('a payment sent from this page', () => {
     const html = sent();
     expect(html).toContain('On its way to ' + MERCHANT_NAME);
     expect(html).toContain('<span class="badge-i info">');
-    expect(html).not.toContain('<dt>Network fee</dt>');
+    expect(html).not.toContain('<dt>Transfer fee</dt>');
     expect(html).not.toContain('class="res warn"');
   });
 
@@ -1128,13 +1128,13 @@ describe('picking a network and paying by wallet', () => {
 
   it('says when the wallet holds too little and disables Pay', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.2') } }));
-    expect(html).toContain('Your wallet holds 1.20 USDC, less than this payment.');
+    expect(html).toContain('Your wallet holds 1.20 USDC, less than this payment. Add USDC, then press Pay.');
     expect(html).toContain('data-act="pay" aria-disabled="true">');
   });
 
   it('rounds the balance down, never up to the amount it cannot pay', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.998998') } }));
-    expect(html).toContain('Your wallet holds 1.99 USDC, less than this payment.');
+    expect(html).toContain('Your wallet holds 1.99 USDC, less than this payment. Add USDC, then press Pay.');
     expect(html).toContain(', 1.99 USDC <a');
   });
 

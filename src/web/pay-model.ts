@@ -616,7 +616,7 @@ export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sen
 
 const NO_TRUSTLINE = 'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.';
 
-const TOO_LITTLE_USDC = 'Your wallet holds too little USDC for this payment.';
+const TOO_LITTLE_USDC = 'Your wallet has too little USDC. Add some, then press Pay.';
 
 const RETRY = 'The payment did not go through. Press Pay to try again.';
 
@@ -625,7 +625,7 @@ export function refusalAdvice(code: string | undefined): string {
     case 'txInsufficientBalance':
     case 'txNoAccount':
     case 'opNoAccount':
-      return 'Your wallet needs a little XLM to pay the network fee.';
+      return "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.";
     default:
       return RETRY;
   }
