@@ -295,6 +295,7 @@ describe('checking a refund', () => {
       asset_issuer: DEFAULT.usdcIssuer,
       balance: '0',
       limit: '100',
+      buying_liabilities: '0',
       is_authorized: true,
     };
     const changes = {
