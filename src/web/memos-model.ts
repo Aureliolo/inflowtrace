@@ -324,7 +324,7 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
   const unsigned = unsignedOf(result, account, network, now);
   return (
     head +
-    passLines(result, network)
+    passLines(result, network, 1)
       .map((text) => line(escapeHtml(text)))
       .join('') +
     `<dl class="kv">${fields.join('')}</dl>` +

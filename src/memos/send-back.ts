@@ -1,6 +1,7 @@
 import { Account, Asset, Memo, Operation, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS } from '../cctp.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import { formatUsdc, UNIT } from '../recovery/usdc.ts';
 import {
   asksForMemo,
@@ -252,7 +253,7 @@ export const headingOf = (result: SendBack): string => {
 export function passLines(
   { deposit, owner }: Extract<SendBack, { ok: true }>,
   network: Network,
-  possibleFrom = 0,
+  possibleFrom = STEADY_FROM,
 ): string[] {
   const lines = [
     `The sender's account exists and can receive ${deposit.asset}. It does not ask for a memo.`,
