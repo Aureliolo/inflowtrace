@@ -5,7 +5,7 @@ import { parse, usageError } from '../live/args.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { parseApprovals, parseApprovers, suggestionsJson } from './approve.ts';
 import { exportDecisions } from './export.ts';
-import { parseCustomers, parseDeposits } from './load.ts';
+import { named, parseCustomers, parseDeposits } from './load.ts';
 
 export const RECOVER_USAGE =
   'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>] [--approvals <file> --approvers <file>] [--csv <out.csv>] [--deployments <file>]';
@@ -56,11 +56,13 @@ export function runRecover(
     return { code: 2, out: `--approvals and --approvers go together, and --csv needs them.\nUsage: ${RECOVER_USAGE}` };
   }
   try {
-    const { customers, treasury } = parseCustomers(read(customersPath));
+    const customersFile = read(customersPath);
+    const { customers, treasury } = named(customersPath, () => parseCustomers(customersFile));
     const approvals = values.approvals === undefined ? [] : parseApprovals(read(values.approvals));
     const approvers = values.approvers === undefined ? [] : parseApprovers(read(values.approvers));
+    const depositsFile = read(depositsPath);
     const items = deskItems({
-      deposits: parseDeposits(read(depositsPath)),
+      deposits: named(depositsPath, () => parseDeposits(depositsFile)),
       records: [],
       customers,
       treasury: { ...treasury, ownAccounts },

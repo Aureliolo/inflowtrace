@@ -314,3 +314,11 @@ describe('rankCandidates for a steady sender', () => {
     expect(choice).toEqual({ kind: 'credit', customerId: 777n });
   });
 });
+
+describe('rankCandidates for a text memo with leading zeros', () => {
+  it('names the customer with that ID as a likely owner', () => {
+    const [top] = rankCandidates(exceptionOf({ memo: { type: 'text', value: '00258' } }), [alice, bob], []);
+    expect([top?.customerId, top?.kinds]).toEqual([258n, ['exactId']]);
+    expect(top?.evidence).toEqual(['The memo "00258" is this customer\'s issued id, but it is not an id memo.']);
+  });
+});
