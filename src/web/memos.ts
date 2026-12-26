@@ -40,6 +40,9 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let notice = '';
   let written = '';
   let panel: Panel | undefined;
+  let selected: bigint | undefined;
+  let detail = false;
+  const phone = matchMedia('(max-width: 860px)');
   let checking = 0;
   const say = (text: string): void => {
     const said = byId('memo-said');
@@ -47,11 +50,33 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   };
   const draw = (): void => {
     if (!drawn) return;
-    const html = notice + bodyHtml(drawn, panel);
+    const html = notice + bodyHtml(drawn, { selected, detail, panel });
     // Writing the same skeleton again reads its status out again.
     if (html === written) return;
+    const body = byId('memo-body');
+    // A pressed row must still be there when the click lands.
+    if (body.matches(':active')) {
+      addEventListener('pointerup', () => setTimeout(draw), { once: true });
+      return;
+    }
     written = html;
-    redraw(byId('memo-body'), html);
+    redraw(body, html);
+  };
+  const find = (selector: string): HTMLElement | null => byId('memo-body').querySelector<HTMLElement>(selector);
+  const select = (row: string): void => {
+    selected = row === 'case' ? undefined : BigInt(row);
+    detail = true;
+    draw();
+    if (!phone.matches) return;
+    find('.det:not([hidden]) [data-memo-back]')?.focus({ preventScroll: true });
+    find('.memo-split')?.scrollIntoView();
+  };
+  const back = (): void => {
+    detail = false;
+    draw();
+    const row = find(`[data-memo-row="${String(selected ?? 'case')}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'center' });
   };
   const show = (read: MemoRead, above = ''): void => {
     drawn = read;
@@ -92,7 +117,13 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   const open = async (account: string, again = false): Promise<void> => {
     latest += 1;
     const mine = latest;
+    if (account !== shown) {
+      selected = undefined;
+      detail = false;
+    }
     shown = account;
+    for (const example of host.querySelectorAll<HTMLElement>('[data-memo-example]'))
+      example.setAttribute('aria-pressed', String(example.dataset['memoExample'] === account));
     panel = undefined;
     written = '';
     const network = networkOf(account);
@@ -129,6 +160,23 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     }
     const token = target.closest<HTMLElement>('[data-memo-check]')?.dataset['memoCheck'];
     if (token !== undefined) void check(BigInt(token));
+    const row = target.closest<HTMLElement>('[data-memo-row]')?.dataset['memoRow'];
+    if (row !== undefined) select(row);
+    if (target.closest('[data-memo-back]')) back();
+  });
+  host.addEventListener('keydown', (event) => {
+    const { key, target } = event;
+    if ((key !== 'ArrowDown' && key !== 'ArrowUp') || !(target instanceof HTMLElement)) return;
+    const from = target.closest<HTMLElement>('[data-memo-row]')?.dataset['memoRow'];
+    if (from === undefined) return;
+    event.preventDefault();
+    const rows = [...byId('memo-body').querySelectorAll<HTMLElement>('[data-memo-row]')];
+    const at = rows.findIndex((row) => row.dataset['memoRow'] === from);
+    const next = rows[at + (key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    next.focus();
+    const row = next.dataset['memoRow'];
+    if (row !== undefined && !phone.matches) select(row);
   });
   const [[, first]] = EXAMPLES;
   field.value = first;

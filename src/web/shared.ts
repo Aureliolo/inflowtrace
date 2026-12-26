@@ -206,6 +206,8 @@ const MARKS = [
   'data-method',
   'data-memo-check',
   'data-memo-retry',
+  'data-memo-row',
+  'data-memo-back',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 

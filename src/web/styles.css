@@ -2147,10 +2147,6 @@ details.dt pre {
   display: none;
 }
 
-#memo-body .show-sm a {
-  white-space: nowrap;
-}
-
 .memo-form input {
   flex: 1;
   min-width: 0;
@@ -3709,5 +3705,183 @@ tr:has(.xb) {
 
   .dc-sw input::after {
     transition: none;
+  }
+}
+
+#memo-strip .strip {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.memo-form [aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.memo-split {
+  overflow: clip;
+  scroll-margin-top: 60px;
+}
+
+.memo-split .memo-group {
+  display: flex;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.memo-split .row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'amount when badge' 'why why why';
+  align-items: center;
+  min-height: 45px;
+  padding-block: var(--s2);
+  scroll-margin-top: 60px;
+}
+
+.memo-split .row > .amt {
+  grid-area: amount;
+  font-size: var(--t-md);
+}
+
+.memo-split .row > .when {
+  grid-area: when;
+  font-size: var(--t-sm);
+}
+
+.memo-split .row > .badge {
+  grid-area: badge;
+  justify-self: end;
+}
+
+.memo-split .row > .why {
+  grid-area: why;
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.memo-split .why .wide {
+  display: none;
+}
+
+.memo-split :is(.memo-note, .rows-skel ~ .res, .list > .res) {
+  margin: var(--s3) var(--s4);
+}
+
+.memo-split .det h3 {
+  margin: 0;
+}
+
+.memo-split .det p {
+  margin: var(--s1) 0 0;
+}
+
+.memo-pays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+}
+
+.memo-pays li {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr) auto;
+  gap: 2px var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.memo-pays li:nth-child(2) {
+  background: var(--warn-bg);
+  color: var(--warn);
+  padding-inline: var(--s2);
+}
+
+.memo-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.memo-result .kv {
+  align-self: stretch;
+}
+
+.memo-own summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.memo-own summary b {
+  color: var(--head);
+}
+
+@media (width >= 861px) {
+  .memo-split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .memo-split .det {
+    position: sticky;
+    top: 60px;
+  }
+}
+
+@media (width >= 1101px) {
+  .memo-split .row {
+    grid-template-columns: minmax(7.5em, auto) 3.5em minmax(0, 1fr) auto;
+    grid-template-areas: 'amount when why badge';
+  }
+
+  .memo-split .row > .why {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .memo-split .why .next {
+    display: none;
+  }
+
+  .memo-split .why .wide {
+    display: inline;
+  }
+}
+
+@media (width <= 860px) {
+  #memo-strip .strip {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  #memo-strip .cell {
+    padding: var(--s3);
+  }
+
+  #memo-strip .cell:nth-child(2) {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+
+  #memo-strip .cell:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .memo-pays li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .memo-pays li > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 }
