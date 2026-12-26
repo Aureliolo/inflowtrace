@@ -458,7 +458,13 @@ describe('the refund glue in the sandbox page', () => {
   it('remembers when a refund of unknown result was signed and tracks nothing yet', () => {
     const { seen, track } = tracked();
     const signedAt = new Map<string, number>();
-    noteRefund(card, { ok: false, message: 'late', signed: { hash: burn, url: 'u' } }, signedAt, track, 500);
+    noteRefund(
+      card,
+      { ok: false, kind: 'failed', message: 'late', signed: { hash: burn, url: 'u' } },
+      signedAt,
+      track,
+      500,
+    );
     expect(seen).toEqual([]);
     expect(signedAt.get(card)).toBe(500);
   });

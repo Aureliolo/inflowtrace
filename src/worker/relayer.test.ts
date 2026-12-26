@@ -740,7 +740,7 @@ describe('the scheduled relayer', () => {
     await namespaceGate(namespace).claim(false, 'payment');
     await hour();
     expect(refund).toHaveBeenCalled();
-    refund.mockResolvedValueOnce({ ok: false, message: 'No answer.', unanswered: true });
+    refund.mockResolvedValueOnce({ ok: false, kind: 'unanswered', message: 'No answer.', unanswered: true });
     await hour();
     expect(await namespaceGate(namespace, APPROVER_LOCK).claim(false, 'settle')).toBe(false);
     log.mockRestore();
