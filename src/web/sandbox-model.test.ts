@@ -31,6 +31,7 @@ import {
   waitingRowHtml,
   type Approval,
   type Pins,
+  type RefundLeg,
 } from './sandbox-model.ts';
 import { perform } from './actions.ts';
 import { formatRounded } from '../recovery/format.ts';
@@ -361,6 +362,7 @@ describe('the sandbox desk', () => {
       config,
       treasury: config.treasury,
       issued: ['7', '43'],
+      now: 1_797_380_000,
     };
     const past = (c: string) => stray({ txHash: tx(c) }, { kind: 'credit', customerId: '43', txHash: tx('b') });
     const waiting = stray({ txHash: tx('2'), hookCustomerId: 443n, amount: 13_500_000n });
@@ -374,7 +376,9 @@ describe('the sandbox desk', () => {
     });
     const done = stray({ txHash: tx('5') }, { kind: 'refund', txHash: tx('b') });
     const settled = exampleOf([done], { ...facts, items: [done] });
-    expect(settled).toMatchObject({ state: 'settled', outcome: 'Refunded' });
+    expect(settled).toMatchObject({ state: 'settled', outcome: 'Refund sent' });
+    const legs = new Map([[tx('5'), { answer: { kind: 'received' } } as unknown as RefundLeg]]);
+    expect(exampleOf([done], { ...facts, items: [done], legs })).toMatchObject({ outcome: 'Refunded' });
     expect(settled.state === 'settled' && settled.url.endsWith(tx('b'))).toBe(true);
     expect(exampleOf([], { ...facts, items: [] })).toEqual({ state: 'none' });
   });

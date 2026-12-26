@@ -333,6 +333,8 @@ export function mountSandbox(
       treasury: table,
       issued: known,
       items,
+      legs,
+      now: nowSeconds(),
     });
     onExample(example, () => {
       if (example.state !== 'waiting') return;

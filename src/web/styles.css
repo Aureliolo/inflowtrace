@@ -1914,10 +1914,6 @@ details.dt pre {
   font-variant-numeric: tabular-nums;
 }
 
-.ifig + .ifig {
-  margin-top: var(--s3);
-}
-
 .cbox {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
@@ -2408,10 +2404,6 @@ tr:has(.xb) {
   min-height: 20px;
 }
 
-.strip > .cell:only-child {
-  grid-column: 1 / -1;
-}
-
 .seg button:first-child {
   border-radius: 5px 0 0 5px;
 }
@@ -2457,15 +2449,6 @@ tr:has(.xb) {
   left: auto;
   right: 0;
   transform: none;
-}
-
-.bars .none {
-  align-self: center;
-  margin: 0 auto;
-  padding: 0 var(--s3);
-  text-align: center;
-  color: var(--muted);
-  font-size: var(--t-sm);
 }
 
 .menu [aria-current] .cnt {

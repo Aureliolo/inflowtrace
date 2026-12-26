@@ -934,6 +934,8 @@ export function exampleOf(
     treasury,
     issued,
     items,
+    legs,
+    now,
   }: {
     pinned: ReadonlyMap<string, unknown>;
     approved: ReadonlyMap<string, Approval>;
@@ -941,6 +943,8 @@ export function exampleOf(
     treasury: Treasury;
     issued: readonly string[];
     items: readonly DeskItem[];
+    legs?: ReadonlyMap<string, RefundLeg>;
+    now: number;
   },
 ): Example {
   const { current, done } = testCards(cards, pinned, undefined, limitOf(config.deployments));
@@ -966,7 +970,10 @@ export function exampleOf(
     return {
       state: 'settled',
       amount: amountText(item, treasury),
-      outcome: `${RESOLUTION[settled.kind]}${to}`,
+      outcome:
+        settled.kind === 'refund'
+          ? refundState(legs?.get(item.deposit.txHash), settled.at, now)
+          : `${RESOLUTION[settled.kind]}${to}`,
       url: STELLAR_EXPLORER + settled.txHash,
     };
   }

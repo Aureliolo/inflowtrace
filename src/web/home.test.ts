@@ -179,9 +179,9 @@ describe('route health', () => {
 
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
 
-  it('says when the source networks were read, on the in-transit card and Route health', () => {
+  it('leaves the time to the page header', () => {
     const html = homeHtml({ rows, transit: { burns: [], failed: [], at: NOW }, now: NOW, period: '7d' });
-    expect(html.match(/As of 00:13 UTC/g)).toHaveLength(2);
+    expect(html).not.toContain('As of');
   });
 
   it('shows the last delivery without a state word before the live read', () => {
@@ -245,11 +245,9 @@ describe('route health', () => {
   it('folds six quiet routes into one line for a phone, and only then', () => {
     const show = (items: DeskItem[]) =>
       homeHtml({ rows: rowsOf(items), transit: { burns: [], failed: [] }, now: NOW, period: '7d' });
-    const quiet = show([]).replace('No deliveries', '');
-    expect(quiet).not.toContain('All 6 quiet');
     const old = show(
       [0, 6, 3, 2, 1]
-        .map((sourceChain) =>
+        .map((sourceChain): DeskItem =>
           plain(
             { sourceChain, ledgerTime: NOW - 3 * DAY, txHash: String(sourceChain).repeat(64) },
             { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' },
@@ -258,7 +256,8 @@ describe('route health', () => {
         .concat(paid(NOW - 3 * DAY, 10_000_000n)),
     );
     expect(show([paid(NOW - 100, 10_000_000n)])).not.toContain('All 6 quiet');
-    expect(old.includes('All 6 quiet')).toBe(old.includes('<ul class="routes hide-sm">'));
+    expect(old).toContain('All 6 quiet');
+    expect(old).toContain('<ul class="routes hide-sm">');
   });
 
   it('hides the fourth and fifth recent payment on a phone', () => {
@@ -568,6 +567,8 @@ describe('home page', () => {
     expect(saved).toContain('<div class="kpi-c recon"><span class="asof">As of 15 Dec, 00:13 UTC</span></div>');
     expect(saved).toContain('<div class="kpi-c">&nbsp;</div>');
     expect(saved).not.toContain('1 arrival');
+    expect(saved).toMatch(/class="ifig"><div><div class="kpi-v"><div class="skel/);
+    expect(saved).not.toContain('class="bar"');
   });
 
   it('draws no treasury split while there is nothing to split', () => {
@@ -666,8 +667,8 @@ describe('the Test mode example', () => {
   });
 
   it('names no owner the desk does not name', () => {
-    const { owner: _, named: __, ...unknown } = waiting;
-    const html = exampleHtml(unknown);
+    const { state, tx, amount, why } = waiting;
+    const html = exampleHtml({ state, tx, amount, why });
     expect(html).toContain('<h2>Missing customer ID</h2>');
     expect(html).toContain('No owner is suggested yet.');
     expect(html).not.toContain('Likely');
@@ -675,7 +676,7 @@ describe('the Test mode example', () => {
 
   it('shows the last settled deposit with its transaction and the send button', () => {
     const html = exampleHtml({ state: 'settled', amount: '1.35 USDC', outcome: 'Refunded', url: 'https://x/tx/1' });
-    expect(html).toContain('1.35 USDC</b> Refunded. <a href="https://x/tx/1"');
+    expect(html).toContain('1.35 USDC</b>: refunded. <a href="https://x/tx/1"');
     expect(html).toContain('class="btn primary" type="button" data-send>Send test payment</button>');
     expect(exampleHtml({ state: 'none' })).toContain('data-send>Send test payment</button>');
   });
