@@ -29,9 +29,9 @@ export function unlessNewMemos(found: Owner, { transactions: { size }, memos: di
 }
 
 export function overBar(found: Owner): Owner {
-  const { answer, earlier, memos, historyCutOffAt } = found;
+  const { answer, earlier, memos, withoutMemo = 0, historyCutOffAt } = found;
   if (answer !== 'possible' || earlier >= STEADY_FROM) return found;
-  return { answer: 'unnamed', earlier, memos, ...(historyCutOffAt !== undefined && { historyCutOffAt }) };
+  return { answer: 'unnamed', earlier, memos, withoutMemo, ...(historyCutOffAt !== undefined && { historyCutOffAt }) };
 }
 
 export function ownerFrom(
@@ -42,7 +42,7 @@ export function ownerFrom(
   account: History = historyOf(deposits),
 ): Owner {
   const seen = [...deposits, ...(sent?.payments ?? [])].filter(
-    (d) => d.token < deposit.token && d.sender === deposit.sender,
+    (d) => d.token < deposit.token && d.sender === deposit.sender && d.hash !== deposit.hash,
   );
   const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
   return unlessNewMemos(ownerOf(historyOf(seen), cutOffAt), account);
