@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from './atomic-write.ts';
+import { withFileLock, writeFileAtomic } from './atomic-write.ts';
 import { depositFactoriesOf, parseDeployments, receiversOf, treasuriesOf } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
@@ -21,11 +21,12 @@ export interface Io {
   live: (deploymentsPath?: string) => Live;
   now: () => Date;
   say: (line: string) => void;
+  lock?: typeof withFileLock;
 }
 
 function readText(path: string): string {
   try {
-    return readFileSync(path, 'utf8');
+    return readFileSync(path, 'utf8').replace(/^\u{FEFF}/u, '');
   } catch (error) {
     const missing = (error as { code?: unknown }).code === 'ENOENT';
     throw new Error(missing ? `There is no file named ${path}.` : `The file ${path} cannot be read.`, { cause: error });
@@ -38,6 +39,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   return {
     read,
     write: writeFileAtomic,
+    lock: withFileLock,
     env,
     exec: realExec,
     ...netIo,
@@ -109,7 +111,7 @@ const COMMANDS: Record<string, Command<Io>> = {
         'whose history names older deployments. Defaults to data/deployments.json.',
       '--html <out.html>  Also write a self-contained review page.',
       '--decisions <out.json>  Also write the suggested decisions for approve to read.',
-      '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid or not approved yet. Needs --approvers.',
+      '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid, disagreed or not approved yet. Needs --approvers.',
       '--approvers <file>  The public keys that may approve.',
       '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.',
     ],

@@ -1,12 +1,16 @@
 import type { Approver, DeskItem } from '../desk/items.ts';
-import type { Choice, Decision, Stray } from './decide.ts';
-import { big, chain, fields, list, text } from './load.ts';
+import { verify, type Choice, type Decision, type Stray } from './decide.ts';
+import { big, chain, fields, list, parsed, text } from './load.ts';
 import { REASONS, SETTLED_KINDS, type Reason, type SettledKind } from './types.ts';
 
 interface Suggestion {
   readonly stray: Stray;
   readonly suggested: Choice;
+  readonly noCctp: boolean;
 }
+
+export const noCctpRefusal = (txHash: string): string =>
+  `The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Only payout can move this money: inflowtrace payout --deposit ${txHash} --deposits <scan.json> --amount <usdc> --to <address>`;
 
 export const json = (value: unknown): string =>
   JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
@@ -29,6 +33,8 @@ export function suggestionsJson(items: readonly DeskItem[], customerIds: readonl
             reason: item.exception.reason,
             candidates: item.candidates.map((c) => c.customerId),
             suggested: item.choice,
+            ...(item.deposit.chain && !item.deposit.chain.cctp && { noCctp: true }),
+            ...(item.disagreement !== undefined && { disagreement: item.disagreement }),
           },
         ]
       : [],
@@ -41,7 +47,9 @@ export function parseSuggestions(source: string): {
   strays: Suggestion[];
   settled: { txHash: string; kind: SettledKind }[];
 } {
-  const file = fields(JSON.parse(source), 'The decisions file');
+  const file = fields(parsed(source), 'The decisions file');
+  if (!Array.isArray(file['strays']))
+    throw new Error('This is not a decisions file from recover --decisions: it has no strays list.');
   const reasons = Object.keys(REASONS);
   return {
     customerIds: list(file['customerIds'], 'customerIds').map((id) => big(id, 'customer id')),
@@ -71,6 +79,7 @@ export function parseSuggestions(source: string): {
           kind === 'credit'
             ? { kind, customerId: big(suggested['customerId'], 'customerId') }
             : { kind: kind === 'refund' || kind === 'hold' ? kind : 'review' },
+        noCctp: s['noCctp'] === true,
       };
     }),
   };
@@ -111,13 +120,40 @@ export function choiceText({ kind, customerId, refundTo }: Decision): string {
   return kind === 'refund' ? `a refund to ${String(refundTo)}` : kind;
 }
 
+export function standingApproval(approvals: readonly Decision[], approvers: readonly Approver[], txHash: string) {
+  const listed = approvals.filter((d) => approvers.some((a) => a.publicKey === d.decidedBy));
+  const decision = newestApproval(listed, txHash) ?? newestApproval(approvals, txHash);
+  const latest = approvers.flatMap(
+    (a) =>
+      newestApproval(
+        listed.filter((d) => d.decidedBy === a.publicKey),
+        txHash,
+      ) ?? [],
+  );
+  const other = decision && latest.find((d) => choiceText(d) !== choiceText(decision));
+  const damaged = latest.find((d) => (d === decision || d === other) && !verify(d, d.decidedBy));
+  const disagreement =
+    decision && other && !damaged
+      ? `The approvers disagree: ${decision.decidedBy} chose ${choiceText(decision)}, ${other.decidedBy} chose ${choiceText(other)}. The refund and credit commands refuse until they agree. One of them must approve again with --replace.`
+      : undefined;
+  return { decision, latest, damaged, disagreement };
+}
+
+function entries(source: string, key: string): unknown[] {
+  const found = fields(parsed(source), `The ${key} file`)[key];
+  if (!Array.isArray(found)) throw new Error(`This is not an ${key} file: it has no ${key} list.`);
+  return found as unknown[];
+}
+
 export function parseApprovals(source: string): Decision[] {
-  return list(fields(JSON.parse(source), 'The approvals file')['approvals'], 'approvals').map(parseDecision);
+  return entries(source, 'approvals').map(parseDecision);
 }
 
 export function parseApprovers(source: string): Approver[] {
-  return list(fields(JSON.parse(source), 'The approvers file')['approvers'], 'approvers').map((value) => {
-    const a = fields(value, 'approver');
-    return { name: text(a['name'], 'approver name'), publicKey: text(a['publicKey'], 'approver publicKey') };
-  });
+  return entries(source, 'approvers')
+    .map((value) => {
+      const a = fields(value, 'approver');
+      return { name: text(a['name'], 'approver name'), publicKey: text(a['publicKey'], 'approver publicKey') };
+    })
+    .filter((a, i, all) => all.findIndex((o) => o.publicKey === a.publicKey) === i);
 }

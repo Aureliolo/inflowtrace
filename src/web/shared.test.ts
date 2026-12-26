@@ -6,6 +6,7 @@ import {
   focusHeading,
   initCopy,
   initMenus,
+  onLatest,
   redraw,
   rpcFetch,
   untilDrawn,
@@ -21,6 +22,20 @@ afterEach(() => {
 describe('csvText', () => {
   it('starts with a byte order mark, so that a spreadsheet reads umlauts', () => {
     expect([...new TextEncoder().encode(csvText(['Name'], [['Zürich']]))].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
+  });
+});
+
+describe('onLatest', () => {
+  it('works again when a newer view arrived while it was working', async () => {
+    let shown = 'older read';
+    const [from, result] = await onLatest(
+      () => shown,
+      (view) => {
+        shown = 'newer read';
+        return Promise.resolve(`arranged ${view}`);
+      },
+    );
+    expect([from, result]).toEqual(['newer read', 'arranged newer read']);
   });
 });
 

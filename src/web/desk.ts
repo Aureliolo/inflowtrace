@@ -108,6 +108,7 @@ import {
   initMenus,
   initExpand,
   initTheme,
+  onLatest,
   redraw,
   untilDrawn,
 } from './shared.ts';
@@ -837,11 +838,13 @@ async function loadApprovals(input: HTMLInputElement): Promise<void> {
     approvals = parseApprovals(await file.text());
     approvalsVersion += 1;
     const before = current?.items ?? [];
-    if (current) {
-      current = {
-        ...current,
-        items: await arrange(current.deposits, config, { approvals, approvers, ...(!isSaved(current) && { lookup }) }),
-      };
+    const shown = current;
+    if (shown) {
+      const [view, items] = await onLatest(
+        () => current ?? shown,
+        (from) => arrange(from.deposits, config, { approvals, approvers, ...(!isSaved(from) && { lookup }) }),
+      );
+      current = { ...view, items };
       show(current);
     }
     note.className = 'res';

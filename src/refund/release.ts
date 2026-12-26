@@ -3,7 +3,7 @@ import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
-import { parseDeposits } from '../recovery/load.ts';
+import { parseDeposits, readAs } from '../recovery/load.ts';
 import { formatExact } from '../recovery/format.ts';
 import { messageOf, notStarted, type CliResult } from '../result.ts';
 import { plainSettleError, recordedText, sentLine, type Settler } from './stellar.ts';
@@ -46,7 +46,7 @@ export async function runRelease(args: string[], read: (path: string) => string,
     signed = hash;
   };
   try {
-    const known = parseDeposits(read(deposits));
+    const known = readAs(read, deposits, parseDeposits);
     const found = [];
     for (const stray of strays) {
       const deposit = known.find((d) => d.txHash === stray);
@@ -115,7 +115,7 @@ export async function runPayout(args: string[], read: (path: string) => string, 
   const units = parseUnits(amount, STELLAR_DECIMALS);
   let found;
   try {
-    found = parseDeposits(read(deposits)).find((d) => d.txHash.toLowerCase() === deposit.toLowerCase());
+    found = readAs(read, deposits, parseDeposits).find((d) => d.txHash.toLowerCase() === deposit.toLowerCase());
   } catch (error) {
     return { code: 1, out: `Refused: ${messageOf(error)}` };
   }
@@ -136,7 +136,7 @@ export async function runPayout(args: string[], read: (path: string) => string, 
     const { hash, settled } = await live.releaseClient().releaseUnrecorded(units, to, deposit.toLowerCase(), (h) => {
       signed = h;
     });
-    if (!settled) return { code: 0, out: recordedText('Payout transaction', hash) };
+    if (!settled) return { code: 0, out: recordedText('Payout transaction', hash, 'runs this same command') };
     return {
       code: 0,
       out: `Paid out ${amount} USDC for deposit ${deposit} to ${to}.\n${hashLine('Payout transaction', hash)}`,
