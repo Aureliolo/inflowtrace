@@ -358,7 +358,7 @@ const isNetwork = (value: unknown): value is NetworkId =>
 
 export const SESSION_TTL_MS = 60 * 60_000;
 
-export const SESSION_PREFIX = 'inflowtrace-pay:';
+const SESSION_PREFIX = 'inflowtrace-pay:';
 
 export const sessionKey = (treasury: string, customerId: string, amount: string, invoice?: string): string =>
   `${SESSION_PREFIX}${treasury}:${customerId}:${amount}${invoice ? `:${invoice}` : ''}`;
