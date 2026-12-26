@@ -18,7 +18,7 @@ function run(source: string, ...args: string[]): string {
   return execFileSync(process.execPath, [file, ...args], { encoding: 'utf8' }).trim();
 }
 
-describe('the guard as a package', () => {
+describe('the guard and the memo checks as a package', () => {
   beforeAll(() => {
     mkdirSync(scratch, { recursive: true });
   });
@@ -85,7 +85,18 @@ console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' +
     expect(bare.filter((name) => name.startsWith('viem'))).toEqual([]);
   });
 
-  it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {
+  it('checks a refund when imported as inflowtrace/memos, and refuses bad input before any read', () => {
+    const source = `
+import { checkSendBack } from 'inflowtrace/memos';
+globalThis.fetch = async () => new Response('{}', { status: 404 });
+const found = await checkSendBack({ account: process.argv[2], hash: 'ab'.repeat(32) }, { network: 'testnet' });
+const bad = await checkSendBack({ account: 'G', hash: 'ab' }).catch((error) => error.name);
+console.log(found.code, bad);
+`;
+    expect(run(source, account)).toBe('unread TypeError');
+  });
+
+  it('exposes only the guard and memos subpaths, so the CLI and web app stay out of reach', () => {
     const source = "import('inflowtrace/guard').then(() => import('inflowtrace')).catch((e) => console.log(e.code));";
     expect(run(source)).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
   });

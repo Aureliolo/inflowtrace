@@ -6,6 +6,7 @@
     "src/web/pay.ts",
     "src/web/deposit.ts",
     "src/guard/index.ts",
+    "src/memos/index.ts",
     "pages/functions/**/*.ts"
   ],
   "project": ["src/**/*.ts", "test/**/*.ts", "pages/**/*.ts"],
