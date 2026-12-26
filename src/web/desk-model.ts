@@ -91,15 +91,19 @@ async function recounted(
   return all;
 }
 
+interface LoadOptions {
+  rpcUrl?: string | undefined;
+  signed?: Signed | undefined;
+  snapshot?: readonly Deposit[];
+  recentLedgers?: number | undefined;
+  lookups?: Lookups | undefined;
+  fromLedger?: number;
+}
+
 export async function loadDesk(
   fetchFn: RpcFetch,
   config: WebConfig,
-  rpcUrl: string = TESTNET_RPC,
-  signed?: Signed,
-  snapshot: readonly Deposit[] = [],
-  recentLedgers?: number,
-  lookups?: Lookups,
-  fromLedger?: number,
+  { rpcUrl = TESTNET_RPC, signed, snapshot = [], recentLedgers, lookups, fromLedger }: LoadOptions = {},
 ): Promise<DeskView> {
   const { deployments, treasury } = config;
   const read = await scan(fetchFn, {
@@ -160,7 +164,7 @@ export async function readNewer(
   signed?: Signed,
 ): Promise<{ view: DeskView; changed: boolean }> {
   const from = view.latestLedger - OVERLAP;
-  const next = await loadDesk(fetchFn, config, undefined, signed, view.deposits, undefined, undefined, from);
+  const next = await loadDesk(fetchFn, config, { signed, snapshot: view.deposits, fromLedger: from });
   return {
     view: { ...next, fromLedger: view.fromLedger, unread: view.unread ?? false },
     changed: !sameDeposits(view.deposits, next.deposits),
