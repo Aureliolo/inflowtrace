@@ -7,6 +7,7 @@ import type * as Model from './desk-model.ts';
 import type * as SandboxModel from './sandbox-model.ts';
 import type * as Unmatched from './unmatched.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
+import { FakeElement, elementsById } from './testing.ts';
 
 interface Desk {
   hooks: unknown;
@@ -108,27 +109,9 @@ vi.mock('./desk-model.ts', async (original) => {
   };
 });
 
-class Fake {
-  innerHTML = '';
-  textContent = '';
-  value = '';
-  hidden = false;
+class Fake extends FakeElement {
   disabled = false;
-  dataset: Record<string, string> = {};
   classList = { toggle: vi.fn(), contains: () => false };
-  children: Fake[] = [];
-  private readonly found = new Map<string, Fake>();
-  get firstElementChild(): Fake {
-    return this.querySelector('first');
-  }
-  querySelector(selector: string): Fake {
-    const child = this.found.get(selector) ?? new Fake();
-    this.found.set(selector, child);
-    return child;
-  }
-  querySelectorAll(): Fake[] {
-    return [];
-  }
   addEventListener = vi.fn();
   removeAttribute = vi.fn();
   blur = vi.fn();
@@ -145,14 +128,12 @@ class Fake {
 const media = { matches: false, addEventListener: vi.fn() };
 
 async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
-  const elements = new Map<string, Fake>();
-  const byId = (id: string): Fake => {
-    const found = elements.get(id) ?? new Fake();
-    if (id === 'strays-open')
-      found.children = found.children.length > 0 ? found.children : [new Fake(), new Fake(), new Fake()];
-    elements.set(id, found);
-    return found;
-  };
+  const byId = elementsById(() => new Fake());
+  const split = new Fake();
+  split.children = [new Fake()];
+  const strays = byId('strays-open');
+  strays.children = [new Fake(), new Fake(), split];
+  strays.holds('.det-wrap', new Fake());
   for (const name of ['Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement'])
     vi.stubGlobal(name, Fake);
   vi.stubGlobal('window', {
@@ -473,8 +454,8 @@ describe('where the keyboard and the screen reader are left', () => {
     const button = new Fake();
     found({ 'button#connect': button });
     page().activeElement = button;
+    const again = byId('wal').holds('button, a', new Fake());
     fire(byId('wal'), 'click', pressed('button#connect'));
-    const again = byId('wal').querySelector('button, a');
     await vi.waitFor(() => {
       expect(again.focus).toHaveBeenCalled();
     });

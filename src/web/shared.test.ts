@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyHtml, debounce, focusHeading, initCopy, initMenus, redraw, rpcFetch, untilDrawn } from './shared.ts';
+import { FakeElement } from './testing.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
@@ -84,15 +85,10 @@ describe('initCopy', () => {
 
   const copied = async (): Promise<{ textContent: string }> => {
     const box = { textContent: '' };
-    class Button {
-      dataset = { copy: 'x' };
-      innerHTML = '';
-      textContent = '';
+    class Button extends FakeElement {
+      override dataset = { copy: 'x' };
       closest(): this {
         return this;
-      }
-      querySelector(): null {
-        return null;
       }
     }
     let click: (event: { target: unknown }) => void = () => undefined;
@@ -212,14 +208,15 @@ describe('untilDrawn', () => {
 });
 
 describe('redraw', () => {
-  class Node {
-    hidden: boolean;
+  class Node extends FakeElement {
+    override hidden: boolean;
     open = false;
     scrollLeft = 0;
     parentElement: { closest: () => Node | undefined; querySelector: (selector: string) => Node | null } | null = null;
     readonly tagName: string;
     private readonly attributes: Map<string, string>;
     constructor(tagName: string, attributes: string) {
+      super();
       this.tagName = tagName;
       this.attributes = new Map(
         [...attributes.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)].map(([, name = '', value = '']) => [name, value]),
