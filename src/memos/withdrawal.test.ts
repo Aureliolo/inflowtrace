@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FORWARDERS } from '../guard/check.ts';
 import { muxedContractAddress } from '../strkey.ts';
+import { runMemos } from './cli.ts';
 import type { AccountRecord, GetFetch, Listing } from './horizon.ts';
-import { address, answer } from './send-back.fake.ts';
+import { address, answer, fakeWorld } from './send-back.fake.ts';
 import { checkWithdrawal, type Withdrawal } from './withdrawal.ts';
 
 interface Recorded {
@@ -131,5 +132,47 @@ describe('checking a withdrawal', () => {
 
   it.each([{ amount: '1,5' }, { amount: '1.00000001' }, { asset: 'EURC' }])('throws for %j', async (asked) => {
     await expect(check(binance, asked as unknown as Partial<Withdrawal>)).rejects.toThrow(TypeError);
+  });
+});
+
+describe('memos --before-sending', () => {
+  const run = (to: Recorded, extra: string[] = [], changes: World = {}) => {
+    const { options } = net({ account: to.account, listing: to.listing, ...changes });
+    return runMemos(['--before-sending', to.address, ...extra], { ...fakeWorld().io, ...options });
+  };
+
+  it('exits 0 when clear and 1 when refused, with the codes', async () => {
+    expect(await run(kraken, ['--memo', '7', '--amount', '25'])).toEqual({
+      code: 0,
+      out: 'Clear: no reason found to hold this payment.',
+    });
+    const refused = await run(kraken);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toMatch(/^Refused: do not send this payment\.\n- MEMO_REQUIRED: StellarExpert lists/);
+    expect((await run(binance)).out).toContain('\n- warning EXCHANGE_WITHOUT_MEMO_TAG: ');
+  });
+
+  it('prints the result as JSON', async () => {
+    const { out } = await run(kucoin, ['--asset', 'XLM', '--json']);
+    expect(JSON.parse(out)).toMatchObject({ ok: false, refusals: [{ code: 'MEMO_REQUIRED' }], warnings: [] });
+  });
+
+  it('says so in its own words when a read fails', async () => {
+    const { code, out } = await run(binance, [], { failing: 'directory' });
+    expect(code).toBe(2);
+    expect(out).toBe('The lookup failed and nothing was confirmed: StellarExpert did not answer.');
+  });
+
+  it.each([
+    [['--before-sending']],
+    [['--before-sending', address(1), address(2)]],
+    [['--before-sending', address(1), '--from', '2026-12-01']],
+    [['--before-sending', address(1), '--asset', 'EURC']],
+    [['--before-sending', address(1), '--amount', '-1']],
+    [[address(1), '--memo', '7']],
+  ])('is a usage error for %j', async (args) => {
+    const { code, out } = await runMemos(args, fakeWorld().io);
+    expect(code).toBe(2);
+    expect(out).toContain('Usage: inflowtrace memos');
   });
 });
