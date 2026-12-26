@@ -53,7 +53,7 @@ export const emptyHtml = (): string =>
   `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
 
 export const SANDBOX_DISABLED =
-  'Test mode cannot send or settle anything right now. The other pages still work. Please try again later.';
+  'Test mode cannot settle anything right now. The other pages still work. Please try again later.';
 
 const DISABLED_KEY =
   /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;

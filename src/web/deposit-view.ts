@@ -104,13 +104,13 @@ function headline(state: State): [Tone, IconName, string, string] {
         'info',
         'info',
         'No arrival with this Stellar hash',
-        `A Stellar hash works only once the payment has arrived. Or paste the hash from the network you paid on, with 0x in front: ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
+        `A Stellar hash works only once the payment has arrived. Or paste the hash, with 0x in front, from the network you paid on: ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
       ];
     case 'swept':
       return [
         'info',
         'clock',
-        'Moved on, on its way to Stellar',
+        'Left the deposit address, on its way to Stellar',
         'It has left the deposit address and not arrived yet.',
       ];
     case 'confirming':
@@ -332,7 +332,7 @@ const WAITING: readonly State['kind'][] = [
 ];
 
 const SWEPT =
-  '<p class="muted">Your transfer reached the deposit address and was swept. A sweep moves all the address holds.</p>';
+  '<p class="muted">Your transfer reached the deposit address and moved on to Stellar. Everything the address held moved together, so the amount can be higher than yours.</p>';
 
 const MORE =
   '<p class="muted">This transaction holds more than one payment to this business. This page shows only one of them.</p>';

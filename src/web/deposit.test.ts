@@ -154,7 +154,7 @@ describe('the lookup', () => {
     const html = resultHtml(await lookUp(reads(real()), config, 'a'.repeat(64), []));
     expect(html).toContain('No arrival with this Stellar hash');
     expect(html).toContain(
-      'Or paste the hash from the network you paid on, with 0x in front: Ethereum Sepolia, Base Sepolia',
+      'Or paste the hash, with 0x in front, from the network you paid on: Ethereum Sepolia, Base Sepolia',
     );
   });
 

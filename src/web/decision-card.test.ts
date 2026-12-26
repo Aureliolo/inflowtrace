@@ -86,7 +86,7 @@ function read(view: DecisionView, ui: DecisionUi = { picked: defaultPick(view), 
 
 type Row = [string, DecisionView, DecisionUi | undefined, string, string | undefined, string | undefined, boolean];
 
-const checked = 'Checked. 1.35 USDC is credited to Alice Ltd. Cannot be undone.';
+const checked = 'Checked. 1.35 USDC will be credited to Alice Ltd. Cannot be undone.';
 const pickOne = 'Pick one. It is checked before anything is sent.';
 
 const STATES: Row[] = [
@@ -197,7 +197,7 @@ const STATES: Row[] = [
     '1 of 2, you are the second',
     { ...strong, approvals: { ...approvals, second: 'you' } },
     undefined,
-    'Checked. If you approve, 1.35 USDC is credited to Alice Ltd. Cannot be undone.',
+    'Checked. If you approve, 1.35 USDC will be credited to Alice Ltd. Cannot be undone.',
     ALICE,
     'Approve credit',
     false,
@@ -224,7 +224,7 @@ const STATES: Row[] = [
     'a second approver needed',
     { ...strong, needsSecond: true },
     undefined,
-    'Checked. 1.35 USDC is credited to Alice Ltd. A second approver must agree.',
+    'Checked. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -233,7 +233,7 @@ const STATES: Row[] = [
     'a second approver needed by the post-quantum key alone',
     { ...strong, needsSecond: false, pqNeedsSecond: true, pqSwitch: true },
     { picked: ALICE, check: OK, postQuantum: true },
-    'Checked with the Stellar test key. 1.35 USDC is credited to Alice Ltd. A second approver must agree.',
+    'Checked with the Stellar test key. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -251,7 +251,7 @@ const STATES: Row[] = [
     'another customer picked',
     strong,
     { picked: 'credit:7', check: OK },
-    'Checked. 1.35 USDC is credited to Bob GmbH. Cannot be undone.',
+    'Checked. 1.35 USDC will be credited to Bob GmbH. Cannot be undone.',
     'credit:7',
     'Approve credit',
     false,
@@ -269,7 +269,7 @@ const STATES: Row[] = [
     'out of funds',
     { ...strong, noFunds: true },
     { picked: ALICE },
-    'Test mode cannot sign right now. It is off until the operator restores it.',
+    'Test mode cannot settle anything right now. Please try again later.',
     ALICE,
     'Approve credit',
     true,

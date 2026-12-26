@@ -518,7 +518,7 @@ describe('the sandbox desk', () => {
     });
     expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
     expect(SANDBOX_DISABLED).toContain(
-      'Test mode cannot send or settle anything right now. The other pages still work. Please try again later.',
+      'Test mode cannot settle anything right now. The other pages still work. Please try again later.',
     );
   });
 
@@ -557,7 +557,7 @@ describe('the arrival of a test payment', () => {
     expect(fresh).toEqual([tx('f')]);
   });
 
-  it('says it arrived and is held for review, with the reason, when the deposit is a stray', () => {
+  it('says it arrived and is unmatched, with the reason, when the deposit is a stray', () => {
     const item = landed(999n, 'f');
     const { html } = arrivedHtml(matchPending([strayPayment], [item.deposit]), [item], config.treasury);
     expect(html).toMatch(/Arrived\. Unmatched: 1\.00 USDC\. /);

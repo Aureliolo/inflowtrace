@@ -308,7 +308,7 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
     return line(
       'warn',
       'lock',
-      `This deposit needs the account ${escapeHtml(wallet.accepted)}. Switch to it in Varial, then connect again.`,
+      `This deposit needs the account ${escapeHtml(wallet.accepted)}. Switch to it in Varial, then press the wallet button at the top.`,
     );
   if (wallet.kind === 'outsider')
     return line(
@@ -337,7 +337,7 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
   const goes =
     id === undefined
       ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
-      : `${view.amount} USDC is credited to ${escapeHtml(nameOf(view, id))}.`;
+      : `${view.amount} USDC will be credited to ${escapeHtml(nameOf(view, id))}.`;
   const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
 }
@@ -371,8 +371,7 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
       'alert',
       `The approvals could not be read, so approving is off. ${linkButton('look', 'Look again')}`,
     );
-  if (view.noFunds)
-    return line('warn', 'alert', 'Test mode cannot sign right now. It is off until the operator restores it.');
+  if (view.noFunds) return line('warn', 'alert', 'Test mode cannot settle anything right now. Please try again later.');
   if (view.claimFault && !ui.touched)
     return line('warn', 'alert', escapeHtml(claimLine(view.claimFault.reason, view.claimFault.customerId)));
   if (view.wallet) return walletStatus(view.wallet);
@@ -596,7 +595,7 @@ function stepsHtml(view: DecisionView, now: number): string {
   if (progress.tx !== undefined)
     sent.push(external({ hash: progress.tx, url: STELLAR_EXPLORER + progress.tx }, 'View transaction', 'tx'));
   const unsent = !done && progress.tx === undefined;
-  const arrived = refund ? 'Arrived' : 'Booked';
+  const arrived = refund ? 'Arrived' : 'Credited';
   return (
     '<ol class="dc-steps" aria-label="Progress">' +
     stepHtml(unsent ? 'active' : 'done', 'Sent', sent) +
