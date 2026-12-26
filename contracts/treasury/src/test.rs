@@ -217,7 +217,7 @@ impl Fixture {
             .all()
             .filter_by_contract(&self.treasury.address)
             .events()
-            .contains(&event.to_xdr(&self.env, &self.treasury.address))
+            == [event.to_xdr(&self.env, &self.treasury.address)]
     }
 
     fn balance(&self, of: &Address) -> i128 {
@@ -255,6 +255,11 @@ fn a_refund_burns_the_arrival_amount_from_the_treasury_to_the_burner() {
             max_fee: 0,
             min_finality_threshold: FINALITY_STANDARD,
         }
+    );
+    assert_eq!(
+        token::TokenClient::new(&f.env, &f.usdc)
+            .allowance(&f.treasury.address, &f.messenger.address),
+        0
     );
 }
 
@@ -641,6 +646,10 @@ fn a_payout_leaves_recorded_strays_and_paid_arrivals_whole() {
     f.release(2, &other).unwrap();
     assert_eq!(f.balance(&other), 200);
     assert_eq!(f.balance(&f.treasury.address), 0);
+    let open: i128 = f.env.as_contract(&f.treasury.address, || {
+        f.env.storage().instance().get(&Key::Open).unwrap()
+    });
+    assert_eq!(open, 0);
 }
 
 #[test]
@@ -832,14 +841,7 @@ fn a_credit_marks_the_arrival_and_totals_per_customer() {
         customer_id: 43,
         approver: f.approver.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
     assert_eq!(f.treasury.credited(&43), 350);
     assert_eq!(f.treasury.credited(&7), 0);
     assert_eq!(
@@ -1125,6 +1127,7 @@ fn an_id_issued_after_the_arrival_does_not_release_the_stray() {
     f.treasury.issue_customer(&99);
     assert_eq!(f.release(1, &to), refused(Error::NotPaid));
     assert_eq!(f.balance(&to), 0);
+    f.refund(1).unwrap();
 }
 
 #[test]
@@ -1155,6 +1158,14 @@ fn bookable_needs_an_id_issued_in_an_earlier_ledger_and_the_minimum() {
         .ledger()
         .set_sequence_number(f.env.ledger().sequence() + 1);
     assert!(f.treasury.bookable(&99, &MINIMUM));
+}
+
+#[test]
+fn bookable_extends_the_issued_id() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    assert!(f.treasury.bookable(&43, &MINIMUM));
+    assert_full(&f, &Key::Issued(43));
 }
 
 #[test]
