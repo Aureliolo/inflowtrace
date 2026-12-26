@@ -54,7 +54,7 @@ Test mode is shared, so you may meet a limit:
 - Each internet connection can approve 8 times a day. A 2.00 USDC deposit takes two.
 - The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, shares the 20 a day and stops once 10 have left in a day.
 
-Full rules: [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
+[All limits](docs/threat-model.md#public-routes-and-abuse).
 
 ## What you can check
 
@@ -67,6 +67,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 | The guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
 | A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) for 2 to 15 December |
 | Deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
+| The on-chain links in these docs are real | `npm run verify`, no key needed | One line each, then the number confirmed |
 | Each contract rule names its tests | [Contract rules](docs/invariants.md), [threat model](docs/threat-model.md), [Quality](#quality) and the gate badge | The test names beside each rule, and the last gate run |
 
 ## What it does
@@ -166,14 +167,14 @@ It suggested an answer for 76: 54 were right, 2 credited the wrong customer and 
 
 ## How it compares
 
-We read 17 other entries. None had ranked likely owners or the guard's full check. The [full table](docs/comparison.md) gives the commits and dates read.
+We compared 20 other entries ([full table](docs/comparison.md)). We found none that works out likely owners from evidence, or has the guard's full check.
 
 | | A deposit with no valid customer | Where it leads |
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
 | [Cubby](https://cubby.up.railway.app/app) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
 | [Landfall](https://github.com/angelraph/landfall) | Unassigned pool | Real USDC from Base mainnet and back to the payer's chain, automatic relayer |
-| [Countersign](https://github.com/DiegoPoveda01/countersign) | None described | Two signatures on every withdrawal, mainnet deployment |
+| [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Forgotten memos on plain Stellar payments |
 
 ## What is not covered
 
