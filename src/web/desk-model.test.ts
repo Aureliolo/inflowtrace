@@ -88,7 +88,7 @@ describe('the recorded snapshot', () => {
 
   it('shows the open strays with their suggestions, then the done ones, when the RPC returns nothing', async () => {
     const snapshot = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const { items } = await loadDesk(empty, config, undefined, undefined, snapshot);
+    const { items } = await loadDesk(empty, config, { snapshot });
     const strays = items.filter((i) => i.status === 'stray');
     const suggestion = (prefix: string): string | undefined =>
       strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
@@ -121,14 +121,14 @@ describe('the recorded snapshot', () => {
       JSON.stringify(init).includes('getLedgerEntries') ? Promise.reject(new Error('down')) : empty(url, init);
     const open = { ...recorded('old'), txHash: 'a'.repeat(64) };
     const limited = { ...config, deployments: { ...config.deployments, approverLimit: '15000000' } };
-    const read = await loadDesk(noEntries, limited, undefined, undefined, [open]);
+    const read = await loadDesk(noEntries, limited, { snapshot: [open] });
     expect(read.deposits[0]?.approvalsUnread).toBe(true);
-    const old = await loadDesk(noEntries, config, undefined, undefined, [open]);
+    const old = await loadDesk(noEntries, config, { snapshot: [open] });
     expect(old.deposits[0]?.approvalsUnread).toBeUndefined();
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
-    const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
+    const view = await loadDesk(empty, config, { snapshot: [recorded('old')] });
     expect(view.items).toHaveLength(1);
   });
 });
@@ -139,18 +139,18 @@ describe('the stretch between the recorded run and the oldest ledger read', () =
     return { ...old, chain: { ...old.chain, ledger } };
   };
   const unread = async (ledger: number): Promise<boolean | undefined> =>
-    (await loadDesk(empty, config, undefined, undefined, [upTo(ledger)])).unread;
+    (await loadDesk(empty, config, { snapshot: [upTo(ledger)] })).unread;
 
   it('is unread once the recorded run ends before it, and stays so on a later read', async () => {
     expect(await unread(50)).toBe(true);
-    const view = await loadDesk(empty, config, undefined, undefined, [upTo(50)]);
+    const view = await loadDesk(empty, config, { snapshot: [upTo(50)] });
     expect((await readNewer(empty, config, view)).view.unread).toBe(true);
   });
 
   it('does not exist while the recorded run still overlaps the read', async () => {
     expect(await unread(900)).toBe(false);
     expect(await unread(109)).toBe(false);
-    const view = await loadDesk(empty, config, undefined, undefined, [upTo(900)]);
+    const view = await loadDesk(empty, config, { snapshot: [upTo(900)] });
     expect((await readNewer(empty, config, view)).view.unread).toBe(false);
   });
 });
@@ -185,7 +185,7 @@ describe('a settlement read live for a recorded deposit', () => {
       ...base,
       chain: { ...base.chain, cctp: { sourceDomain: 0, nonce, sender: base.sender }, settled: credit },
     };
-    const { deposits } = await loadDesk(fetchFn, config, undefined, undefined, [held]);
+    const { deposits } = await loadDesk(fetchFn, config, { snapshot: [held] });
     expect(deposits[0]?.chain?.settled).toMatchObject({ kind: 'release', creditTx: credit.txHash });
   });
 });
@@ -203,7 +203,7 @@ describe('a live read that fails after a good one', () => {
 describe('loadDesk', () => {
   it('reads the testnet and sorts a deposit with no memo and no customer id into a stray with a reason', async () => {
     const { fetchFn, urls } = testnet();
-    const view = await loadDesk(fetchFn, config, 'https://rpc.test');
+    const view = await loadDesk(fetchFn, config, { rpcUrl: 'https://rpc.test' });
     expect(new Set(urls)).toEqual(new Set(['https://rpc.test']));
     expect(view.items).toHaveLength(1);
     expect(view.items[0]).toMatchObject({ status: 'stray', deposit: { txHash: event.txHash, amount: 250_0000000n } });
