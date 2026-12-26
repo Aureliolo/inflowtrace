@@ -52,7 +52,7 @@ const MAX_SENDER_REQUESTS = 200;
 export const PACE = { paceMs: 300, waitsMs: [2000] };
 const EXPERT = 'https://stellar.expert/explorer';
 const REAL_DEPOSITS = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/real-deposits.md';
-const TYPO_COMMAND = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/reference.md#memo-output-as-json';
+const TYPO_COMMAND = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/reference.md#memos-that-do-not-fit';
 const TYPO_PAYMENTS = [
   ['13 Dec, 06:14', '0.30 USDC, memo 399245431', 'fad696a6e128cbcc9737f861acd2275a2afc597ab95b96e2cf735e65897394d1'],
   [

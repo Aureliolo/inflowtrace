@@ -402,6 +402,7 @@ describe('the missing memos page', () => {
       '20.14 USDC, memo 3992454321, one digit too many',
       '19.14 USDC came back, 1 USDC less',
       'names 399245431 as the possible owner',
+      'docs/reference.md#memos-that-do-not-fit"',
       '/public/tx/fad696a6e128cbcc9737f861acd2275a2afc597ab95b96e2cf735e65897394d1"',
       '/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54"',
       '/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28"',
