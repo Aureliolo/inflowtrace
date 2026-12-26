@@ -151,12 +151,12 @@ function canReceive(sender: AccountRecord, { asset, amount }: Payment, network: 
   return line?.authorized === true && line.room >= amount;
 }
 
-function refusal(code: Refusal, text: string, deposit?: Payment, link?: string): SendBack {
+function refusal(code: Refusal, text: string, deposit?: Payment, link?: string, ask = QUESTIONED.has(code)): SendBack {
   return {
     ok: false,
     code,
     text,
-    ask: QUESTIONED.has(code),
+    ask,
     ...(deposit !== undefined && { deposit }),
     ...(link !== undefined && { link }),
   };
@@ -205,7 +205,8 @@ export async function checkSendBack(
     const read = await readSender(ledger, account, deposit);
     const owner = ownerFrom(read, deposit.time, [], deposit, history);
 
-    const refuse = (code: Refusal, text: string, link?: string): SendBack => refusal(code, text, deposit, link);
+    const refuse = (code: Refusal, text: string, link?: string, ask?: boolean): SendBack =>
+      refusal(code, text, deposit, link, ask);
     const payments = recent.flatMap((op) => counted(op, network));
     const later = payments.filter((p) => p.from === account && p.to === deposit.sender && p.token > deposit.token);
     const returns = later.filter((p) => p.returns === deposit.hash);
@@ -227,7 +228,8 @@ export async function checkSendBack(
     if (muxed !== undefined)
       return refuse('muxed', `The sender paid from ${muxed}, one customer of a shared account.`, `account/${muxed}`);
     const gap = (p: Counted): bigint => deposit.amount - p.amount;
-    const near = (p: Counted): boolean => gap(p) >= 0n && gap(p) <= UNIT;
+    const named = (p: Counted): boolean => p.returns === deposit.hash;
+    const near = (p: Counted): boolean => named(p) || (gap(p) >= 0n && gap(p) <= UNIT);
     const distance = (p: Counted): bigint => (gap(p) < 0n ? -gap(p) : gap(p));
     const suspects = payments
       .filter(
@@ -235,18 +237,22 @@ export async function checkSendBack(
           p.to === deposit.sender &&
           p.from !== deposit.sender &&
           p.token > deposit.token &&
-          p.asset === deposit.asset &&
-          (p.returns === undefined || p.returns === deposit.hash) &&
-          (p.from === account || near(p)),
+          (named(p) || (p.returns === undefined && p.asset === deposit.asset && (p.from === account || near(p)))),
       )
       .toSorted((a, b) => Number(near(b)) - Number(near(a)) || Number(distance(a) - distance(b)));
     const [closest] = suspects;
+    const malicious = listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe') === true;
+    const askable = listing !== undefined && !malicious && ownDomain === undefined;
     const maybe = (paid: Counted): SendBack =>
-      refuse('maybe', maybeText(paid, account, suspects.length - 1), `tx/${paid.hash}`);
+      refuse(
+        'maybe',
+        maybeText(paid, account, suspects.length - 1),
+        `tx/${paid.hash}`,
+        askable && paid.from !== account,
+      );
     if (closest && near(closest)) return maybe(closest);
     if (sender === undefined) return refuse('closed', "The sender's account no longer exists.");
-    if (listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe'))
-      return refuse('malicious', 'StellarExpert marks the sender as malicious.');
+    if (malicious) return refuse('malicious', 'StellarExpert marks the sender as malicious.');
     if (ownDomain !== undefined)
       return refuse(
         'own',
@@ -338,7 +344,7 @@ export function passLines(
     `The sender used memo ${printable(JSON.stringify(memo))} ${when}. Crediting that customer may be the better step. Ask first.`;
   if (owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom))
     lines.push(credit(owner.owner ?? '', 'before'));
-  if (after !== undefined) lines.push(credit(after, 'after this deposit'));
+  if (after !== undefined) lines.push(credit(after, 'after this deposit, maybe for a new order'));
   return lines;
 }
 
