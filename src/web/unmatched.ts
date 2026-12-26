@@ -136,7 +136,7 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
     ...(wallet && { wallet }),
     ...(!progress && facts.rule),
     ...(approvals && { approvals }),
-    ...(item.disagreement !== undefined && { disagreement: item.disagreement }),
+    ...(!progress && item.disagreement !== undefined && { disagreement: item.disagreement }),
     ...(facts.saved === true && { saved: true }),
     ...(known && { claim: claimed }),
     ...(reason !== undefined && { claimFault: { reason, ...(claimed !== undefined && { customerId: claimed }) } }),
