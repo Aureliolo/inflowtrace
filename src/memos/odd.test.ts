@@ -60,7 +60,7 @@ describe('numbers with an unusual number of digits', () => {
   const run = (account: Payment[], sent: Payment[], deposit: Payment) =>
     oddMemos(
       [...account, deposit],
-      new Map([[deposit.token, { payments: sent, opened: true, oldestAt: undefined }]]),
+      new Map([[deposit.token, { payments: sent, opened: true, oldestAt: undefined, left: [] }]]),
     )?.map(({ digits, usual, oneTypo }) => ({ ...digits, owner: usual, oneTypo }));
 
   it('names the number a small earlier payment used, one typo away', () => {
@@ -99,7 +99,7 @@ describe('numbers with an unusual number of digits', () => {
   it('names nobody when the history of the sender was not read back to its opening', () => {
     const earlier = payment('399245431');
     const deposit = payment('3992454321');
-    const cut = { payments: [earlier], opened: false, oldestAt: '2026-12-13T06:00:00Z' };
+    const cut = { payments: [earlier], opened: false, oldestAt: '2026-12-13T06:00:00Z', left: [] };
     const rows = oddMemos([...numbered(500), deposit], new Map([[deposit.token, cut]]));
     expect(rows?.map(({ digits, usual }) => [digits?.has, usual])).toEqual([[10, undefined]]);
   });

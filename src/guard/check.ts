@@ -509,7 +509,7 @@ function ignoredBytes(padding: boolean, extra: boolean): Warning[] {
 function checkHook(plan: BurnPlan): {
   refusals: Refusal[];
   warnings: Warning[];
-  recipient?: string;
+  recipient?: string | undefined;
   customerId?: bigint | undefined;
 } {
   const { parsed, padding, extra } = parseForwarderHook(plan.hookData);

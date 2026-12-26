@@ -57,7 +57,7 @@ function operation(sent: Sent, index: number): Operation {
   };
   if (type === undefined) return made;
   const { paging_token, transaction_successful, created_at, transaction_hash, transaction } = made;
-  const moved = type === 'account_merge' ? { account: from, into: to } : { asset_balance_changes: [{ to }] };
+  const moved = type === 'account_merge' ? { account: from, into: to } : { asset_balance_changes: [{ to, amount }] };
   return { paging_token, type, transaction_successful, created_at, transaction_hash, transaction, ...moved };
 }
 

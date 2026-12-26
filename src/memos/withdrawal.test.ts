@@ -7,7 +7,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import { runMemos } from './cli.ts';
 import type { AccountRecord, GetFetch, Listing } from './horizon.ts';
 import { address, answer, fakeWorld } from './send-back.fake.ts';
-import { checkWithdrawal, type Withdrawal } from './withdrawal.ts';
+import { checkWithdrawal, type CheckOptions, type Withdrawal } from './withdrawal.ts';
 
 interface Recorded {
   address: string;
@@ -304,7 +304,7 @@ describe('a withdrawal with inputs of the wrong type', () => {
   ])('names what is wrong in %j %j and reads nothing', async (asked, options, message) => {
     const { urls, options: io } = net({});
     const withdrawal = { address: binance.address, ...asked } as unknown as Withdrawal;
-    await expect(checkWithdrawal(withdrawal, { ...io, ...options })).rejects.toThrow(message);
+    await expect(checkWithdrawal(withdrawal, { ...io, ...options } as CheckOptions)).rejects.toThrow(message);
     expect(urls).toEqual([]);
   });
 });
