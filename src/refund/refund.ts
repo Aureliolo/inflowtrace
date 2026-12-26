@@ -2,13 +2,14 @@ import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } f
 import {
   choiceText,
   json,
-  newestApproval,
+  noCctpRefusal,
   parseApprovals,
   parseApprovers,
   parseDecision,
+  standingApproval,
 } from '../recovery/approve.ts';
 import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
-import { fields, list, parseDeposits, text } from '../recovery/load.ts';
+import { fields, list, parseDeposits, readAs, text } from '../recovery/load.ts';
 import { formatExact } from '../recovery/format.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { parse, usageError } from '../live/args.ts';
@@ -20,7 +21,7 @@ import { viaDepositAddress, type Approver } from '../desk/items.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { root } from '../paths.ts';
-import { plainSettleError, recordedText, type Settler } from './stellar.ts';
+import { SECOND_SIGNS, plainSettleError, recordedText, type Settler } from './stellar.ts';
 
 export const REFUND_USAGE =
   'inflowtrace refund <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
@@ -102,9 +103,10 @@ export function depositRefusal(decision: Decision, deposits: readonly Deposit[])
   )) {
     return 'The approval does not match the deposit: its amount, asset, source chain or refund address differs.';
   }
-  return deposit.chain?.cctp === undefined
-    ? 'The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Read it with scan.'
-    : undefined;
+  if (deposit.chain?.cctp !== undefined) return undefined;
+  return deposit.chain
+    ? noCctpRefusal(deposit.txHash)
+    : 'The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Read it with scan.';
 }
 
 interface Approved {
@@ -125,32 +127,19 @@ function loadApproved(
   kind: 'refund' | 'credit',
   factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = [],
 ): Opened {
-  const approvals = parseApprovals(read(path));
-  const approvers = parseApprovers(read(values.approvers));
-  const listed = approvals.filter((d) => approvers.some((a) => a.publicKey === d.decidedBy));
-  const decision = newestApproval(listed, values.stray) ?? newestApproval(approvals, values.stray);
+  const approvals = readAs(read, path, parseApprovals);
+  const approvers = readAs(read, values.approvers, parseApprovers);
+  const { decision, latest, damaged, disagreement } = standingApproval(approvals, approvers, values.stray);
   if (!decision) return stopped({ code: 1, out: `Refused: no approval for deposit ${values.stray} in ${path}.` });
-  const deposits = parseDeposits(read(values.deposits));
+  const deposits = readAs(read, values.deposits, parseDeposits);
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
   const loop =
     kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories)
       ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.'
       : undefined;
-  const latest = approvers.flatMap(
-    (a) =>
-      newestApproval(
-        listed.filter((d) => d.decidedBy === a.publicKey),
-        values.stray,
-      ) ?? [],
-  );
-  const other = latest.find((d) => choiceText(d) !== choiceText(decision));
-  const clash =
-    other === undefined
-      ? undefined
-      : `${decision.decidedBy} chose ${choiceText(decision)}, ${other.decidedBy} chose ${choiceText(other)}. One of them must approve again with --replace.`;
   const invalid = (d: Decision): string | undefined => refusalOf(d, approvers, kind) ?? depositRefusal(d, deposits);
-  const damaged = latest.find((d) => (d === decision || d === other) && !verify(d, d.decidedBy));
-  const refusal = (damaged === undefined ? clash : refusalOf(damaged, approvers, kind)) ?? invalid(decision) ?? loop;
+  const refusal =
+    (damaged === undefined ? disagreement : refusalOf(damaged, approvers, kind)) ?? invalid(decision) ?? loop;
   const cctp = deposit?.chain?.cctp;
   return refusal === undefined && cctp !== undefined
     ? {
@@ -352,7 +341,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
     if (done.kind === 'received') return done.result;
     if (done.kind === 'recorded') {
       book.write([]);
-      return { code: 0, out: recordedText('Settle transaction', done.hash) };
+      return { code: 0, out: recordedText('Settle transaction', done.hash, SECOND_SIGNS) };
     }
     return { code: 0, out: summary(done.record, file) };
   } catch (error) {

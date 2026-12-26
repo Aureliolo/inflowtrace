@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stubRpc } from '../deposit/rpc-urls.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { DEPLOYMENTS } from '../live/fake.ts';
-import { watchRpc, watchRpcName, watchWiring } from './wiring.ts';
+import { stellarAccess, watchRpc, watchRpcName, watchWiring } from './wiring.ts';
 
 const KEY = `0x${'11'.repeat(32)}`;
 const factory = {
@@ -70,5 +70,11 @@ describe('depositSweeps', () => {
     expect(wiringOf({ ...DEPLOYMENTS, depositFactory: factory }).depositSweeps('ethereum-sepolia')?.chain).toBe(
       'ethereum-sepolia',
     );
+  });
+});
+
+describe('stellarAccess', () => {
+  it('names the variable when the key is not a Stellar secret key', () => {
+    expect(stellarAccess({}, () => 'GNOTASECRET')).toThrow('STELLAR_SECRET_KEY is not a Stellar secret key (S...).');
   });
 });

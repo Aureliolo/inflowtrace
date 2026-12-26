@@ -370,6 +370,24 @@ describe('burn amounts', () => {
   });
 });
 
+describe('an approval that does not match what happened on chain', () => {
+  it('names no approver on the settled rows', () => {
+    const otherCustomer = {
+      signature: 'valid' as const,
+      by: 'A',
+      decision: { decidedBy: `G${'A'.repeat(55)}` },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'credit',
+      choice: { kind: 'credit' as const, customerId: 99n },
+    };
+    const item = { ...credited, approval: otherCustomer } as typeof credited;
+    const csv = resolvedCsv([item], config.treasury, config.customers, [], [], T);
+    expect(csv).not.toContain(otherCustomer.decision.decidedBy);
+    const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+    expect(paymentsCsv(rows)).not.toContain(otherCustomer.decision.decidedBy);
+  });
+});
+
 describe('payments filters, paging and export', () => {
   const many = Array.from({ length: 23 }, (_, i): PaymentRow => ({
     status: i % 2 === 0 ? 'Matched by hand' : 'Refunded',
@@ -391,6 +409,12 @@ describe('payments filters, paging and export', () => {
     expect(html.match(/class="xb"/g)).toHaveLength(4);
     expect(html).toContain('Showing 31-34 of 34');
     expect(html).toMatch(/data-ppage="1" disabled/);
+  });
+
+  it('steps back from the page it drew after the list shrank', () => {
+    const state = { ...freshPayments, page: 9 };
+    paymentsHtml(many, state);
+    expect(state.page).toBe(3);
   });
 
   it('filters by status and by search text', () => {

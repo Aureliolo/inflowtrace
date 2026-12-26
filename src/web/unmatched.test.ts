@@ -161,3 +161,10 @@ describe('the card on Unmatched', () => {
     expect(button(view)).toContain('aria-disabled="true"');
   });
 });
+
+describe('a split approval file', () => {
+  it('says on the card that the approvers disagree', () => {
+    const view = unmatchedView({ ...strong, disagreement: 'The approvers disagree.' }, facts);
+    expect(decisionCard(view, {}, NOW)).toContain('The approvers disagree.');
+  });
+});

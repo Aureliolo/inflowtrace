@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -984,5 +984,40 @@ describe('inflowtrace CLI', () => {
       }),
     );
     expect(r).toEqual({ code: 1, out: 'Deploy failed: no cli' });
+  });
+});
+
+describe('approve on real files', () => {
+  const bin = fileURLToPath(new URL('../bin/inflowtrace.js', import.meta.url));
+  const signer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
+  const BOM = '\u{FEFF}';
+
+  it('reads files that start with a BOM and clears the lock a dead run left', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'approve-'));
+    const at = (name: string): string => join(dir, name);
+    const stray = {
+      txHash: 'tx1',
+      sender: `0x${'11'.repeat(20)}`,
+      sourceChain: 0,
+      asset: 'USDC',
+      amount: '1000000',
+      reason: 'AMOUNT_DUST',
+      candidates: [],
+      suggested: { kind: 'hold' },
+    };
+    writeFileSync(at('d.json'), BOM + JSON.stringify({ customerIds: [], strays: [stray] }));
+    writeFileSync(at('a.json'), BOM + JSON.stringify({ approvers: [{ name: 'A', publicKey: signer.publicKey() }] }));
+    writeFileSync(at('out.json'), `${BOM}{"approvals": []}`);
+    writeFileSync(at('out.json.lock'), 'dead');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(at('out.json.lock'), old, old);
+    const args = ['approve', at('d.json'), '--tx', 'tx1', '--approvers', at('a.json'), '--out', at('out.json')];
+    const r = spawnSync(process.execPath, [bin, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, STELLAR_APPROVER_SECRET: signer.secret() },
+    });
+    expect(r.stdout + r.stderr).toContain('Record written to');
+    expect(existsSync(at('out.json.lock'))).toBe(false);
+    rmSync(dir, { recursive: true });
   });
 });

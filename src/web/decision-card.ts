@@ -95,6 +95,7 @@ export interface DecisionView {
   readonly pqNeedsSecond?: boolean;
   readonly unread?: boolean;
   readonly approvals?: Approvals;
+  readonly disagreement?: string;
   readonly bothYours?: true;
   readonly leftover?: true;
   readonly approval?: 'signing' | 'rejected' | 'failed' | 'unanswered';
@@ -558,8 +559,12 @@ function decisionHtml(view: DecisionView, ui: DecisionUi): string {
 }
 
 function approvalsHtml(view: DecisionView): string {
-  const { approvals, progress } = view;
-  if (!approvals || progress) return '';
+  const { approvals, disagreement, progress } = view;
+  const split =
+    disagreement === undefined
+      ? ''
+      : `<ul class="dc-two" aria-label="Approval file">${tick('clock', escapeHtml(disagreement), 'wait')}</ul>`;
+  if (!approvals || progress) return split;
   const { by, at, choice, against, tx } = approvals;
   const chose = (said: NonNullable<Approvals['against']>): string =>
     `${escapeHtml(said.by)} chose ` +
@@ -579,6 +584,7 @@ function approvalsHtml(view: DecisionView): string {
   const link =
     tx === undefined ? '' : ` ${external({ hash: tx, url: STELLAR_EXPLORER + tx }, 'View transaction', 'first')}`;
   return (
+    split +
     '<ul class="dc-two" aria-label="Approvals">' +
     tick('check', `${escapeHtml(by)} approved this ${choice.kind}${when}${link}`) +
     tick('clock', second, 'wait') +

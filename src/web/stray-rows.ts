@@ -3,7 +3,7 @@ import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
-import { decided, escapeHtml, when, type StrayItem } from '../desk/html.ts';
+import { approvalMatches, decided, escapeHtml, when, type StrayItem } from '../desk/html.ts';
 import type { Approver, DeskItem } from '../desk/items.ts';
 import { SETTLED_BADGES, refundBadge, refundState } from './badges.ts';
 import type { RefundLeg } from './sandbox-model.ts';
@@ -390,7 +390,7 @@ export function approvalOf(
       short: shortId(settled.approver),
       at: settled.at === undefined ? UNKNOWN : ledgerWhen(settled.at),
     };
-  return item.approval?.signature === 'valid'
+  return item.approval?.signature === 'valid' && (settled === undefined || approvalMatches(settled, item.approval))
     ? {
         by: item.approval.decision.decidedBy,
         ...named(item.approval.decision.decidedBy),
