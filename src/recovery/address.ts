@@ -42,6 +42,9 @@ export function displayAddress(address: string): string {
   return isAddress(address, { strict: false }) ? getAddress(address) : address;
 }
 
+export const namesSender = (sender: string): boolean => sender !== '' && !sender.startsWith('unknown');
+
 export function sameAddress(a: string, b: string): boolean {
+  if (!namesSender(a)) return false;
   return a.startsWith('0x') && b.startsWith('0x') ? a.toLowerCase() === b.toLowerCase() : a === b;
 }

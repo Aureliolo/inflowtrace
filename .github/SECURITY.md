@@ -9,7 +9,7 @@ Say what you did, what happened and what you expected. A failing test or a testn
 ## In scope
 
 - The Soroban treasury and receiver and the EVM deposit factory in `contracts/`.
-- The CLI, the guard, the web pages and the relayer Worker in `src/`.
+- The CLI, the guard, the web pages and the relayer Worker in `src/`, and the Pages Function in `pages/`.
 
 ## Testnet only
 

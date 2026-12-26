@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
 import {
   guarded,
   INFLIGHT_MS,
   KEEP_SENT,
   namespaceGate,
+  QUIET_CAP_MS,
+  QUIET_MS,
   namespaceHooks,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
@@ -12,7 +14,11 @@ import {
   SendLock,
   VISITOR_DAILY,
 } from './send-lock.ts';
-import { memoryStorage } from './testing.ts';
+import { memoryStorage, namespaceOf } from './testing.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('the test payment send lock', () => {
   it('refuses a second claim while a send is in flight and allows one after the worst send time', async () => {
@@ -73,10 +79,7 @@ describe('the test payment send lock', () => {
 
   it('keeps one list of pending burns for each treasury, through the shared object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     expect(await gate.pending('CA')).toBeUndefined();
     await gate.remember('CA', '{"a":1}');
     expect(await gate.pending('CA')).toBe('{"a":1}');
@@ -85,6 +88,15 @@ describe('the test payment send lock', () => {
 
   it('times out receipt waits before the flag expires', () => {
     expect(RECEIPT_TIMEOUT_MS * 2 + 60_000).toBeLessThan(INFLIGHT_MS);
+  });
+
+  it('answers an unknown path with 404 and frees no flag', async () => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    await object.fetch(new Request('https://gate/claim', { method: 'POST' }));
+    const answer = await object.fetch(new Request('https://gate/relase', { method: 'POST' }));
+    expect(answer.status).toBe(404);
+    const again = await object.fetch(new Request('https://gate/claim?spaced=0', { method: 'POST' }));
+    expect(await again.json()).toBe(false);
   });
 
   it('serves claim and release through one object and reaches it by one fixed name', async () => {
@@ -103,10 +115,7 @@ describe('the test payment send lock', () => {
 
   it('serves visits, notes and the refund record through the same object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     await gate.note('203.0.113.9');
     expect(await gate.visits('203.0.113.9')).toBe(1);
     expect(await gate.find('tx')).toBeUndefined();
@@ -121,16 +130,28 @@ describe('the test payment send lock', () => {
       storage: memoryStorage(),
       blockConcurrencyWhile: (work) => ((exclusive += 1), work()),
     });
-    const gate = namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    const gate = namespaceGate(namespaceOf(object));
     await gate.find('tx');
     await gate.visits('203.0.113.9');
     expect(exclusive).toBe(0);
     await gate.save('tx', 'ethereum-sepolia 0xab');
     expect(exclusive).toBe(1);
     expect(await gate.find('tx')).toBe('ethereum-sepolia 0xab');
+  });
+
+  it('gives the key to one of two callers that claim at the same moment', async () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    const object = new SendGateObject({
+      storage: memoryStorage(),
+      blockConcurrencyWhile: (work) => {
+        const next = tail.then(work);
+        tail = next.catch(() => undefined);
+        return next;
+      },
+    });
+    const gate = namespaceGate(namespaceOf(object));
+    const won = await Promise.all([gate.claim(false, 'a'), gate.claim(false, 'b')]);
+    expect(won.filter(Boolean)).toHaveLength(1);
   });
 
   it('builds nothing until the gate is used', () => {
@@ -169,10 +190,7 @@ describe('the shared send guard', () => {
 
   const sharedGate = (): ReturnType<typeof namespaceGate> => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    return namespaceGate({
-      idFromName: (name) => name,
-      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
-    });
+    return namespaceGate(namespaceOf(object));
   };
 
   it('passes the owner through the shared object, so a stale release frees nothing', async () => {
@@ -193,7 +211,6 @@ describe('the shared send guard', () => {
     expect(await gate.claim(false, 'b')).toBe(false);
     vi.advanceTimersByTime(1);
     expect(await gate.claim(false, 'b')).toBe(true);
-    vi.useRealTimers();
   });
 
   it.each([true, false])('keeps the flag until it runs out when a burn may be out (spaced %s)', async (spaced) => {
@@ -215,6 +232,46 @@ describe('the shared send guard', () => {
     await lock.release(false);
     await guarded(lock, () => Promise.resolve(1), true);
     expect(await lock.claim()).toBe(false);
+  });
+});
+
+describe('the quiet time after an approval', () => {
+  const clocked = (): { lock: SendLock; pass: (ms: number) => void } => {
+    let now = 5_000_000;
+    return { lock: new SendLock(memoryStorage(), () => now), pass: (ms) => (now += ms) };
+  };
+
+  it('lasts 10 minutes from the last approval', async () => {
+    const { lock, pass } = clocked();
+    expect(await lock.justApproved()).toBe(false);
+    await lock.approved();
+    pass(QUIET_MS - 1);
+    expect(await lock.justApproved()).toBe(true);
+    pass(1);
+    expect(await lock.justApproved()).toBe(false);
+  });
+
+  it('ends 20 minutes into a steady run of approvals, and starts again after a gap', async () => {
+    const { lock, pass } = clocked();
+    await lock.approved();
+    for (let passed = 300_000; passed < QUIET_CAP_MS; passed += 300_000) {
+      pass(300_000);
+      await lock.approved();
+      expect(await lock.justApproved()).toBe(true);
+    }
+    pass(300_000);
+    await lock.approved();
+    expect(await lock.justApproved()).toBe(false);
+    pass(QUIET_MS);
+    await lock.approved();
+    expect(await lock.justApproved()).toBe(true);
+  });
+
+  it('reads an unreadable stored value as no approval', async () => {
+    const storage = memoryStorage();
+    await storage.put('approvedAt', 'soon');
+    await storage.put('approvalsFrom', 'soon');
+    expect(await new SendLock(storage).justApproved()).toBe(false);
   });
 });
 

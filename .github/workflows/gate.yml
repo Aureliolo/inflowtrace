@@ -32,6 +32,8 @@ jobs:
       - name: Install stellar-cli
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$HOME/.local/bin" stellar
+          curl -fsSL -o "$RUNNER_TEMP/stellar.tar.gz" https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
+          echo "48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  $RUNNER_TEMP/stellar.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/stellar.tar.gz" -C "$HOME/.local/bin" stellar
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: npm run build:contract

@@ -98,6 +98,7 @@ describe('analyse', () => {
   it.each<[string, Deposit]>([
     ['named nobody', deposit({ txHash: 'other' })],
     ['was credited to the same customer', creditedTo(777n, unissued)],
+    ['wrote that id with leading zeros', deposit({ txHash: 'other', memo: { type: 'text', value: '00777' } })],
   ])('keeps a sender steady when an earlier unmatched deposit %s', (_, other) => {
     expect(lastOf([...paidBob, other, deposit({ txHash: 'late' })]).candidates[0]?.kinds).toEqual(['steadySender']);
   });
@@ -236,5 +237,16 @@ describe('matchInvoices', () => {
     expect(settled).toEqual([{ invoice: high, covered: 1_300_000n }]);
     const both = matchInvoices([low, high], [{ amount: 10_003_700_000n, fee: 5_000_000n }, { amount: low.amount }]);
     expect(both.open).toEqual([]);
+  });
+});
+
+describe('a sender the ledger does not name', () => {
+  const sender = `unknown (arrived through ${contract})`;
+
+  it('is never a payer, however often it matched before', () => {
+    const paid = [1, 2, 3, 4].map((n) => deposit({ txHash: String(n), sender, destination: muxedAccount(bob.id) }));
+    const listed = { ...bob, knownSenders: [sender] };
+    const item = analyse([...paid, deposit({ txHash: 'stray', sender })], [listed], treasury).at(-1);
+    expect(item?.status === 'exception' ? item.candidates : undefined).toEqual([]);
   });
 });

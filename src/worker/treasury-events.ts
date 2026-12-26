@@ -1,15 +1,17 @@
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
+import { depositKey } from '../scan/decisions.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCctpMessage, type CctpMessage } from '../scan/message.ts';
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
 import { bookedArrivals, depositsFrom, filters, RETENTION_MARGIN, type RawEvent } from '../scan/scan.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
-import { eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
+import { approvalEvents, eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
 import type { Gate } from './send-lock.ts';
 import { STRAY_SCAN_LEDGERS } from './strays.ts';
+import { errorName } from '../result.ts';
 
 export type Notes = Pick<Gate, 'pending' | 'remember' | 'pendingAll' | 'rememberAll'>;
 
@@ -24,9 +26,18 @@ type Origin = Pick<CctpMessage, 'sender' | 'hookLength'> & { sourceTx?: string }
 interface Arrived {
   txHash: string;
   sender: string;
+  amount?: string;
+  eventId?: string;
 }
 
 const originKey = (sourceDomain: number, nonce: string): string => `origin:${String(sourceDomain)}:${nonce}`;
+
+function noteKeys(key: string): { sourceDomain: number; arrival: string; sent: string | undefined } {
+  const [first = '', nonce] = key.split(':');
+  const sourceDomain = nonce === undefined ? STELLAR_DOMAIN : Number(first);
+  const sent = nonce === undefined ? undefined : originKey(sourceDomain, nonce);
+  return { sourceDomain, arrival: `arrived:${key}`, sent };
+}
 
 type Note = Pick<Notes, 'pending' | 'remember'>;
 
@@ -67,7 +78,7 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
             const sourceTx = burns.get(hex(message));
             await keepChanged(notes, originKey(sourceDomain, nonce), { sender, hookLength, sourceTx }).catch(
               (error: unknown) => {
-                console.log(`origin: ${error instanceof Error ? error.name : 'Error'}`);
+                console.log(`origin: ${errorName(error)}`);
               },
             );
           }
@@ -114,31 +125,25 @@ async function readOn(fetchFn: RpcFetch, rpcUrl: string, filter: object[], start
   }
 }
 
-export async function treasuryEvents(
-  config: WebConfig,
-  notes: Notes,
-  fetchFn: RpcFetch,
-  rpcUrl: string,
-): Promise<WebhookEvent[]> {
-  const { deployments, customers, treasury } = config;
-  const target = {
-    rpcUrl,
-    usdc: deployments.usdc,
-    treasury: deployments.treasury.id,
-    receiver: deployments.receiver.id,
-  };
-  const watchKey = `watch:${target.treasury}`;
-  const watch = parsed(await notes.pending(watchKey)) as
-    { from: number; seen: number; until?: number; mark?: number } | undefined;
+interface Watch {
+  from: number;
+  seen: number;
+  until?: number;
+  mark?: number;
+}
+
+type Scanned = Awaited<ReturnType<typeof depositsFrom>>;
+
+async function readEvents(notes: Notes, watchKey: string, fetchFn: RpcFetch, rpcUrl: string, filter: object[]) {
+  const watch = parsed(await notes.pending(watchKey)) as Watch | undefined;
   const health = async () =>
     (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { latestLedger: number; oldestLedger: number };
-  const startOver = async (latest: number): Promise<WebhookEvent[]> => {
+  const startOver = async (latest: number): Promise<undefined> => {
     await keep(notes, watchKey, { from: latest, seen: latest - 1, mark: latest });
-    return [];
   };
   if (!watch) return startOver((await health()).latestLedger);
   let start = watch.from;
-  const readFrom = () => readOn(fetchFn, rpcUrl, filters(target), start);
+  const readFrom = () => readOn(fetchFn, rpcUrl, filter, start);
   const read = await readFrom().catch(async (error: unknown) => {
     if (!(error instanceof Error && error.message.includes('ledger range'))) throw error;
     const { oldestLedger, latestLedger } = await health();
@@ -153,7 +158,11 @@ export async function treasuryEvents(
     return readFrom();
   });
   if (typeof read === 'number') return startOver(read);
-  const booked = bookedArrivals(read.events, target.receiver);
+  return { watch, start, read };
+}
+
+async function readDeposits(notes: Notes, events: RawEvent[], target: Parameters<typeof depositsFrom>[1]) {
+  const booked = bookedArrivals(events, target.receiver);
   const origins = await recallAll(
     notes,
     [...booked.values()]
@@ -168,20 +177,36 @@ export async function treasuryEvents(
     return Promise.resolve(message as CctpMessage);
   };
   const noFacts = () => Promise.resolve({ memo: null, message: undefined, source: '' });
-  const { deposits, settlements } = await depositsFrom(read.events, target, noFacts, receivedBy);
+  return depositsFrom(events, target, noFacts, receivedBy);
+}
 
+async function noteArrivals(notes: Notes, deposits: Scanned['deposits'], seenBefore: number) {
   const inWindow = new Set<string>();
   const arrivals: [string, string][] = [];
-  let { seen } = watch;
-  for (const { txHash, sender, chain } of deposits) {
-    if (!chain.cctp) continue;
-    const key = `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`;
+  let seen = seenBefore;
+  for (const deposit of deposits) {
+    const { txHash, sender, chain } = deposit;
+    const key = depositKey(deposit);
     inWindow.add(key);
-    if (chain.ledger <= watch.seen) continue;
-    arrivals.push([`arrived:${key}`, JSON.stringify({ txHash, sender })]);
+    if (chain.ledger <= seenBefore) continue;
+    const arrived = { txHash, sender, amount: formatUsdc(deposit.amount), eventId: chain.eventId };
+    arrivals.push([`arrived:${key}`, JSON.stringify(arrived)]);
     seen = Math.max(seen, chain.ledger);
   }
   if (arrivals.length > 0) await notes.rememberAll(arrivals);
+  return { inWindow, seen };
+}
+
+async function moveCursor(
+  notes: Notes,
+  watchKey: string,
+  {
+    watch,
+    start,
+    read,
+  }: { watch: Watch; start: number; read: { done: boolean; latestLedger: number; readTo: number } },
+  seen: number,
+): Promise<void> {
   const { done, latestLedger } = read;
   const last = watch.mark ?? Math.min(latestLedger, start + STRAY_SCAN_LEDGERS);
   const paused = latestLedger - last > 2 * SLACK_LEDGERS;
@@ -203,8 +228,15 @@ export async function treasuryEvents(
     );
   if (from !== watch.from || seen !== watch.seen || until !== watch.until || mark !== watch.mark)
     await keep(notes, watchKey, { from, seen, until, mark });
+}
 
-  const source = { treasury: target.treasury, network: deployments.network };
+async function buildEvents(
+  { deployments, customers, treasury }: WebConfig,
+  notes: Notes,
+  { deposits, settlements, decisions }: Scanned,
+  inWindow: ReadonlySet<string>,
+): Promise<WebhookEvent[]> {
+  const source = { treasury: deployments.treasury.id, network: deployments.network };
   const items = deskItems({
     deposits,
     records: [],
@@ -212,34 +244,67 @@ export async function treasuryEvents(
     treasury,
     depositFactories: depositFactoriesOf(deployments),
   });
-  // A settlement can come days after its deposit, which by then has left the window.
-  const gone = [...settlements]
-    .filter(([key, settled]) => settled.kind !== 'payout' && !inWindow.has(key))
-    .map(([key, settled]) => {
-      const [domain = '', nonce = ''] = key.split(':');
-      const sourceDomain = Number(domain);
-      return { key, settled, sourceDomain, arrival: `arrived:${key}`, sent: originKey(sourceDomain, nonce) };
-    });
+  // A settlement or an approval can come days after its deposit, which by then has left the window.
+  const releases = [...settlements].filter(([key, settled]) => settled.kind !== 'payout' && !inWindow.has(key));
+  const approvals = [...decisions].filter(([key]) => !inWindow.has(key) && !settlements.has(key));
   const notesOf = await recallAll(
     notes,
-    gone.flatMap(({ arrival, sent }) => [arrival, sent]),
+    [...releases, ...approvals].flatMap(([key]) => {
+      const { arrival, sent } = noteKeys(key);
+      return sent === undefined ? [arrival] : [arrival, sent];
+    }),
   );
-  const late = gone.flatMap(({ key, settled, sourceDomain, arrival, sent }) => {
+  const recalled = (key: string) => {
+    const { sourceDomain, arrival, sent } = noteKeys(key);
     const arrived = parsed(notesOf.get(arrival)) as Arrived | undefined;
-    const origin = parsed(notesOf.get(sent)) as Origin | undefined;
-    const known = arrived && { ...arrived, sender: arrived.sender || (origin?.sender ?? '') };
-    const base = {
-      ...(known && { txHash: known.txHash }),
-      ...(settled.amount !== undefined && { amount: formatUsdc(settled.amount) }),
-      ...source,
-    };
+    const origin = sent === undefined ? undefined : (parsed(notesOf.get(sent)) as Origin | undefined);
+    // A plain transfer is keyed by its own transaction, so its hash is known even without a note.
+    const txHash = arrived?.txHash ?? (sent === undefined ? key : undefined);
     const from = originOf({
-      txHash: known?.txHash,
-      sender: known?.sender ?? origin?.sender ?? '',
+      txHash,
+      sender: [arrived?.sender, origin?.sender].find(Boolean) ?? '',
       sourceChain: sourceDomain,
     });
-    const withSource = { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) };
-    return settlementEvents(settled, settled.at ?? 0, base, withSource, key);
-  });
+    return {
+      arrived,
+      base: { ...(txHash !== undefined && { txHash }), ...source },
+      origin: { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) },
+    };
+  };
+  const late = [
+    ...releases.flatMap(([key, settled]) => {
+      const { base, origin } = recalled(key);
+      const amount = settled.amount !== undefined && { amount: formatUsdc(settled.amount) };
+      return settlementEvents(settled, settled.at ?? 0, { ...base, ...amount }, origin, key);
+    }),
+    ...approvals.flatMap(([key, list]) => {
+      const { arrived, base, origin } = recalled(key);
+      const amount = arrived?.amount !== undefined && { amount: arrived.amount };
+      const id = key.includes(':') ? key : (arrived?.eventId ?? key);
+      return approvalEvents(list, 0, { ...base, ...amount }, origin, id);
+    }),
+  ];
   return [...eventsOf(await traced(items, notes), source), ...late];
+}
+
+export async function treasuryEvents(
+  config: WebConfig,
+  notes: Notes,
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+): Promise<WebhookEvent[]> {
+  const { deployments } = config;
+  const target = {
+    rpcUrl,
+    usdc: deployments.usdc,
+    treasury: deployments.treasury.id,
+    receiver: deployments.receiver.id,
+  };
+  const watchKey = `watch:${target.treasury}`;
+  const scan = await readEvents(notes, watchKey, fetchFn, rpcUrl, filters(target));
+  if (!scan) return [];
+  const found = await readDeposits(notes, scan.read.events, target);
+  const { inWindow, seen } = await noteArrivals(notes, found.deposits, scan.watch.seen);
+  await moveCursor(notes, watchKey, scan, seen);
+  return buildEvents(config, notes, found, inWindow);
 }

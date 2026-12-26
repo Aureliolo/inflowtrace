@@ -28,7 +28,7 @@ describe('text a user sees', { timeout: 30_000 }, () => {
       ['--html', 'desk.html'],
       demoIo((path, text) => written.set(path, text)),
     );
-    expect(out).toContain('8 unmatched deposits');
+    expect(out).toContain('9 unmatched deposits');
     expect(out).not.toMatch(/stray/iu);
     const page = written.get('desk.html') ?? '';
     expect(page).toContain('<title>Inflowtrace desk</title>');

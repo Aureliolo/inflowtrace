@@ -1,23 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from './atomic-write.ts';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
+import { withFileLock, writeFileAtomic } from './atomic-write.ts';
+import { depositFactoriesOf, parseDeployments, receiversOf, treasuriesOf } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
-import { parse, usageError } from './live/args.ts';
+import { usageError } from './live/args.ts';
 import { dispatch, netIo, type Command } from './help.ts';
 import { memosCommand } from './memos/command.ts';
 import type { Live } from './live/live.ts';
+import { DEPLOYMENTS, root } from './paths.ts';
 import type { CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
 import { realExec, setting, type Exec } from './stellar-cli.ts';
-
-const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
-const DEPLOYMENTS = 'data/deployments.json';
-const DEPLOY_USAGE =
-  'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] ' +
-  '[--rotate-pq-approver] [--approver-secret-file <file>] [--approver-secret-out <file>] [--pq-secret-out <file>]]';
 
 export interface Io {
   read: (path: string) => string;
@@ -28,11 +21,12 @@ export interface Io {
   live: (deploymentsPath?: string) => Live;
   now: () => Date;
   say: (line: string) => void;
+  lock?: typeof withFileLock;
 }
 
 function readText(path: string): string {
   try {
-    return readFileSync(path, 'utf8');
+    return readFileSync(path, 'utf8').replace(/^\u{FEFF}/u, '');
   } catch (error) {
     const missing = (error as { code?: unknown }).code === 'ENOENT';
     throw new Error(missing ? `There is no file named ${path}.` : `The file ${path} cannot be read.`, { cause: error });
@@ -45,6 +39,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   return {
     read,
     write: writeFileAtomic,
+    lock: withFileLock,
     env,
     exec: realExec,
     ...netIo,
@@ -63,20 +58,16 @@ function takeDeployments(args: string[]): { path: string | undefined; rest: stri
   return { path, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
 }
 
-function recordExists(io: Io, path: string): boolean {
+async function withDeployments(
+  args: string[],
+  usage: string,
+  run: (rest: string[], path: string | undefined) => CliResult | Promise<CliResult>,
+): Promise<CliResult> {
   try {
-    io.read(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function earlierDeployment(io: Io, path: string): Partial<Deployments> {
-  try {
-    return parseDeployments(io.read(path));
-  } catch {
-    return {};
+    const { path, rest } = takeDeployments(args);
+    return await run(rest, path);
+  } catch (error) {
+    return usageError(error, usage);
   }
 }
 
@@ -95,236 +86,21 @@ function treasuryContext(io: Io, path: string | undefined): RecoverContext {
   }
 }
 
-async function runDeploy(args: string[], io: Io): Promise<CliResult> {
-  let options;
-  try {
-    options = parse({
-      args,
-      options: {
-        force: { type: 'boolean' },
-        out: { type: 'string' },
-        customers: { type: 'string' },
-        sandbox: { type: 'boolean' },
-        'rotate-approver': { type: 'boolean' },
-        'rotate-pq-approver': { type: 'boolean' },
-        'approver-secret-file': { type: 'string' },
-        'approver-secret-out': { type: 'string' },
-        'pq-secret-out': { type: 'string' },
-      },
-    }).values;
-  } catch (error) {
-    return usageError(error, DEPLOY_USAGE);
-  }
-  const target = options.out ?? root(DEPLOYMENTS);
-  if (options.sandbox) {
-    const secretFile = options['approver-secret-file'];
-    const out = { approver: options['approver-secret-out'], pq: options['pq-secret-out'] };
-    const rotate = { approver: options['rotate-approver'] === true, pq: options['rotate-pq-approver'] === true };
-    return rotate.approver || rotate.pq
-      ? rotateSandbox(io, target, rotate, secretFile, out)
-      : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out);
-  }
-  if (!options.force && recordExists(io, target)) {
-    return {
-      code: 1,
-      out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.`,
-    };
-  }
-  try {
-    const { deploy } = await import('./deploy/deploy.ts');
-    const ids = options.customers === undefined ? [] : options.customers.split(',');
-    if (!ids.every((id) => /^[0-9]+$/.test(id)))
-      throw new Error('--customers must be whole numbers separated by commas.');
-    const { history, sandbox, ...previous } = earlierDeployment(io, target);
-    const { approver } = previous;
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, approver);
-    const record =
-      'network' in previous
-        ? {
-            ...fresh,
-            ...(approver !== undefined && { approver }),
-            history: [...(history ?? []), previous],
-            ...(sandbox && { sandbox }),
-          }
-        : fresh;
-    io.write(target, JSON.stringify(record, null, 2) + '\n');
-    const stale =
-      'network' in previous
-        ? '\nThe attack check still names the old main pair. Put its new deposits in data/attack-deposits.json, then run ' +
-          'inflowtrace deploy --sandbox --rotate-pq-approver --pq-secret-out <file> to rewrite data/attack-signatures.json.'
-        : '';
-    return {
-      code: 0,
-      out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}${stale}`,
-    };
-  } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
-  }
-}
-
-const SANDBOX_CUSTOMERS = ['7', '43'];
-const FRIENDBOT = 'https://friendbot.stellar.org/';
-const ALREADY_FUNDED = 400;
-
-async function fundApprover(io: Io, publicKey: string): Promise<void> {
-  const response = await io.fetch(`${FRIENDBOT}?addr=${encodeURIComponent(publicKey)}`, {
-    method: 'POST',
-    headers: {},
-    body: '',
-  });
-  if (!response.ok && response.status !== ALREADY_FUNDED)
-    throw new Error(`Friendbot could not fund the Test mode approver (HTTP ${String(response.status)}).`);
-}
-
-const secretOf = (io: Io, file: string | undefined): string | undefined =>
-  file === undefined ? undefined : io.read(file);
-
-function refusePublicKey(io: Io, publicKey: string, record: Record<string, unknown>): void {
-  const listed = (
-    JSON.parse(io.read(root('data/approvers.json'))) as { approvers: { publicKey: string }[] }
-  ).approvers.map((a) => a.publicKey);
-  if ([record['deployer'], ...listed].includes(publicKey))
-    throw new Error(
-      '--approver-secret-file names a key that is public in data/approvers.json or the main treasury. Use a key that is only for Test mode.',
-    );
-}
-
-interface SandboxOut {
-  approver: string | undefined;
-  pq: string | undefined;
-}
-
-function refuseInRepo(file: string, flag: string): void {
-  const relation = relative(root(''), resolve(file));
-  if (relation === '' || (relation.split(sep)[0] !== '..' && !isAbsolute(relation)))
-    throw new Error(`${flag} must name a file outside the repository, so the secret is never committed.`);
-}
-
-function secretTarget(file: string | undefined, flag: string, needed: boolean): string | undefined {
-  if (file !== undefined) refuseInRepo(file, flag);
-  else if (needed)
-    throw new Error(
-      `${flag} <file> is needed. The new secret is kept only in that file, which must sit outside the repository.`,
-    );
-  return file;
-}
-
-const keepSecret = (io: Io, file: string | undefined, secret: string): void => {
-  if (file !== undefined) io.write(file, `${secret}\n`);
-};
-
-async function rotateSandbox(
-  io: Io,
-  target: string,
-  rotate: { approver: boolean; pq: boolean },
-  secretFile: string | undefined,
-  out: SandboxOut,
-): Promise<CliResult> {
-  try {
-    const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
-    const { sandbox } = parseDeployments(JSON.stringify(raw));
-    if (!sandbox) return { code: 1, out: 'The record has no Test mode pair. Run deploy --sandbox first.' };
-    const approverOut = rotate.approver
-      ? secretTarget(out.approver, '--approver-secret-out', secretFile === undefined)
-      : undefined;
-    const pqOut = rotate.pq ? secretTarget(out.pq, '--pq-secret-out', true) : undefined;
-    const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } =
-      await import('./deploy/sandbox-key.ts');
-    const { rotateApprover } = await import('./deploy/deploy.ts');
-    const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
-    const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
-    const lines: string[] = [];
-    if (rotate.approver) {
-      const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
-      const key = newSandboxKey(secretOf(io, secretFile));
-      if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
-      await fundApprover(io, key.publicKey);
-      keepSecret(io, approverOut, key.secret);
-      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey);
-      io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
-      lines.push(`Test mode approver is now ${key.publicKey}`);
-    }
-    if (rotate.pq) {
-      const old = JSON.parse(io.read(root(SANDBOX_PQ_KEY_FILE))) as { publicKey: string };
-      const key = newPqKey();
-      keepSecret(io, pqOut, key.secret);
-      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, true);
-      io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(key.publicKey, PQ_NOTE));
-      io.write(
-        root(SIGNATURE_FILE),
-        signatureFile(key.secret, sandbox.treasury.id, parseDeployments(JSON.stringify(raw)).treasury.id),
-      );
-      io.write(
-        target,
-        JSON.stringify(
-          { ...raw, sandbox: { ...(raw['sandbox'] as object), pqApprover: pqKeyId(key.publicKey) } },
-          null,
-          2,
-        ) + '\n',
-      );
-      lines.push(`Test mode post-quantum approver is now ${pqKeyId(key.publicKey)}`);
-    }
-    return {
-      code: 0,
-      out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.`,
-    };
-  } catch (error) {
-    return { code: 1, out: `Rotation failed: ${error instanceof Error ? error.message : String(error)}` };
-  }
-}
-
-async function deploySandbox(
-  io: Io,
-  target: string,
-  shown: string,
-  force: boolean,
-  secretFile: string | undefined,
-  out: SandboxOut,
-): Promise<CliResult> {
-  try {
-    const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
-    if (raw['sandbox'] !== undefined && !force)
-      return { code: 1, out: `${shown} already has a Test mode pair. Pass --force to replace it.` };
-    const main = parseDeployments(JSON.stringify(raw));
-    const approverOut = secretTarget(out.approver, '--approver-secret-out', secretFile === undefined);
-    const pqOut = secretTarget(out.pq, '--pq-secret-out', true);
-    const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } =
-      await import('./deploy/sandbox-key.ts');
-    const key = newSandboxKey(secretOf(io, secretFile));
-    if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
-    const { deploy } = await import('./deploy/deploy.ts');
-    const { SANDBOX_PQ_KEY_FILE } = await import('./refund/pq.ts');
-    const pq = newPqKey();
-    const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
-    await fundApprover(io, key.publicKey);
-    keepSecret(io, approverOut, key.secret);
-    keepSecret(io, pqOut, pq.secret);
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
-    io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
-    io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(pq.publicKey, PQ_NOTE));
-    io.write(root(SIGNATURE_FILE), signatureFile(pq.secret, fresh.treasury.id, main.treasury.id));
-    io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
-    return {
-      code: 0,
-      out:
-        `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}\nSet the ` +
-        `Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.`,
-    };
-  } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
-  }
-}
-
 const COMMANDS: Record<string, Command<Io>> = {
   guard: {
     summary: 'Check a planned cross-chain burn and refuse one that would strand the USDC.',
     options: [
       'check <plan.json>  The plan file. It names its route, inflowtrace or forwarder.',
+      '--tx <hash> --chain <name>  Read a testnet burn that was already sent, in place of the plan file.',
+      '--live              Also look the recipient up on the network of the plan. Reads public data only.',
       '--json              Print the result as JSON.',
     ],
     needsLive: false,
     usage: async () => (await import('./guard/cli.ts')).GUARD_USAGE,
-    run: async (args, io) => (await import('./guard/cli.ts')).runGuard(args, io.read),
+    run: async (args, io) =>
+      (await import('./guard/cli.ts')).runGuard(args, io.read, { fetch: io.fetch }, () =>
+        receiversOf(parseDeployments(io.read(root(DEPLOYMENTS)))),
+      ),
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
@@ -335,7 +111,7 @@ const COMMANDS: Record<string, Command<Io>> = {
         'whose history names older deployments. Defaults to data/deployments.json.',
       '--html <out.html>  Also write a self-contained review page.',
       '--decisions <out.json>  Also write the suggested decisions for approve to read.',
-      '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid or not approved yet. Needs --approvers.',
+      '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid, disagreed or not approved yet. Needs --approvers.',
       '--approvers <file>  The public keys that may approve.',
       '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.',
     ],
@@ -343,12 +119,9 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
       const { runRecover, RECOVER_USAGE } = await import('./recovery/cli.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return runRecover(rest, io.read, io.write, treasuryContext(io, path));
-      } catch (error) {
-        return usageError(error, RECOVER_USAGE);
-      }
+      return withDeployments(args, RECOVER_USAGE, (rest, path) =>
+        runRecover(rest, io.read, io.write, treasuryContext(io, path)),
+      );
     },
   },
   approve: {
@@ -359,7 +132,7 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.',
       '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.',
       '--out <file>  Where the approval record goes. Defaults to approvals.json.',
-      '--replace  Add a new approval for an unmatched deposit that already has one. The earlier record stays in the file.',
+      '--replace  Add a new approval for an unmatched deposit you already approved. The earlier record stays in the file.',
     ],
     needsLive: false,
     usage: async () => (await import('./recovery/approve-cli.ts')).APPROVE_USAGE,
@@ -367,12 +140,17 @@ const COMMANDS: Record<string, Command<Io>> = {
   },
   w: {
     summary: 'Print the Stellar W address of a customer on the treasury.',
-    options: ['<customerId>  A whole number from 0 to 18446744073709551615.'],
+    options: [
+      '<customerId>  A whole number from 0 to 18446744073709551615.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
+    ],
     needsLive: false,
     usage: async () => (await import('./live/w.ts')).W_USAGE,
     run: async (args, io) => {
-      const { parseDeployments } = await import('./deploy/record.ts');
-      return (await import('./live/w.ts')).runW(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
+      const { runW, W_USAGE } = await import('./live/w.ts');
+      return withDeployments(args, W_USAGE, (rest, path) =>
+        runW(rest, () => parseDeployments(io.read(path ?? root(DEPLOYMENTS)))),
+      );
     },
   },
   'deposit-address': {
@@ -382,13 +160,14 @@ const COMMANDS: Record<string, Command<Io>> = {
     options: [
       '<customerId>  An id issued on the treasury.',
       '--network <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>  The network of the address. Defaults to ethereum-sepolia.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
     ],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPOSIT_ADDRESS_USAGE,
     run: async (args, io) => {
-      const { parseDeployments } = await import('./deploy/record.ts');
-      return (await import('./deposit/cli.ts')).runDepositAddress(args, () =>
-        parseDeployments(io.read(root(DEPLOYMENTS))),
+      const { runDepositAddress, DEPOSIT_ADDRESS_USAGE } = await import('./deposit/cli.ts');
+      return withDeployments(args, DEPOSIT_ADDRESS_USAGE, (rest, path) =>
+        runDepositAddress(rest, () => parseDeployments(io.read(path ?? root(DEPLOYMENTS)))),
       );
     },
   },
@@ -409,12 +188,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
       const { runBurn, BURN_USAGE } = await import('./live/commands.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runBurn(rest, io.live(path), io.read);
-      } catch (error) {
-        return usageError(error, BURN_USAGE);
-      }
+      return withDeployments(args, BURN_USAGE, (rest, path) => runBurn(rest, io.live(path), io.read));
     },
   },
   relay: {
@@ -428,12 +202,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/commands.ts')).RELAY_USAGE,
     run: async (args, io) => {
       const { runRelay, RELAY_USAGE } = await import('./live/commands.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRelay(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, RELAY_USAGE);
-      }
+      return withDeployments(args, RELAY_USAGE, (rest, path) => runRelay(rest, io.live(path)));
     },
   },
   watch: {
@@ -443,7 +212,7 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--interval <seconds>  The wait between passes. Defaults to 30, at least 5.',
       '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
       '--from-block <chain>:<block>  Where to start a chain that has no state yet. ' +
-        'Without it a chain starts at its current block. Repeat for each other chain.',
+        'Without it a chain starts a few minutes to a few hours back. Repeat for each other chain.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, and one EVM_RPC_URL_<NETWORK> per source chain, such as ' +
         'EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
@@ -452,16 +221,9 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./watch/cli.ts')).WATCH_USAGE,
     run: async (args, io) => {
       const { runWatch, WATCH_USAGE } = await import('./watch/cli.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runWatch(
-          rest,
-          { ...io, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
-          io.live(path),
-        );
-      } catch (error) {
-        return usageError(error, WATCH_USAGE);
-      }
+      return withDeployments(args, WATCH_USAGE, (rest, path) =>
+        runWatch(rest, { ...io, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }, io.live(path)),
+      );
     },
   },
   refund: {
@@ -482,12 +244,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
     run: async (args, io) => {
       const { runRefund, REFUND_USAGE } = await import('./refund/refund.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRefund(rest, io, io.live(path));
-      } catch (error) {
-        return usageError(error, REFUND_USAGE);
-      }
+      return withDeployments(args, REFUND_USAGE, (rest, path) => runRefund(rest, io, io.live(path)));
     },
   },
   'receive-refund': {
@@ -502,12 +259,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/receive.ts')).RECEIVE_REFUND_USAGE,
     run: async (args, io) => {
       const { runReceiveRefund, RECEIVE_REFUND_USAGE } = await import('./refund/receive.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runReceiveRefund(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, RECEIVE_REFUND_USAGE);
-      }
+      return withDeployments(args, RECEIVE_REFUND_USAGE, (rest, path) => runReceiveRefund(rest, io.live(path)));
     },
   },
   credit: {
@@ -524,19 +276,14 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/credit.ts')).CREDIT_USAGE,
     run: async (args, io) => {
       const { runCredit, CREDIT_USAGE } = await import('./refund/credit.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runCredit(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, CREDIT_USAGE);
-      }
+      return withDeployments(args, CREDIT_USAGE, (rest, path) => runCredit(rest, io.read, io.live(path)));
     },
   },
   release: {
-    summary: 'Have the admin release one paid arrival or credited deposit to an address.',
+    summary: 'Have the admin release paid arrivals or credited deposits to an address.',
     options: [
-      '--tx <hash>  The deposit to release, as the receive transaction hash.',
-      '--deposits <file>  The deposits file from scan. The deposit must have an arrival.',
+      '--tx <hash>  A deposit to release, as the receive transaction hash. Repeat it for up to 50 deposits.',
+      '--deposits <file>  The deposits file from scan. Each deposit must have an arrival.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the treasury admin.',
@@ -545,12 +292,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/release.ts')).RELEASE_USAGE,
     run: async (args, io) => {
       const { runRelease, RELEASE_USAGE } = await import('./refund/release.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRelease(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, RELEASE_USAGE);
-      }
+      return withDeployments(args, RELEASE_USAGE, (rest, path) => runRelease(rest, io.read, io.live(path)));
     },
   },
   payout: {
@@ -567,12 +309,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/release.ts')).PAYOUT_USAGE,
     run: async (args, io) => {
       const { runPayout, PAYOUT_USAGE } = await import('./refund/release.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runPayout(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, PAYOUT_USAGE);
-      }
+      return withDeployments(args, PAYOUT_USAGE, (rest, path) => runPayout(rest, io.read, io.live(path)));
     },
   },
   pay: {
@@ -587,12 +324,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/pay.ts')).PAY_USAGE,
     run: async (args, io) => {
       const { runPay, PAY_USAGE } = await import('./live/pay.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runPay(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, PAY_USAGE);
-      }
+      return withDeployments(args, PAY_USAGE, (rest, path) => runPay(rest, io.live(path)));
     },
   },
   scan: {
@@ -609,20 +341,15 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./scan/cli.ts')).SCAN_USAGE,
     run: async (args, io) => {
       const { runScan, SCAN_USAGE } = await import('./scan/cli.ts');
-      let taken;
-      try {
-        taken = takeDeployments(args);
-      } catch (error) {
-        return usageError(error, SCAN_USAGE);
-      }
-      const { parseDeployments } = await import('./deploy/record.ts');
-      return runScan(taken.rest, {
-        deployments: () => parseDeployments(io.read(taken.path ?? root(DEPLOYMENTS))),
-        fetch: io.fetch,
-        read: (path) => (existsSync(path) ? io.read(path) : undefined),
-        write: io.write,
-        rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
-      });
+      return withDeployments(args, SCAN_USAGE, (rest, path) =>
+        runScan(rest, {
+          deployments: () => parseDeployments(io.read(path ?? root(DEPLOYMENTS))),
+          fetch: io.fetch,
+          read: (file) => (existsSync(file) ? io.read(file) : undefined),
+          write: io.write,
+          rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
+        }),
+      );
     },
   },
   attack: {
@@ -638,19 +365,16 @@ const COMMANDS: Record<string, Command<Io>> = {
     run: async (args, io) => {
       const { runAttack, ATTACK_USAGE, scanDeposits } = await import('./attack/cli.ts');
       const { realSimulate } = await import('./attack/simulate.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runAttack(rest, {
+      return withDeployments(args, ATTACK_USAGE, (rest, path) =>
+        runAttack(rest, {
           read: io.read,
           deposits: scanDeposits(io.fetch),
           simulate: realSimulate,
           rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
           root,
           deploymentsPath: path ?? root(DEPLOYMENTS),
-        });
-      } catch (error) {
-        return usageError(error, ATTACK_USAGE);
-      }
+        }),
+      );
     },
   },
   memos: memosCommand,
@@ -673,26 +397,35 @@ const COMMANDS: Record<string, Command<Io>> = {
       }),
   },
   'deploy-factory': {
-    summary:
-      'Deploy the deposit factory of a network for the recorded receiver and record it in data/deployments.json.',
+    summary: 'Deploy the deposit factory of a network for the recorded receiver and add it to the contract record.',
     options: [
       '--network <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>  Where to deploy. Defaults to ethereum-sepolia.',
       '--replace  Keep the old factory of that network in the history.',
+      '--deployments <file>  The contract record to read and update. Defaults to data/deployments.json.',
       'Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and the network RPC, EVM_RPC_URL_<NETWORK>, such as EVM_RPC_URL_BASE_SEPOLIA.',
     ],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
-    run: async (args, io) =>
-      (await import('./deposit/cli.ts')).runDeployFactory(args, io, {
-        deployments: root(DEPLOYMENTS),
-        artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json'),
-      }),
+    run: async (args, io) => {
+      const { runDeployFactory, DEPLOY_FACTORY_USAGE } = await import('./deposit/cli.ts');
+      return withDeployments(args, DEPLOY_FACTORY_USAGE, (rest, path) =>
+        runDeployFactory(rest, io, {
+          deployments: path ?? root(DEPLOYMENTS),
+          artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json'),
+        }),
+      );
+    },
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
+      '--customers <ids>  Issues these customer IDs, such as 7,43. Without it every deposit is unmatched. Not used with --sandbox.',
+      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. ' +
+        'Defaults to the approver of the record it replaces. Not used with --sandbox.',
+      '--limit <usdc>  The most the Stellar approver settles alone. 0 means always two approvers.',
+      '--pq-limit <usdc>  With --sandbox: the same limit for the post-quantum approver.',
       '--sandbox     Add a Test mode receiver and treasury to the existing record. ' +
         'Its approvers are a fresh Stellar key and a fresh post-quantum key. ' +
         'Only their public keys are kept, in data/sandbox-approver.json and data/sandbox-pq-approver.json.',
@@ -701,11 +434,13 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--approver-secret-file <file>  With --sandbox: use this Stellar key instead of a new one.',
       '--approver-secret-out <file>  With --sandbox: write the new Stellar secret there. The file must sit outside the repository.',
       '--pq-secret-out <file>  With --sandbox: write the new post-quantum secret there. The file must sit outside the repository.',
-      'Reads STELLAR_BIN and STELLAR_IDENTITY.',
+      'Needs the stellar CLI and Rust with the wasm32v1-none target. The admin of the new contracts is the stellar CLI ' +
+        'identity STELLAR_IDENTITY, which defaults to inflowtrace-testnet and is made and funded if missing.',
+      'Reads STELLAR_BIN and STELLAR_IDENTITY. STELLAR_SECRET_KEY is not used.',
     ],
     needsLive: false,
-    usage: () => Promise.resolve(DEPLOY_USAGE),
-    run: (args, io) => runDeploy(args, io),
+    usage: async () => (await import('./deploy/cli.ts')).DEPLOY_USAGE,
+    run: async (args, io) => (await import('./deploy/cli.ts')).runDeploy(args, io),
   },
 };
 

@@ -1,9 +1,10 @@
 import { formatUnits } from 'viem';
 import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { U64_MAX } from '../cctp.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
-import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
+import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS, TEST_LARGE_UNITS } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -39,8 +40,12 @@ export async function requestTestPayment(
   fetchFn: Fetch,
   endpoint: string,
   customerId?: bigint,
+  large = false,
 ): Promise<TestPaymentResult> {
-  const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
+  const body = JSON.stringify({
+    ...(customerId !== undefined && { customerId: String(customerId) }),
+    ...(large && { large }),
+  });
   const response = await fetchFn(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
   const answer = (await response.json().catch(() => ({}))) as Partial<TestPayment> & {
     error?: string;
@@ -64,7 +69,7 @@ export async function requestTestPayment(
   };
 }
 
-export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availability, 'refused'>;
+export type Check = Partial<Pick<Availability, 'customerId' | 'left'>> & Pick<Availability, 'refused'>;
 
 export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
 
@@ -114,41 +119,68 @@ export const usdcText = (amount: string): string => Number(amount).toFixed(2);
 
 export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.';
 
-export const BAD_ID = 'Type the customer ID as a whole number.';
+export const BAD_ID = 'Use a whole number, such as 443.';
 
-export const testPaymentHint = (customerId: bigint | undefined, stray: boolean): string =>
-  customerId === undefined ? BAD_ID : stray ? NO_SUCH_CUSTOMER : '';
+export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
+  if (customerId === undefined) return BAD_ID;
+  if (stray) return NO_SUCH_CUSTOMER;
+  return empty ? `Left empty, it goes to customer ID ${String(customerId)}.` : `Will be credited to ${name}.`;
+}
+
+export const testLeft = (left?: number): string =>
+  `Each internet connection can send ${String(VISITOR_DAILY)} test payments a day.` +
+  (left === undefined ? '' : ` ${String(left)} left today.`);
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();
-  return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
+  return /^\d{1,20}$/.test(id) && BigInt(id) <= U64_MAX ? BigInt(id) : undefined;
 };
 
-export const testAmount = (customerId: bigint | undefined): string =>
-  customerId === undefined
-    ? ''
-    : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
+export function testAmount(customerId: bigint | undefined, large = false): string {
+  if (customerId === undefined) return '';
+  const usual = customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS;
+  const units = large ? TEST_LARGE_UNITS : usual;
+  return `Sends ${usdcText(formatUnits(units, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
+}
 
 export const CHECKING = 'Checking whether a payment can be sent now.';
 
+const TRY_AGAIN = ' <button class="btn" type="button">Try again</button>';
+
 const withWaiting = (why: string, hasOpen: boolean): string =>
-  hasOpen
-    ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.</span>`
-    : why;
+  hasOpen ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>.</span>` : why;
 
 export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string =>
   !refused || (refused.status === 409 && !stray)
     ? ''
     : withWaiting(`<span class="bad">${escapeHtml(refused.error)}</span>`, hasOpen);
 
-export function sendNote(check: Check | undefined, held: boolean, stray: boolean, hasOpen: boolean): string {
+export const STILL_CHECKING = 'Still checking. This can take half a minute.';
+
+function checking(waited: number): string {
+  if (waited < 4) return `<span>${CHECKING}</span>`;
+  const again = waited < 10 ? '' : TRY_AGAIN;
+  return `<span>${STILL_CHECKING}${again}</span>`;
+}
+
+export function sendNote(
+  check: Check | undefined,
+  held: boolean,
+  stray: boolean,
+  hasOpen: boolean,
+  waited = 0,
+): string {
   if (held) return withWaiting(`<span>${HOLD_HINT}</span>`, hasOpen);
-  return check ? testRefusal(check.refused, stray, hasOpen) : withWaiting(`<span>${CHECKING}</span>`, hasOpen);
+  if (!check) return withWaiting(checking(waited), hasOpen);
+  return testRefusal(check.refused, stray, hasOpen) + (check.refused?.status === 0 ? TRY_AGAIN : '');
 }
 
 export function testCountdown(seconds: number): string {
-  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  return `You can send in ${hours > 0 ? `${String(hours)} h ${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`}.`;
+  if (seconds < 60) return 'You can send in under a minute.';
+  const minutes = Math.ceil(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = `${String(minutes % 60)} min`;
+  return `You can send in about ${hours > 0 ? `${String(hours)} h ${rest}` : rest}.`;
 }
 
 export const TEST_CUSTOMER = '443';
@@ -157,11 +189,12 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title">` +
   `<form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
 <div class="fld"><label for="test-payment-customer">Customer ID</label>` +
-  `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
+  `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off" aria-describedby="test-payment-hint">` +
   `<div class="hint" id="test-payment-hint" role="status"></div>` +
   `</div>
+<label class="dc-sw" id="test-payment-two" hidden><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
-<div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
+<div class="hint" id="test-payment-left">${testLeft()}</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button>` +
@@ -187,7 +220,7 @@ export function testPaymentHtml(result: TestPaymentResult): string {
     );
   const lands =
     result.outcome === 'paid'
-      ? `It lands paid for customer ${escapeHtml(result.customerId)}.`
+      ? `It will be credited to customer ${escapeHtml(result.customerId)}.`
       : 'It lands in Test mode unmatched.';
   return (
     `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" ` +
@@ -200,8 +233,9 @@ export const answerTestPayment = (
   fetchFn: Fetch,
   endpoint: string,
   customerId: bigint | undefined,
+  large?: boolean,
 ): Promise<TestPaymentResult> =>
-  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({
+  requestTestPayment(fetchFn, endpoint, customerId, large).catch((): TestPaymentResult => ({
     ok: false,
     status: 0,
     message: NO_ANSWER,

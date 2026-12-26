@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { config } from './testing.ts';
+import { FakeElement as BaseElement, config, fakeStorage } from './testing.ts';
 
 const hold = vi.hoisted(() => ({
   requests: [] as string[],
@@ -20,6 +20,9 @@ const hold = vi.hoisted(() => ({
   balance: undefined as bigint | Promise<bigint> | undefined,
   progress: undefined as object | undefined,
   source: 'pending',
+  sourceGate: undefined as Promise<void> | undefined,
+  bill: undefined as { reference: string; date?: string } | undefined,
+  billRead: undefined as Promise<undefined> | undefined,
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
   rejectStellar: undefined as ((error: unknown) => void) | undefined,
@@ -67,8 +70,12 @@ vi.mock('./pay-stellar.ts', async (original) => ({
     });
   },
 }));
+vi.mock('./pay-paid.ts', () => ({ alreadyPaid: () => hold.billRead ?? Promise.resolve(hold.bill) }));
 vi.mock('./pay-follow.ts', () => ({
-  readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: hold.source }) }),
+  readsOf: () => ({
+    latestLedger: () => Promise.resolve(100),
+    source: () => (hold.sourceGate ?? Promise.resolve()).then(() => ({ state: hold.source })),
+  }),
   walletNonce: () => Promise.resolve(undefined),
   walletBalance: () => Promise.resolve(hold.balance),
   pollOnce: (_reads: unknown, want: { burn?: bigint; network: string }, previous: object | undefined) =>
@@ -83,11 +90,22 @@ vi.mock('./pay-follow.ts', () => ({
     ),
 }));
 
-class FakeElement {
-  textContent = 'Check now';
-  readonly dataset: Record<string, string>;
+class Label extends BaseElement {
+  override get innerHTML(): string {
+    return this.textContent;
+  }
+  override set innerHTML(html: string) {
+    this.textContent = html;
+  }
+}
+
+class FakeElement extends BaseElement {
+  readonly label = this.holds('span', new Label());
   constructor(dataset: Record<string, string>) {
+    super();
     this.dataset = dataset;
+    this.textContent = 'Check now';
+    this.label.textContent = 'Copy';
   }
   closest(selector: string): FakeElement | null {
     const name = /\[data-(\w+)\]/.exec(selector)?.[1];
@@ -100,28 +118,33 @@ const store = new Map<string, string>();
 
 interface Tab {
   page: () => string;
-  press: (dataset: Record<string, string>) => Promise<FakeElement>;
+  press: (dataset: Record<string, string>, target?: FakeElement) => Promise<FakeElement>;
   wait: (ms: number) => Promise<void>;
+  said: { textContent: string };
   storage: () => Promise<void>;
+  arrow: (key: 'ArrowLeft' | 'ArrowRight') => Promise<void>;
   dispatch: (name: string) => void;
 }
 
 async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
+  const documentListeners = new Map<string, (event: unknown) => void>();
   const windowListeners = new Map<string, (event: unknown) => void>();
   const app = {
     innerHTML: '',
     addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn),
+    contains: () => false,
+    querySelectorAll: (selector: string) =>
+      selector.startsWith('.sh h2')
+        ? [...app.innerHTML.matchAll(/<h2>(.*?)<\/h2>/g)].map(([, text = '']) => ({ textContent: text }))
+        : [],
   };
+  const said = { textContent: '' };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search, hostname: 'inflowtrace.paradisia.ch' });
   vi.stubGlobal('history', { length: 2 });
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, value),
-    removeItem: (key: string) => store.delete(key),
-  });
+  vi.stubGlobal('localStorage', fakeStorage(store));
   vi.stubGlobal('matchMedia', (query: string) => ({
     get matches() {
       return query.includes('pointer') ? hold.touch : hold.phone;
@@ -135,8 +158,14 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     documentElement: { dataset: {} },
     querySelector: () => null,
     querySelectorAll: () => [],
-    addEventListener: () => undefined,
-    getElementById: (id: string) => (id === 'app' ? app : null),
+    addEventListener: (name: string, fn: (event: unknown) => void) => {
+      const earlier = documentListeners.get(name);
+      documentListeners.set(name, (event) => {
+        earlier?.(event);
+        fn(event);
+      });
+    },
+    getElementById: (id: string) => (id === 'app' ? app : id === 'said' ? said : null),
   });
   vi.stubGlobal('window', {
     ethereum: {},
@@ -151,9 +180,9 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   const wait = async (ms: number): Promise<void> => {
     await vi.advanceTimersByTimeAsync(ms);
   };
-  const press = async (dataset: Record<string, string>): Promise<FakeElement> => {
-    const target = new FakeElement(dataset);
+  const press = async (dataset: Record<string, string>, target = new FakeElement(dataset)): Promise<FakeElement> => {
     listeners.get('click')?.({ target, preventDefault: () => undefined });
+    documentListeners.get('click')?.({ target });
     await wait(0);
     return target;
   };
@@ -163,7 +192,12 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     await wait(0);
   };
   const dispatch = (name: string): void => windowListeners.get(name)?.({});
-  return { page: () => app.innerHTML, press, wait, storage, dispatch };
+  const arrow = async (key: string): Promise<void> => {
+    const target = Object.assign(new FakeElement({}), { getAttribute: () => 'tab' });
+    listeners.get('keydown')?.({ key, target });
+    await wait(0);
+  };
+  return { page: () => app.innerHTML, press, wait, said, storage, arrow, dispatch };
 }
 
 async function connected(network?: string): Promise<Tab> {
@@ -203,11 +237,13 @@ beforeEach(() => {
   hold.progress = undefined;
   hold.balance = undefined;
   hold.source = 'pending';
+  hold.sourceGate = undefined;
+  hold.bill = undefined;
+  hold.billRead = undefined;
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 describe('pay page wallet request', () => {
@@ -268,7 +304,7 @@ describe('pay page wallet request', () => {
   it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
     const page = await boot();
     await page.wait(0);
-    expect(page.page()).toContain('<dt>Network fee</dt><dd>Up to ');
+    expect(page.page()).toContain('<dt>Transfer fee</dt><dd>Up to ');
     expect(page.page()).not.toContain('Calculating');
   });
 
@@ -281,6 +317,11 @@ describe('pay page wallet request', () => {
     const page = await boot('');
     expect(page.page()).toContain('Demo business checkout');
     expect(page.page()).not.toContain('This payment link does not work');
+  });
+
+  it('says what is wrong with a link that carries an amount', async () => {
+    const page = await boot('?id=999999&amount=2');
+    expect(page.page()).toContain('No customer has the ID in the link.');
   });
 
   it('never links to the return address from the invalid page', async () => {
@@ -309,6 +350,50 @@ describe('pay page wallet request', () => {
   });
 });
 
+describe('pay page method arrows', () => {
+  it('changes nothing while a wallet request is open', async () => {
+    const page = await openEvmRequest();
+    const before = page.page();
+    await page.arrow('ArrowLeft');
+    expect(page.page()).toBe(before);
+  });
+
+  it('moves focus with the selection', async () => {
+    const page = await boot();
+    const focused: string[] = [];
+    Object.assign(document, {
+      querySelector: (selector: string) =>
+        selector.startsWith('[role="tab"]') ? { focus: () => focused.push(selector) } : null,
+    });
+    await page.arrow('ArrowRight');
+    expect(focused).toEqual(['[role="tab"][data-method="wallet"]']);
+  });
+});
+
+describe('pay page picked network', () => {
+  it('reopens on the network the payer picked', async () => {
+    vi.setSystemTime(1000);
+    const page = await boot();
+    await page.press({ net: 'base-sepolia' });
+    expect((await boot()).page()).toContain('data-net="base-sepolia" aria-pressed="true"');
+  });
+
+  it('ignores a poll answered for a network that is no longer picked', async () => {
+    const page = await boot();
+    let release: () => void = () => undefined;
+    hold.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.wait(10_000);
+    hold.gate = undefined;
+    await page.press({ net: 'base-sepolia' });
+    hold.progress = { stage: 'received', received: 20_000_000n };
+    release();
+    await page.wait(0);
+    expect(page.page()).toContain('Waiting for payment');
+  });
+});
+
 describe('pay page Stellar request', () => {
   const openStellar = (): Promise<Tab> => openRequest('stellar');
 
@@ -329,6 +414,68 @@ describe('pay page Stellar request', () => {
     expect(page.page()).toContain('class="res bad"');
     const again = await boot();
     expect(again.page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay page status check', () => {
+  it('keeps checking when the payment is refused while its source is being read', async () => {
+    const page = await openRequest('stellar');
+    let release: () => void = () => undefined;
+    hold.sourceGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await page.wait(10_000);
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    release();
+    await page.wait(0);
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(page.page()).toContain('Cannot check right now.');
+  });
+});
+
+describe('pay page copy button', () => {
+  const clipboard = (writeText: () => Promise<void>): void => {
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+  };
+
+  it('says Not copied when the browser refuses the clipboard', async () => {
+    clipboard(() => Promise.reject(new Error('denied')));
+    const page = await boot();
+    const button = await page.press({ copy: '2' });
+    expect(button.label.textContent).toBe('Not copied');
+    await page.wait(1500);
+    expect(button.label.textContent).toBe('Copy');
+  });
+
+  it('goes back to Copy after being pressed twice', async () => {
+    clipboard(() => Promise.resolve());
+    const page = await boot();
+    const button = await page.press({ copy: '2' });
+    await page.press({ copy: '2' }, button);
+    await page.wait(1500);
+    expect(button.label.textContent).toBe('Copy');
+  });
+});
+
+describe('pay page refusal during a poll', () => {
+  it('does not show the refused payment as sent', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'ab'.repeat(32), expires: Date.now() / 1000 + 600 });
+    await page.wait(0);
+    let release: () => void = () => undefined;
+    hold.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.wait(10_000);
+    hold.rejectStellar?.(new Error('declined'));
+    await page.wait(0);
+    release();
+    await page.wait(0);
+    expect(page.page()).not.toContain('On its way to');
+    hold.gate = undefined;
   });
 });
 
@@ -408,7 +555,9 @@ describe('pay page refusal text', () => {
     hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
     hold.rejectStellar?.(await refusal('txInsufficientBalance'));
     await page.wait(0);
-    expect(page.page()).toContain('Your wallet needs a little XLM to pay the network fee.');
+    expect(page.page()).toContain(
+      'Your wallet needs a little XLM, Stellar&#39;s own coin, for the network fee. Add some, then press Pay.',
+    );
   });
 });
 
@@ -513,7 +662,11 @@ describe('pay page connect that is no longer current', () => {
     await page.wait(0);
     approveFirst?.(account);
     await page.wait(0);
-    expect(page.page()).toContain('0x' + '33'.repeat(20) + ' is a contract');
+    expect(page.page()).toContain(
+      '0x' +
+        '33'.repeat(20) +
+        ' is a contract wallet. A refund would go back to it and may be stuck. Pay from an ordinary wallet if you can.',
+    );
   });
 
   it('does not mark Ethereum connected when Stellar answers after the switch', async () => {
@@ -559,6 +712,36 @@ describe('pay page connect that is no longer current', () => {
   });
 });
 
+describe('pay page announcements', () => {
+  it('says a new headline once, not again on each redraw', async () => {
+    const page = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(0);
+    const heading = /<h2>(.*?)<\/h2>/.exec(page.page())?.[1] ?? '';
+    expect(page.said.textContent).toBe(`${heading}.`);
+    page.said.textContent = '';
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(page.said.textContent).toBe('');
+  });
+
+  it('says Copied after a copy button named by its label', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    const page = await boot();
+    await page.press({ copy: '2' });
+    expect(page.said.textContent).toBe('Copied');
+  });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    const page = await boot();
+    await page.press({ copy: '2' });
+    page.said.textContent = 'Payment received.';
+    await page.wait(1500);
+    expect(page.said.textContent).toBe('Payment received.');
+  });
+});
+
 describe('pay page wallet button focus', () => {
   it('keeps focus on the button through the busy redraw and starts no second connect', async () => {
     hold.hangConnect = true;
@@ -575,6 +758,19 @@ describe('pay page wallet button focus', () => {
     expect(page.page()).not.toMatch(/data-act="connect"[^>]* disabled/);
     await page.press({ act: 'connect' });
     expect(hold.connects).toBe(1);
+  });
+
+  it('keeps the focus on Change through a redraw, never moving it to Pay', async () => {
+    const page = await connected();
+    const focus = vi.fn();
+    vi.stubGlobal('document', {
+      activeElement: new FakeElement({ act: 'change' }),
+      getElementById: () => null,
+      querySelector: (selector: string) => (selector === '[data-act="change"]' ? { focus } : null),
+    });
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(focus).toHaveBeenCalled();
   });
 });
 
@@ -958,7 +1154,9 @@ describe('pay page small faults', () => {
     Object.assign(document, {
       activeElement: new FakeElement({ net: 'base-sepolia' }),
       querySelector: (selector: string) =>
-        selector.startsWith('.eta') ? null : { open: false, focus: () => focused.push(selector) },
+        selector === '.logo' || selector.startsWith('.eta')
+          ? null
+          : { open: false, focus: () => focused.push(selector) },
     });
     await redraw(page);
     expect(focused).toEqual(['[data-net="base-sepolia"],[data-method="base-sepolia"]']);
@@ -1026,5 +1224,90 @@ describe('pay page small faults', () => {
     const { expectedMs } = await import('./pay-model.ts');
     await page.wait(expectedMs('ethereum-sepolia', true) / 2);
     expect(bar.style.width).toBe('50%');
+  });
+});
+
+describe('pay page invoice link', () => {
+  it('says on opening that the invoice is paid', async () => {
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    expect(page.page()).toContain('Invoice INV-4301 is already paid.');
+  });
+
+  it('keeps focus on the network after Pay anyway', async () => {
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    const focused: string[] = [];
+    const button = new FakeElement({ act: 'anyway' });
+    Object.assign(document, {
+      activeElement: button,
+      querySelector: (selector: string) => (selector.startsWith('[') ? { focus: () => focused.push(selector) } : null),
+    });
+    await page.press({ act: 'anyway' }, button);
+    expect(focused).toEqual(['[data-net="ethereum-sepolia"],[data-method="ethereum-sepolia"]']);
+  });
+
+  it('takes the amount from the named invoice when the link has none', async () => {
+    const page = await boot('?id=43&invoice=INV-4301');
+    await page.wait(2000);
+    expect(page.page()).toContain('data-copy="1.100022"');
+    expect((await boot('?id=43&invoice=INV-9')).page()).toContain('This customer has no invoice INV-9.');
+  });
+
+  it('holds the deposit address back until the paid check answers, for 2 seconds at most', async () => {
+    hold.billRead = new Promise(() => undefined);
+    const page = await boot('?id=43&amount=1.100022');
+    expect(page.page()).not.toContain('Deposit address');
+    await page.wait(2000);
+    expect(page.page()).toContain('Deposit address');
+  });
+
+  it('keeps the payment of a link naming an invoice off the link that names none', async () => {
+    const first = await boot('?id=43&amount=1.100022&invoice=INV-4301');
+    await first.press({ method: 'wallet' });
+    await first.press({ act: 'connect' });
+    await first.press({ act: 'pay' });
+    hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
+    await first.wait(0);
+    expect((await boot('?id=43&amount=1.100022&invoice=INV-4301')).page()).toContain('Do not pay again');
+    expect((await boot('?id=43&amount=1.100022')).page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay again', () => {
+  it('reloads for new deposits only, keeping the ledger to scan from', async () => {
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
+    const page = await boot();
+    const reload = vi.fn();
+    Object.assign(location, { reload });
+    await page.press({ act: 'again' });
+    expect(reload).toHaveBeenCalledOnce();
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).toMatchObject({ after: 5, ledger: 100, held: '0', base: '0' });
+  });
+
+  async function againAfterWalletBurn(tx: string, creditedAt: () => number): Promise<unknown> {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    hold.burn?.onStep?.('burn', tx);
+    const at = creditedAt();
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at, txHash: 't' };
+    await page.wait(60_000);
+    Object.assign(location, { reload: vi.fn() });
+    await page.press({ act: 'again' });
+    const [stored = ''] = [...store.values()];
+    return JSON.parse(stored) as unknown;
+  }
+
+  it('keeps a wallet burn that the credit did not come from', async () => {
+    const tx = `0x${'ab'.repeat(32)}`;
+    expect(await againAfterWalletBurn(tx, () => 5)).toMatchObject({ after: 5, sent: { tx } });
+  });
+
+  it('drops its own wallet burn when the browser clock runs ahead of the ledger', async () => {
+    const stored = await againAfterWalletBurn(`0x${'ab'.repeat(32)}`, () => Date.now() - 60_000);
+    expect(stored).not.toHaveProperty('sent');
   });
 });

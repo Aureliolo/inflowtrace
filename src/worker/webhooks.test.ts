@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import {
@@ -65,6 +65,21 @@ const post = async (
     body,
   });
 
+const unsigned = (): void => {
+  beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const hashed = new Map<string, Promise<ArrayBuffer>>();
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
+      const key = Buffer.from(data as Uint8Array).toString();
+      const hash = hashed.get(key) ?? digest(algorithm, data);
+      hashed.set(key, hash);
+      return hash;
+    });
+    vi.spyOn(crypto.subtle, 'importKey').mockResolvedValue({} as CryptoKey);
+    vi.spyOn(crypto.subtle, 'sign').mockResolvedValue(new ArrayBuffer(32));
+  });
+};
+
 describe('delivering events', () => {
   it('posts each new event once, signed for the target, oldest first', async () => {
     const seen: { body: string; signature: string }[] = [];
@@ -112,15 +127,17 @@ describe('delivering events', () => {
 });
 
 describe('a long catch-up', () => {
-  it('posts each of 1500 events once to each of four endpoints', async () => {
+  it('holds 1500 events for each of four endpoints as sent, and posts none twice', async () => {
     let posts = 0;
     const count = (): Target => target(() => Promise.resolve((posts += 1) > 0));
-    const run = deps(
-      Array.from({ length: 1500 }, (_, i) => event(i)),
-      [count(), count(), count(), count()],
-    );
-    for (let n = 0; n < 301; n += 1) await deliverPending(run);
-    expect(posts).toBe(6000);
+    const targets = [count(), count(), count(), count()];
+    const events = Array.from({ length: 1500 }, (_, i) => event(i));
+    const hooks = memory();
+    await hooks.mark(targets.flatMap(({ key }) => events.slice(0, -20).map(({ id }) => `${key}|${id}`)));
+    const run = deps(events, targets, hooks);
+    for (let n = 0; n < 20 / MAX_PER_RUN + 1; n += 1) await deliverPending(run);
+    expect(posts).toBe(80);
+    expect(await hooks.sent()).toHaveLength(6000);
   });
 });
 
@@ -156,6 +173,8 @@ describe('one dead target', () => {
 });
 
 describe('refused events', () => {
+  unsigned();
+
   const paid = (id: string, treasury: string, amount = '1.00'): WebhookEvent => ({
     id,
     type: 'deposit.credited',
@@ -461,7 +480,9 @@ describe('the operator endpoints', () => {
       'not a url',
       ...Array.from({ length: MAX_ENDPOINTS + 1 }, (_, i) => `https://hooks.example/${String(i)}`),
     ].join(', ');
-    expect(operatorTargets(urls(list))).toHaveLength(MAX_ENDPOINTS);
+    expect(operatorTargets(urls(list)).map(({ key }) => key)).toEqual(
+      Array.from({ length: MAX_ENDPOINTS }, (_, i) => `https://hooks.example/${String(i)}`),
+    );
   });
 
   it('posts the body with the signature header, without following redirects', async () => {
@@ -474,6 +495,7 @@ describe('the operator endpoints', () => {
         method: 'POST',
         body: '{}',
         redirect: 'manual',
+        signal: expect.any(AbortSignal) as AbortSignal,
         headers: expect.objectContaining({ [SIGNATURE_HEADER]: 't=1,v1=ab' }) as object,
       }),
     );
@@ -520,6 +542,23 @@ describe('the live webhook step and the main treasury', () => {
     expect(sent).toEqual(['https://hooks.example/a']);
   });
 
+  it.each([
+    { env: { WEBHOOK_URLS: 'https://hooks.example/a' }, missing: 'WEBHOOK_SECRET is not set' },
+    { env: { WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: 'http://hooks.example/a' }, missing: 'it has no https URL' },
+  ])('says why nothing reaches the endpoints: $missing', ({ env, missing }) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    liveWebhooks(env, namespace(), strays, config, rpc);
+    expect(log).toHaveBeenCalledWith(`WEBHOOK_URLS is set, but no event is sent to it: ${missing}.`);
+    log.mockRestore();
+  });
+
+  it('has only the operator endpoints when no sandbox is recorded', () => {
+    const deployments = { ...config.deployments };
+    delete deployments.sandbox;
+    const live = liveWebhooks(operator, namespace(), strays, { ...config, deployments }, rpc);
+    expect(live.targets.map((t) => t.key)).toEqual(['https://hooks.example/a']);
+  });
+
   it('adds the source transaction to a Test mode deposit', async () => {
     const gates = namespace();
     const burnTx = `0x${'b'.repeat(64)}`;
@@ -534,6 +573,5 @@ describe('the live webhook step and the main treasury', () => {
     const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
     expect(await live.events()).toEqual([]);
     expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
-    log.mockRestore();
   });
 });

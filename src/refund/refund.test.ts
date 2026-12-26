@@ -1,9 +1,11 @@
 import { Keypair } from '@stellar/stellar-sdk';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { USDC_ASSET } from '../burn/chains.ts';
 import { DEPLOYMENTS, fakeLive } from '../live/fake.ts';
 import type { Live } from '../live/live.ts';
 import { depositAddress } from '../deposit/address.ts';
+import { runCredit } from './credit.ts';
 import { json } from '../recovery/approve.ts';
 import { propose, sign, type Decision } from '../recovery/decide.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -52,6 +54,16 @@ function approval(
 
 function client(overrides: Partial<RefundClient> = {}): RefundClient {
   return { ...fakeLive().refundClient(), ...overrides };
+}
+
+function unanswered(later: 'recorded' | 'success'): RefundClient {
+  return client({
+    settleRefund: vi.fn().mockImplementationOnce((_d: number, _n: string, onSigned: (h: string, e: number) => void) => {
+      onSigned('pending-settle', 100);
+      return Promise.reject(new Error('NOT_FOUND'));
+    }),
+    settle: vi.fn().mockResolvedValueOnce(later),
+  });
 }
 
 const missing = (): string => {
@@ -112,6 +124,88 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string, l
     );
   return { run, files };
 }
+
+describe('two approvers in one approvals file', () => {
+  const second = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 6));
+  const both = json({ approvers: [...approvers, { name: 'Second', publicKey: second.publicKey() }] });
+
+  it('refuses a refund and a credit while their choices differ, and sends nothing', async () => {
+    const settleRefund = vi.fn();
+    const settleCredit = vi.fn();
+    const { run, files } = desk(approval(), client({ settleRefund }));
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ kind: 'credit', signer: second })] }));
+    const credit = await runCredit(
+      ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json'],
+      (p) => files.get(p) ?? missing(),
+      fakeLive({ creditClient: () => ({ settleCredit }), preflight: () => second.publicKey() }),
+    );
+    for (const r of [await run(), credit]) {
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`${second.publicKey()} chose credit to customer 43`);
+      expect(r.out).toContain(`${approver.publicKey()} chose a refund to ${SENDER}`);
+    }
+    expect(settleRefund).not.toHaveBeenCalled();
+    expect(settleCredit).not.toHaveBeenCalled();
+  });
+
+  it('calls a damaged record damaged and names its key, not a choice', async () => {
+    const settleRefund = vi.fn();
+    const { run, files } = desk(approval(), client({ settleRefund }));
+    files.set('approvers.json', both);
+    const damaged = { ...approval({ kind: 'credit', signer: second }), customerId: 7n };
+    files.set('approvals.json', json({ approvals: [approval(), damaged] }));
+    const r = await run();
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`The saved record under ${second.publicKey()} is damaged`);
+    expect(r.out).not.toContain('chose');
+    expect(settleRefund).not.toHaveBeenCalled();
+  });
+
+  it('lets the first approver finish a refund the second one half did, so the treasury burns once', async () => {
+    const half = unanswered('success');
+    const preflight = vi.fn().mockReturnValueOnce(second.publicKey()).mockReturnValue(approver.publicKey());
+    const { run, files } = desk(approval(), half, undefined, { preflight });
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ signer: second })] }));
+    expect((await run()).code).toBe(1);
+    expect((await run()).code).toBe(0);
+    expect(half.settleRefund).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({
+      refunds: [{ approval: { signature: approval().signature }, settleTx: 'pending-settle' }],
+    });
+  });
+
+  it('uses the record of the key in use when a second approver agreed later', async () => {
+    const { run, files } = desk(approval(), client());
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ signer: second })] }));
+    expect((await run()).code).toBe(0);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({
+      refunds: [{ approval: { signature: approval().signature } }],
+    });
+  });
+});
+
+describe('the demo refund record', () => {
+  it('is found wherever the command is run from', async () => {
+    const demo = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
+    const { run, files } = desk(approval(), client());
+    files.set(demo, json({ refunds: [{ stray: STRAY, approval: approval(), receiveTx: 'demo-receive' }] }));
+    expect((await run()).out).toContain('was already refunded, receive demo-receive.');
+  });
+});
+
+describe('a refund that already arrived', () => {
+  it('is reported as already received, exit 0, and is not received again', async () => {
+    const receive = vi.fn(() => Promise.reject(new Error('Nonce already used')));
+    const { run } = desk(approval(), client({ received: () => Promise.resolve(true), receive }));
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('The refund had already been received on ethereum-sepolia');
+    expect(receive).not.toHaveBeenCalled();
+  });
+});
 
 describe('refusalOf', () => {
   it('accepts a refund signed by a listed approver', () => {
@@ -260,7 +354,10 @@ describe('inflowtrace refund', () => {
 
   it('says nothing was sent when the settle fails before any step was saved', async () => {
     const c = client({
-      settleRefund: vi.fn().mockRejectedValueOnce(new Error('simulation failed')).mockResolvedValue('b'.repeat(64)),
+      settleRefund: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('simulation failed'))
+        .mockResolvedValue({ hash: 'b'.repeat(64), settled: true }),
     });
     const { run } = desk(approval(), c);
     const failed = await run();
@@ -421,16 +518,30 @@ describe('refund safety', () => {
     expect(c.settleRefund).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a recorded approval, burns nothing and keeps no record that would block the next approval', async () => {
+    const c = client({ settleRefund: vi.fn().mockResolvedValue({ hash: 'w'.repeat(64), settled: false }) });
+    const { run, files } = desk(approval(), c);
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(result.out).toContain(`https://stellar.expert/explorer/testnet/tx/${'w'.repeat(64)}`);
+    expect(result.out).not.toMatch(/refunded/i);
+    expect(c.attest).not.toHaveBeenCalled();
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toEqual({ refunds: [] });
+  });
+
+  it('reports a pending settle that only recorded the approval', async () => {
+    const c = unanswered('recorded');
+    const { run } = desk(approval(), c);
+    await run();
+    const result = await run();
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(c.attest).not.toHaveBeenCalled();
+  });
+
   it('carries on with a pending settle that did succeed', async () => {
-    const c = client({
-      settleRefund: vi
-        .fn()
-        .mockImplementationOnce((_d: number, _n: string, onSigned: (h: string, e: number) => void) => {
-          onSigned('pending-settle', 100);
-          return Promise.reject(new Error('NOT_FOUND'));
-        }),
-      settle: vi.fn().mockResolvedValueOnce('success'),
-    });
+    const c = unanswered('success');
     const { run } = desk(approval(), c);
     await run();
     expect((await run()).code).toBe(0);

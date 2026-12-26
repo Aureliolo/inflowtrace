@@ -239,6 +239,28 @@ describe('sendBurn', () => {
     ]);
   });
 
+  it.each([
+    ['eth_sendRawTransaction', true],
+    ['eth_estimateGas', false],
+  ])('says the approval may have been sent only when the send itself fails (%s)', async (method, maybe) => {
+    const chain = fakeChain(0n);
+    const transport = custom({
+      request: (args: { method: string; params?: unknown }) =>
+        args.method === method ? Promise.reject(new Error('timed out')) : chain.transport({}).request(args),
+    });
+    const failed = await sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed instanceof BurnSentError).toBe(maybe);
+  });
+
+  it('says the approval may be out when its receipt never comes', async () => {
+    const chain = fakeChain(0n, '0xaa36a7', 0, '0x1', false);
+    await expect(
+      submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, receiptTimeoutMs: 50 }),
+    ).rejects.toBeInstanceOf(BurnSentError);
+    expect(chain.sent).toHaveLength(1);
+  });
+
   it('reports each hash as it is sent, for a wallet account that holds no key', async () => {
     const chain = fakeChain(0n);
     const steps: [string, Hex][] = [];
@@ -289,6 +311,21 @@ describe('sendBurn', () => {
     await expect(
       submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, receiptTimeoutMs: 50 }),
     ).rejects.toBeInstanceOf(BurnSentError);
+  });
+
+  it('reports the burn as sent before it reads the receipt', async () => {
+    const chain = fakeChain(call.amount);
+    const before: string[][] = [];
+    await submitBurn(call, privateKeyToAccount(KEY), {
+      transport: chain.transport,
+      sent: () => {
+        before.push([...chain.methods]);
+        return Promise.resolve();
+      },
+    });
+    expect(before).toHaveLength(1);
+    expect(before[0]).toContain('eth_sendRawTransaction');
+    expect(before[0]).not.toContain('eth_getTransactionReceipt');
   });
 
   it('fails when the burn is mined but reverts', async () => {

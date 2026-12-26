@@ -1,22 +1,24 @@
 import './polyfill.ts';
 import * as freighter from '@stellar/freighter-api';
-import { rpc } from '@stellar/stellar-sdk';
+import { Networks, rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
 import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
-import { groupDesk } from '../demo/page.ts';
-import { MERCHANT_NAME, REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
+import { groupDesk, type StrayItem } from '../desk/html.ts';
+import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
+import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { holdsCode } from './deposit-model.ts';
 import { approveChoice, approverLabel, issuedBy, progressOf, unmatchedView, type Flight } from './unmatched.ts';
-import { legMemory, refundWatcher } from './sandbox-model.ts';
+import { GIVE_UP_S, legMemory, refundWatcher } from './sandbox-model.ts';
 import {
   approvalsNote,
   arrange,
@@ -36,19 +38,19 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
-import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
+import { mountDeskMenu } from './desk-menu.ts';
+import { applySearch, mountDeskSearch } from './desk-search.ts';
+import { deskShell, type DeskViews } from './desk-shell.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
-import { ICONS, LOGO, icon, type IconName } from './icons.ts';
+import { icon } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { trySettlement } from './simulate.ts';
-import type { StrayItem } from '../demo/page.ts';
 import {
+  delayedNews,
   homeHtml,
-  homeLoadingHtml,
-  introHtml,
   landingTracker,
   PERIODS,
   TRY_KEY,
@@ -59,10 +61,10 @@ import {
   type TryStep,
 } from './home.ts';
 import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled } from './home-live.ts';
-import { backoff, owedRefresh, readAgreeing, rereadTurn, shownTime } from './reread.ts';
-import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
+import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
+import { customersHtml, mountPayLink } from './customers.ts';
 import {
-  exportWarning,
+  exportButton,
   filterPayments,
   freshPayments,
   paymentRows,
@@ -77,13 +79,13 @@ import {
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, rangeOf, searchChipHtml, type Picks } from './filters.ts';
+import { pickFacet, rangeOf, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import { GIVE_UP_S } from './sandbox-model.ts';
+import { retrying, wait } from './retry.ts';
 import {
   depositHash,
   linkedTx,
@@ -93,23 +95,24 @@ import {
   searched,
   straysCsv,
   visibleOpen,
+  approverName,
 } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
-  THEME_SWITCH,
   rpcFetch,
   byId,
-  debounce,
   irisFetch,
   control,
   focusHeading,
   initCopy,
+  initMenus,
   initExpand,
   initTheme,
-  listLoadingHtml,
+  onLatest,
   redraw,
   untilDrawn,
 } from './shared.ts';
+import { mountWalletToast } from './wallet-toast.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
@@ -118,24 +121,23 @@ const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let failed = false;
-let sandboxRefresh: (() => Promise<void>) | undefined;
+let sandboxRefresh: ((auto?: boolean) => Promise<void>) | undefined;
+let rereadAt = Date.now();
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
+let looking = false;
 let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
 const landings = landingTracker();
 let reading = 0;
+let sourcesTurn = 0;
+let sourcesShown = 0;
 const waits = backoff();
-const fullRefresh = owedRefresh(
-  () => refresh(),
-  () => {
-    waits.ran(false);
-  },
-);
-let shownAt = Math.floor(Date.now() / 1000);
+const now = (): number => Math.floor(Date.now() / 1000);
+let shownAt = now();
 let readAt = shownAt;
 let period: Period = '7d';
 const paying: PaymentsState = { ...freshPayments, picks: {} };
@@ -147,7 +149,6 @@ const readers = Object.fromEntries(
     evmReader(name, receiver, { transport: sourceTransport(name) }),
   ]),
 ) as Record<ChainName, TimedReader>;
-const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 let tab: 'open' | 'done' = 'open';
 let selected: string | undefined;
 let detail = false;
@@ -156,17 +157,28 @@ let openCard: ReturnType<typeof mountDecisionCard> | undefined;
 const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mountDecisionCard> }>();
 const opened = new Set<string>();
 const flights = new Map<string, Flight>();
+const voteTxs = new Map<string, string>();
 const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
 const failures = new Map<string, string>();
 const claims = new Map<string, ClaimRead>();
 const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
+const sayDelayed = delayedNews();
 const sandboxed = config.deployments.sandbox !== undefined;
 const sent = new Map<string, number>();
-const TOAST_MS = 12_000;
-let toastTimer: number | undefined;
+const unheard = new Map<string, { action: StrayAction; signer: string }>();
+const showToast = mountWalletToast();
+let view = 'home';
+let memosMounted = false;
+let memoDemo = false;
+let wanted: string | undefined;
+let wantedClaim: string | undefined;
+let claimTurn = 0;
+// True while a list is redrawn for the reader's own choice, which must not wait.
+let asked = false;
+let chainBalance: readonly ChainBalance[] | undefined;
 
-const VIEWS: readonly (readonly [string, string, IconName])[] = [
+const VIEWS: DeskViews = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
@@ -175,136 +187,48 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
 ];
-const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
 const { deployments } = config;
 
-byId('app').innerHTML =
-  `${ICONS}
-<a class="skip" href="#main">Skip to content</a>
-<div class="tb" id="net" role="region" aria-label="Network"></div>
-<div class="app">
-<aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
-<button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
-<div class="acct">${LOGO}<span>Inflowtrace<small>${MERCHANT_NAME} <span class="badge">Demo</span></small></span>` +
-  `</div>
-<nav class="menu" aria-label="Main">
-` +
-  VIEWS.map(
-    ([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`,
-  ).join('\n') +
-  `
-<h4>Public</h4>
-<a href="pay.html?id=43&amp;amount=2">${icon('link')}Pay page</a>
-<a href="deposit.html">${icon('search')}Find a deposit</a>
-</nav>
-${THEME_SWITCH}
-</div>` +
-  `</aside>
-<div class="main">
-<header class="top">
-<button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
-  `aria-label="Menu">${icon('menu')}</button>
-<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
-<button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
-  `${icon('search')}</button>
-<label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
-  `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
-<span class="sp"></span>
-` +
-  `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
-` +
-  (sandboxed
-    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
-    : '') +
-  `
-<span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
-</header>
-<main class="page" id="main">
-
-<div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
-  `</div>
-${introHtml(sandboxed)}
-<div class="res warn offline" data-offline role="status"></div>
-<div id="home-body">${homeLoadingHtml()}</div>
-</div>
-
-<div data-view="unmatched" class="unm">
-<div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
-  `<span class="upd" id="status" role="status">Reading the testnet.</span><span id="page-more"></span></div></div>
-<p class="res info" id="link-note" role="status"></p>
-<p class="res" id="approvals-status"></p>
-<div class="res warn offline" data-offline role="status"></div>
-<div class="tabs" role="tablist" aria-label="Unmatched">
-<button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open"></span>` +
-  `</button>
-<button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done">` +
-  `</span></button>
-</div>
-<div id="desk">
-<div data-tab="open" id="strays-open">${listLoadingHtml()}</div>
-<div data-tab="done" id="strays-done" hidden></div>
-</div>
-</div>
-
-<div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><span class="upd" data-upd></span>` +
-  `${payLinkButton()}<button class="btn" type="button" id="export">` +
-  `${icon('out')}Export</button></div></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div id="payments-body">${listLoadingHtml()}</div>
-</div>
-
-<div data-view="memos"></div>
-
-<div data-view="customers">
-<div class="titlerow"><h1>Customers</h1><div class="acts"><span class="upd" data-upd></span>` +
-  `${payLinkButton()}</div></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div data-search-chip></div>
-<div id="customers-body">${listLoadingHtml()}</div>
-</div>
-
-` +
-  (sandboxed
-    ? `<div data-view="sandbox"><div class="titlerow"><h1>Test mode</h1></div><div id="sandbox-body"></div></div>`
-    : '') +
-  `
-
-<div data-view="treasury">
-<div class="titlerow"><h1>Treasury</h1><span class="upd" data-upd></span></div>
-<div class="res warn offline" data-offline role="status"></div>
-<div id="treasury-body">${listLoadingHtml()}</div>
-</div>
-
-</main></div>
-<div class="toast" id="wallet-status" role="status"></div></div>`;
+byId('app').innerHTML = deskShell(VIEWS, sandboxed);
 initTheme();
 initCopy();
+initMenus();
 initExpand();
-mountPayLink(config);
+mountPayLink(config, () => rows);
 
-const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
-const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
+const TESTNET = `${icon('flask')}Testnet. Test USDC, no real money.`;
+const MAINNET = `${icon('search')}Reads the real Stellar network. Sends nothing.`;
 
-let view = 'home';
-let memosMounted = false;
+function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
+  if (value === undefined) element.removeAttribute('aria-current');
+  else element.setAttribute('aria-current', value);
+}
+
+const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
+
+function paintNet(): void {
+  const memos = memoDemo ? DEMO : MAINNET;
+  byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
+}
 function paint(): void {
-  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
+  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} | Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
     section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
-    button.toggleAttribute('aria-current', button.dataset['go'] === view);
+    markCurrent(button, button.dataset['go'] === view ? 'page' : undefined);
   byId('wal').hidden = view !== 'unmatched';
   const memos = view === 'memos';
-  byId('net').innerHTML = memos ? MAINNET : TESTNET;
+  paintNet();
   const send = document.querySelector<HTMLElement>('.tsend');
   if (send) send.hidden = memos;
   if (memos && !memosMounted) {
     memosMounted = true;
     const section = document.querySelector<HTMLElement>('[data-view="memos"]');
-    if (section) mountMemos(section);
+    if (section)
+      mountMemos(section, (testnet) => {
+        memoDemo = testnet;
+        paintNet();
+      });
   }
   markOpen();
   setMenu(false);
@@ -315,31 +239,29 @@ function markOpen(): void {
     view === 'unmatched' && tab === 'open' && detail && selected !== undefined,
   );
 }
-function setMenu(open: boolean): void {
-  const wasOpen = byId('side').classList.contains('open');
-  byId('side').classList.toggle('open', open);
-  byId('menu').setAttribute('aria-expanded', String(open));
-  if (open) byId('menu-close').focus();
-  else if (wasOpen) byId('menu').focus();
+function focusTitle(): void {
+  const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus({ preventScroll: true });
 }
 function go(next: string, push = false): void {
   const before = view;
+  const inside = byId('main').contains(document.activeElement);
   view = viewOf(
     next.split('/')[0] ?? '',
     VIEWS.map(([id]) => id),
   );
   paint();
+  if (inside && view !== before) focusTitle();
   if (view !== before) window.scrollTo(0, 0);
-  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
+  if (view !== before) byId('filtered').textContent = '';
+  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) search.clear();
+  if (view !== before && view === 'unmatched') showUnmatched();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
   const address = tx === undefined ? `#${view}` : depositHash(tx);
   if (location.hash !== address) history[push ? 'pushState' : 'replaceState'](null, '', address);
 }
-
-let wanted: string | undefined;
-let wantedClaim: string | undefined;
-let claimTurn = 0;
 
 function forgetLink(): void {
   wanted = undefined;
@@ -384,7 +306,7 @@ function showLinked(): void {
   const answered = failed || !isSaved(current);
   const found = openDeposit(tx);
   wanted = answered ? undefined : tx;
-  if (answered && !found) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+  if (answered && !found) byId('link-note').textContent = 'This deposit is not in the list. Try Find a deposit.';
 }
 
 function addressDeposit(tx: string): void {
@@ -403,22 +325,18 @@ const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i
 
 const searchText = (): string => control('top-search', HTMLInputElement).value;
 
-const now = (): number => Math.floor(Date.now() / 1000);
-
 const watcher = refundWatcher({
   pending: () => [],
-  refresh: async () => {
-    await refresh();
-  },
+  refresh: () => refresh(),
   fetchFn: (url) => fetch(url),
   endpoint: REFUND_LEG_ENDPOINT,
   now,
-  wait: (ms) =>
-    new Promise((resolve) => {
-      window.setTimeout(resolve, ms);
-    }),
+  wait,
   render: () => {
-    drawCards();
+    queueMicrotask(() => {
+      showUnmatched();
+      if (current) showRows(current);
+    });
   },
   memory: legMemory(localStorage),
 });
@@ -434,8 +352,9 @@ function viewFor(item: StrayItem, desk: DeskView) {
   const flight = flights.get(tx);
   const leg = watcher.legs.get(tx);
   if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
-  const { paid, done } = groupDesk(desk.items);
-  return unmatchedView(item, {
+  const { paid, open, done } = groupDesk(desk.items);
+  const shownView = unmatchedView(item, {
+    others: open.filter((i) => !flights.has(i.deposit.txHash) && !sent.has(i.deposit.txHash)),
     treasury: desk.treasury,
     customers: config.customers,
     issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
@@ -447,12 +366,17 @@ function viewFor(item: StrayItem, desk: DeskView) {
     approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
     failure: failures.get(tx),
     busy: acting !== undefined && acting !== tx,
-    progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
+    looking,
+    progress: progressOf(item, flight, leg, { customers: config.customers, approvers, now: now() }),
+    rule: ruleOf(item.deposit, config.deployments),
+    approvers,
   });
+  const stayed = held === tx && !flight && shownView.progress?.state === 'resolved';
+  return withVoteTx({ ...shownView, ...(stayed && { stayed: true as const }) }, voteTxs.get(tx));
 }
 
 const hooks: DecisionHooks = {
-  async check(action, _postQuantum, id) {
+  async check(action, id) {
     const item = strays().find((i) => i.deposit.txHash === id);
     if (!item) return { ok: false, unavailable: true, message: 'The deposit is no longer listed.' };
     const treasury = settlingTreasury(item.deposit, config.deployments);
@@ -461,13 +385,14 @@ const hooks: DecisionHooks = {
       item,
       new rpc.Server(TESTNET_RPC),
       treasury,
-      approverOf(config.deployments, treasury),
-      TESTNET_PASSPHRASE,
+      wallet?.status === 'approver' ? wallet.address : approverOf(config.deployments, treasury),
+      Networks.TESTNET,
     );
   },
   approve: (action) => void approve(action),
-  connect: () => void connect(),
+  connect: () => void connect(true),
   lookAgain: () => void refresh(),
+  holdsCode,
 };
 
 function drawCards(): void {
@@ -478,9 +403,6 @@ function drawCards(): void {
     if (opened.has(tx)) rowCards.get(tx)?.card.show(viewFor(item, current));
   }
 }
-
-// True while a list is redrawn for the reader's own choice, which must not wait.
-let asked = false;
 
 function replace(id: string, element: Element, html: string): void {
   if (drawn.get(id) === html) return;
@@ -506,20 +428,32 @@ function openSlots(): { chips: Element; empty: Element; split: HTMLElement; list
 const rowOf = (tx: string): HTMLElement | null =>
   byId('strays-open').querySelector<HTMLElement>(`.row[data-tx="${CSS.escape(tx)}"]`);
 
+// A row under a signed and sent decision must not still ask for it.
+function asSent(item: StrayItem): StrayItem {
+  const flight = flights.get(item.deposit.txHash);
+  if (!flight || flight.first || item.state === 'done') return item;
+  return { ...item, state: 'approved', choice: flight.choice, deposit: { ...item.deposit, decisions: [] } };
+}
+
 function showOpen(desk: DeskView): void {
   const { open, done } = groupDesk(desk.items);
   const kept = done.find((i) => i.deposit.txHash === held && held === selected);
-  const list = openView(kept ? [...open, kept] : open, {
+  if (kept) watch(kept);
+  const list = openView((kept ? [...open, kept] : open).map(asSent), {
+    ...(kept && { stays: kept.deposit.txHash }),
     treasury: desk.treasury,
     customers: config.customers,
     picks: strayPicks,
     now: shownAt,
     query: searchText(),
+    legs: watcher.legs,
   });
   if (!list.shown.some((i) => i.deposit.txHash === selected)) {
     selected = list.shown[0]?.deposit.txHash;
     detail = false;
   }
+  // The card on screen stays when someone else settles it. Saved data was never current, so it holds nothing.
+  if (view === 'unmatched' && !isSaved(desk) && (detail || !phone.matches)) held = selected;
   const slots = openSlots();
   const focused = document.activeElement?.closest<HTMLElement>('.row')?.dataset['tx'];
   replace('chips', slots.chips, list.chips);
@@ -528,7 +462,7 @@ function showOpen(desk: DeskView): void {
   slots.split.hidden = list.shown.length === 0;
   slots.split.dataset['m'] = detail ? 'detail' : 'list';
   for (const row of slots.list.querySelectorAll<HTMLElement>('.row'))
-    row.toggleAttribute('aria-current', row.dataset['tx'] === selected);
+    markCurrent(row, row.dataset['tx'] === selected ? 'true' : undefined);
   if (focused !== undefined) rowOf(focused)?.focus({ preventScroll: true });
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
 }
@@ -539,7 +473,7 @@ function showResolved(desk: DeskView): void {
   const html =
     done.length > 0 && found.length === 0
       ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
-      : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+      : resolvedTable(found, desk.treasury, config.customers, approvers, opened, watcher.legs, now());
   const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
   for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
@@ -595,16 +529,17 @@ function showOffline(next: DeskView): void {
     : next.recordedOnly === true
       ? recordedNotice(next)
       : staleNotice(savedAt());
-  for (const slot of document.querySelectorAll('[data-offline]')) {
+  for (const slot of document.querySelectorAll<HTMLElement>('[data-offline]')) {
     slot.classList.toggle('warn', failed);
     slot.classList.toggle('info', !failed);
-    slot.innerHTML = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+    const html = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+    if (slot.dataset['html'] !== html) slot.innerHTML = slot.dataset['html'] = html;
   }
 }
 
 function showRows(next: DeskView): void {
   shownAt = shownTime(Date.now(), next);
-  rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
+  rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt, watcher.legs);
   showPayments();
   replace('customers', byId('customers-body'), customersHtml(deployments, config.customers, rows, savedAt()));
   replace(
@@ -621,9 +556,11 @@ function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
   paying.saved = failed ? savedAt() : undefined;
   replace('payments', byId('payments-body'), paymentsHtml(rows, paying, shownAt));
+  const { label, disabled } = exportButton(rows, paying, shownAt);
+  const button = control('export', HTMLButtonElement);
+  button.innerHTML = `${icon('out')}${label}`;
+  button.disabled = disabled;
 }
-
-let chainBalance: readonly ChainBalance[] | undefined;
 
 const booked = bookedTreasuries(snapshot, config.deployments);
 
@@ -649,48 +586,35 @@ const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(l
 
 function showHome(): void {
   const fresh = landings(rows, isLive(current, failed), Date.now());
-  const html = homeHtml(
+  const html = homeHtml({
     rows,
     transit,
-    shownAt,
+    now: shownAt,
     period,
-    failed,
-    chainBalance,
-    savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
+    offline: failed,
+    chain: chainBalance,
+    saved: savedAt(),
+    guide: sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
     mine,
     fresh,
-  );
+    unread: current?.unread,
+  });
   replace('home', byId('home-body'), html);
+  const news = sayDelayed(rows, transit?.failed);
+  if (news !== undefined) byId('delayed-said').textContent = news;
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
-function applySearch(): void {
-  const raw = control('top-search', HTMLInputElement).value;
-  for (const slot of document.querySelectorAll('[data-search-chip]')) slot.innerHTML = searchChipHtml(raw);
-  const query = raw.trim().toLowerCase();
-  const id = idQuery(query);
-  let shown = 0;
-  for (const row of document.querySelectorAll<HTMLElement>('#customers-body tbody tr[data-search]')) {
-    const match =
-      id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
-    if (match) shown += 1;
-    const detail = row.nextElementSibling;
-    row.hidden = !match;
-    if (detail instanceof HTMLElement)
-      detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
-  }
-  const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
-  if (none) none.hidden = shown !== 0;
-}
-
 async function readSources(items: DeskView['items']): Promise<void> {
   reading += 1;
+  const turn = ++sourcesTurn;
   try {
     const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
-    transit = { ...read, at: Math.floor(Date.now() / 1000) };
+    if (turn < sourcesShown) return;
+    sourcesShown = turn;
+    transit = { ...read, at: now() };
     if (current) showRows(current);
   } finally {
     reading -= 1;
@@ -711,7 +635,7 @@ async function reread(): Promise<void> {
     });
     if (!turn) return;
     if (turn.behind) {
-      await fullRefresh.run();
+      await refresh();
       return;
     }
     waits.ran(turn.complete);
@@ -735,25 +659,28 @@ async function reread(): Promise<void> {
 }
 
 function showWallet(): void {
-  const toast = byId('wallet-status');
-  window.clearTimeout(toastTimer);
-  toast.innerHTML = wallet
-    ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>`
-    : '';
+  showToast(wallet ? walletHtml(wallet, sandboxed) : '');
   byId('wal').innerHTML = connectButton(wallet, noFreighter);
-  if (wallet)
-    toastTimer = window.setTimeout(() => {
-      toast.replaceChildren();
-    }, TOAST_MS);
 }
 
-async function connect(): Promise<void> {
+function focusWallet(): void {
+  if (byId('wal').hidden) focusTitle();
+  else byId('wal').querySelector<HTMLElement>('button, a')?.focus();
+}
+
+async function connect(fromCard = false): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>('button#connect');
+  const hadFocus = button !== null && document.activeElement === button;
   if (button) button.disabled = true;
-  wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
+  looking = true;
+  drawCards();
+  wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
+  looking = false;
   showWallet();
+  if (fromCard && wallet.status === 'missing') byId('wallet-status').replaceChildren();
   if (current) show(current);
   if (button) button.disabled = false;
+  if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) focusWallet();
 }
 
 async function approve(action: StrayAction): Promise<void> {
@@ -765,12 +692,15 @@ async function approve(action: StrayAction): Promise<void> {
   }
   const tx = item.deposit.txHash;
   acting = tx;
-  const by = approverLabel(wallet.name, wallet.address);
+  const signer = wallet.address;
+  const first = approvedBefore(item.deposit, action, signer);
+  const by = (first ? `${approverName(first.id, approvers)} and ` : '') + approverLabel(wallet.name, signer);
+  const awaitsSecond = first === undefined && ruleOf(item.deposit, config.deployments).needsSecond === true;
   const flying = (hash: string): void => {
     held = tx;
     signing.delete(tx);
-    flights.set(tx, { choice: action, by, at: now(), tx: hash });
-    drawCards();
+    flights.set(tx, { choice: action, by, at: now(), tx: hash, ...(awaitsSecond && { first: true as const }) });
+    showUnmatched();
   };
   signing.set(tx, 'signing');
   drawCards();
@@ -778,11 +708,11 @@ async function approve(action: StrayAction): Promise<void> {
     action,
     item,
     wallet.signer,
-    (signer) =>
+    (key) =>
       createSettler({
         server: new rpc.Server(TESTNET_RPC),
-        signer,
-        networkPassphrase: TESTNET_PASSPHRASE,
+        signer: key,
+        networkPassphrase: Networks.TESTNET,
         treasury: settlingTreasury(item.deposit, config.deployments),
       }),
     flying,
@@ -793,28 +723,41 @@ async function approve(action: StrayAction): Promise<void> {
     const flight = flights.get(tx);
     if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
     else if (flight) flight.doneAt = now();
+  } else if (outcome.kind === 'recorded') {
+    flights.delete(tx);
+    if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
+    const approver = { kind: 'stellar' as const, id: signer };
+    current &&= {
+      ...current,
+      items: current.items.map((i) =>
+        i.status === 'stray' && i.deposit.txHash === tx ? withApproval(i, approver, action, now()) : i,
+      ),
+    };
   } else {
     flights.delete(tx);
     console.warn(outcome.message);
-    if (outcome.unanswered) holdSent(sent, tx, now(), () => void refresh());
-    else {
+    if (outcome.unanswered) {
+      unheard.set(tx, { action, signer });
+      holdSent(sent, tx, now(), () => void refresh());
+    } else {
       signing.set(tx, declined ? 'rejected' : 'failed');
       failures.set(tx, outcome.message);
     }
   }
   acting = undefined;
-  if (!outcome.ok) drawCards();
+  if (!outcome.ok) showUnmatched();
   await refresh();
 }
 
-async function refresh(): Promise<boolean> {
-  byId('status').textContent = 'Reading the testnet.';
+async function readDesk(auto: boolean): Promise<boolean> {
+  const repeat = auto && failed;
+  if (!repeat) byId('status').textContent = 'Reading the testnet.';
   reading += 1;
   try {
     const version = approvalsVersion;
-    const readFrom = Math.floor(Date.now() / 1000);
+    const readFrom = now();
     const [read, chain] = await readAgreeing(
-      () => loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot),
+      () => loadDesk(rpcFetch, config, { signed: { approvals, approvers, lookup }, snapshot }),
       readChain,
       agrees,
     );
@@ -827,11 +770,20 @@ async function refresh(): Promise<boolean> {
     failed = false;
     waits.ran(true);
     keepDesk(localStorage, config, read, readAt);
+    for (const [tx, { action, signer }] of unheard) {
+      const item = current.items.find((i) => i.deposit.txHash === tx);
+      if (!item || !holdsVote(item.deposit, action, signer)) continue;
+      unheard.delete(tx);
+      sent.delete(tx);
+    }
     releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);
     return true;
-  } catch {
+  } catch (error) {
+    console.warn(error);
+    // Nothing changed, so a repeat failure draws nothing.
+    if (repeat) return false;
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
     failed = true;
@@ -851,6 +803,8 @@ async function refresh(): Promise<boolean> {
   }
 }
 
+const refresh = retrying(readDesk);
+
 async function showSaved(): Promise<void> {
   const signed = { approvals, approvers };
   current = (await savedDesk(localStorage, config, signed))?.view ?? (await snapshotDesk(snapshot, config, signed));
@@ -858,11 +812,23 @@ async function showSaved(): Promise<void> {
 }
 
 async function retry(): Promise<void> {
+  const pressed = document.activeElement?.closest<HTMLElement>('[data-retry]');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
     button.disabled = true;
     button.textContent = 'Retrying';
   }
   await Promise.all([refresh(), sandboxRefresh?.()]);
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
+    button.disabled = false;
+    button.textContent = 'Retry';
+  }
+  if (pressed && (document.activeElement === pressed || document.activeElement === document.body)) {
+    const next = pressed.isConnected
+      ? pressed
+      : document.querySelector<HTMLElement>(`[data-view="${view}"] [data-retry]`);
+    if (next) next.focus({ preventScroll: true });
+    else focusTitle();
+  }
 }
 
 async function loadApprovals(input: HTMLInputElement): Promise<void> {
@@ -873,11 +839,13 @@ async function loadApprovals(input: HTMLInputElement): Promise<void> {
     approvals = parseApprovals(await file.text());
     approvalsVersion += 1;
     const before = current?.items ?? [];
-    if (current) {
-      current = {
-        ...current,
-        items: await arrange(current.deposits, config, { approvals, approvers, ...(!isSaved(current) && { lookup }) }),
-      };
+    const shown = current;
+    if (shown) {
+      const [view, items] = await onLatest(
+        () => current ?? shown,
+        (from) => arrange(from.deposits, config, { approvals, approvers, ...(!isSaved(from) && { lookup }) }),
+      );
+      current = { ...view, items };
       show(current);
     }
     note.className = 'res';
@@ -904,87 +872,22 @@ document.addEventListener('change', ({ target }) => {
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
 });
-const searchBox = control('top-search', HTMLInputElement);
-const SEARCH_MS = 200;
-const topBar = byId('search-open').closest('.top');
-const setSearching = (open: boolean): void => {
-  topBar?.classList.toggle('searching', open);
-  byId('search-open').setAttribute('aria-expanded', String(open));
-  if (open) searchBox.focus();
-};
-let applied = '';
-function refilter(): void {
-  applied = searchBox.value;
-  applySearch();
-  paying.page = 0;
-  showPayments();
-  showUnmatched();
-  followSelection();
-}
-function runSearch(move = true): void {
-  if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view))
-    go('payments', true);
-  refilter();
-}
-function clearSearch(): void {
-  search.close();
-  setSearching(false);
-  if (searchBox.value === '') return;
-  searchBox.value = '';
-  refilter();
-}
-const PAGES: readonly Page[] = [
-  ...VIEWS.map(([id, label]) => ({ label, view: id })),
-  { label: 'Find a deposit', href: 'deposit.html' },
-];
-function showPick(pick: Suggestion): void {
-  if (pick.href !== undefined) {
-    location.assign(pick.href);
-    return;
-  }
-  searchBox.value = pick.find ?? '';
-  go(pick.view ?? '', true);
-  refilter();
-  if (pick.open === undefined) {
-    const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
-    heading?.setAttribute('tabindex', '-1');
-    heading?.focus({ preventScroll: true });
-    return;
-  }
-  const row = document.querySelector<HTMLElement>(pick.open);
-  if (row?.getAttribute('aria-expanded') === 'false') row.click();
-  row?.focus();
-}
-const search = mountSearch({
-  box: searchBox,
-  list: byId('top-suggest'),
+const search = mountDeskSearch({
+  views: VIEWS,
   customers: config.customers,
-  pages: PAGES,
-  picks: paying.picks,
+  paying,
+  phone,
   rows: () => rows,
   now: () => shownAt,
-  menuOpen: () => byId('side').classList.contains('open'),
-  setSearching,
-  submit: () => {
-    runSearch();
-    setSearching(false);
-  },
-  show: showPick,
-});
-const typed = debounce(() => {
-  if (searchBox.value !== applied) runSearch(!search.pagesOnly());
-}, SEARCH_MS);
-searchBox.addEventListener('input', typed);
-byId('search-open').addEventListener('click', () => {
-  setSearching(!(topBar?.classList.contains('searching') ?? false));
-});
-document.addEventListener('click', ({ target }) => {
-  if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();
+  view: () => view,
+  go,
+  showPayments,
+  showUnmatched,
+  followSelection,
+  focusTitle,
 });
 byId('export').addEventListener('click', () => {
-  paying.query = searchBox.value;
-  const warning = exportWarning(rows, paying, shownAt);
-  if (warning !== undefined && !window.confirm(warning)) return;
+  paying.query = searchText();
   download('payments', paymentsCsv(filterPayments(rows, paying, shownAt)));
 });
 function download(name: string, csv: string): void {
@@ -994,6 +897,9 @@ function download(name: string, csv: string): void {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) watcher.again();
+});
 document.addEventListener('click', ({ target }) => {
   if (!(target instanceof Element) || !target.closest('#export-strays') || !current) return;
   const { paid, open, done } = groupDesk(current.items);
@@ -1002,7 +908,7 @@ document.addEventListener('click', ({ target }) => {
   download(
     resolved ? 'resolved' : 'unmatched',
     resolved
-      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
+      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier, now(), watcher.legs)
       : straysCsv(
           searched(visibleOpen(open, strayPicks, shownAt), searchText(), current.treasury, config.customers),
           current.treasury,
@@ -1021,7 +927,7 @@ byId('payments-body').addEventListener('click', ({ target }) => {
 function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
   const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
-    picks[facet] = value;
+    pickFacet(picks, facet, value);
     asked = true;
     redraw();
     asked = false;
@@ -1031,7 +937,8 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   host.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
       apply(target.dataset['facet'], target.value);
-    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined) {
+    // A half typed date reads as empty, and redrawing then would erase the parts already typed.
+    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined && !target.validity.badInput) {
       const range = rangeOf(dayIn('from'), dayIn('to'));
       if (range !== undefined) apply(target.dataset['facet'], range, `[data-end="${target.dataset['end'] ?? ''}"]`);
     }
@@ -1044,9 +951,11 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
 wireFacets('payments-body', paying.picks, () => {
   paying.page = 0;
   showPayments();
+  search.sayPayments();
 });
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
+  held = undefined;
   showUnmatched();
   followSelection();
 });
@@ -1058,30 +967,7 @@ document.addEventListener('click', ({ target }) => {
     showHome();
   }
 });
-byId('menu').addEventListener('click', () => {
-  setMenu(!byId('side').classList.contains('open'));
-});
-byId('menu-close').addEventListener('click', () => {
-  setMenu(false);
-  byId('menu').focus();
-});
-document.addEventListener('keydown', (event) => {
-  if (!byId('side').classList.contains('open')) return;
-  if (event.key === 'Escape') {
-    setMenu(false);
-    byId('menu').focus();
-    return;
-  }
-  if (event.key !== 'Tab') return;
-  const items = [...byId('side').querySelectorAll<HTMLElement>('button, a[href], input')].filter(
-    (element) => element.offsetParent !== null,
-  );
-  const edge = items[event.shiftKey ? 0 : items.length - 1];
-  if (document.activeElement === edge || !byId('side').contains(document.activeElement)) {
-    event.preventDefault();
-    items[event.shiftKey ? items.length - 1 : 0]?.focus();
-  }
-});
+const setMenu = mountDeskMenu(phone);
 function setTab(next: 'open' | 'done'): void {
   tab = next;
   for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
@@ -1138,7 +1024,11 @@ byId('desk').addEventListener('click', ({ target }) => {
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
   if (origin?.closest('[data-retry]')) void retry();
-  if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
+  if (origin?.closest('[data-toast-close]')) {
+    const hadFocus = byId('wallet-status').contains(document.activeElement);
+    byId('wallet-status').replaceChildren();
+    if (hadFocus) focusWallet();
+  }
 });
 for (const button of document.querySelectorAll<HTMLElement>('[data-t]')) {
   button.addEventListener('click', () => {
@@ -1164,7 +1054,8 @@ function openDeposit(tx: string): boolean {
   }
   if (!open.some((i) => i.deposit.txHash === tx) && held !== tx) return false;
   setTab('open');
-  if (!visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
+  const listed = open.some((i) => i.deposit.txHash === tx);
+  if (listed && !visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
     for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
   select(tx);
   openCard?.focusAmount();
@@ -1189,35 +1080,49 @@ document.addEventListener('click', (event) => {
     review(reviewing.dataset['review'] ?? '');
     return;
   }
-  const go_ = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
-  if (go_?.dataset['go']) {
+  const goTo = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
+  if (goTo?.dataset['go']) {
     event.preventDefault();
-    go(go_.dataset['go'], true);
-    if (go_.dataset['waiting'] !== undefined) showWaiting();
+    go(goTo.dataset['go'], true);
+    if (goTo.dataset['waiting'] !== undefined) showWaiting();
   }
 });
 onRevisit(window, () => {
   if (current) showHome();
 });
+const openTestCard = (): boolean => {
+  const slot = document.getElementById('sandbox-card');
+  return slot?.hidden === false && slot.dataset['over'] !== 'true';
+};
 const idle = idleClock(window);
-window.setInterval(() => {
-  const owed = fullRefresh.owed() && !isLive(current, failed);
+const rereadNow = (idleMs: number, returned = false): void => {
+  if (returned && Date.now() - rereadAt < REREAD_MS) return;
   const state = {
     hidden: document.hidden,
     view,
-    live: owed || isLive(current, failed),
+    live: isLive(current, failed),
+    card: openTestCard(),
     dialog: document.querySelector('dialog[open]') !== null,
     reading: reading > 0,
-    idleMs: idle(),
+    idleMs,
   };
-  if (rereadDue(state) && !waits.skips()) void (owed ? fullRefresh.run() : reread());
+  if (!rereadDue(state)) return;
+  rereadAt = Date.now();
+  if (view === 'sandbox') void sandboxRefresh?.(returned);
+  else if (!(returned ? waits.waiting() : waits.skips())) void reread();
+};
+window.setInterval(() => {
+  rereadNow(idle());
 }, REREAD_MS);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) rereadNow(0, true);
+});
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });
 arrive(location.hash || '#home');
 showWallet();
-void showSaved().then(refresh);
+void showSaved().then(() => refresh());
 freighter
   .isConnected()
   .then(
@@ -1238,23 +1143,27 @@ if (sandboxed)
     if (current) showHome();
   });
 if (sandboxed)
-  sandboxRefresh = mountSandbox(
-    byId('sandbox-body'),
-    config,
+  sandboxRefresh = mountSandbox(byId('sandbox-body'), config, {
     lookup,
-    () => {
+    sent: () => {
       go('sandbox', true);
     },
-    (payment, arrived) => {
+    onMine: (payment, arrived) => {
       const next = onTestPayment(mine, payment, arrived, tried);
       if (!next) return;
       mine = next;
       if (current) showHome();
       if (!arrived)
-        setTimeout(() => {
-          if (mine?.txHash !== payment.txHash || mine.arrived) return;
-          mine = { ...mine, late: true };
-          if (current) showHome();
-        }, GIVE_UP_S * 1000);
+        setTimeout(
+          () => {
+            if (mine?.txHash !== payment.txHash || mine.arrived) return;
+            mine = { ...mine, late: true };
+            if (current) showHome();
+          },
+          Math.min((payment.sentAt + GIVE_UP_S) * 1000 - Date.now(), GIVE_UP_S * 1000),
+        );
     },
-  );
+    recovered: () => {
+      if (failed) void refresh();
+    },
+  });

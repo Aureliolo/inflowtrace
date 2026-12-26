@@ -1,0 +1,11 @@
+import type { horizon, Payment } from './horizon.ts';
+import { type History, type Owner } from './owner.ts';
+type Ledger = ReturnType<typeof horizon>;
+export declare function historiesBySender(deposits: readonly Payment[]): Map<string, History>;
+export type SenderRead = Awaited<ReturnType<Ledger['deposits']>>;
+export declare function readSender(ledger: Ledger, account: string, deposit: Payment, least?: bigint): Promise<SenderRead>;
+export declare function unlessNewMemos(found: Owner, { transactions: { size }, memos: distinct }: History): Owner;
+export declare function overBar(found: Owner): Owner;
+export declare function ownerFrom(sent: SenderRead, from: string, deposits: readonly Payment[], deposit: Payment, account?: History): Owner;
+export declare function ownerOfDeposit(ledger: Ledger, account: string, from: string, deposits: readonly Payment[], deposit: Payment): Promise<Owner>;
+export {};

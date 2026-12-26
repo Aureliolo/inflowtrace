@@ -128,6 +128,42 @@ const call = (
 const signedBy = (tx: Transaction | FeeBumpTransaction): boolean =>
   tx.signatures.length === 1 && signer.verify(tx.hash(), tx.signatures[0]?.signature ?? Buffer.alloc(0));
 
+describe('a transaction the network took', () => {
+  it('reports the hash before it sends', async () => {
+    const { server, sent } = testnet(100n);
+    const sentWhenReported: number[] = [];
+    await call(server, signer, () => {
+      sentWhenReported.push(sent.length);
+    });
+    expect(sentWhenReported).toEqual([0]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['PENDING', ['accepted', 'poll']],
+    ['ERROR', []],
+    ['TRY_AGAIN_LATER', []],
+  ])('says so before it waits for the result: %s', async (status, expected) => {
+    const { server } = testnet(100n, status);
+    const order: string[] = [];
+    vi.spyOn(server, 'pollTransaction').mockImplementation(() => {
+      order.push('poll');
+      return Promise.resolve({
+        status: 'SUCCESS',
+        events: { contractEventsXdr: [[]] },
+      } as unknown as rpc.Api.GetTransactionResponse);
+    });
+    const onAccepted = () => {
+      order.push('accepted');
+      return Promise.resolve();
+    };
+    await invoke({ server, signer, networkPassphrase: Networks.TESTNET, onAccepted }, RECEIVER, 'receive', []).catch(
+      () => undefined,
+    );
+    expect(order).toEqual(expected);
+  });
+});
+
 describe('a transaction that did not succeed', () => {
   it.each([
     ['FAILED', true],

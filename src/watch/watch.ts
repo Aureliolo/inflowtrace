@@ -1,9 +1,10 @@
 import { formatUnits } from 'viem';
 import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
-import { formatAmount } from '../recovery/format.ts';
+import { formatExact } from '../recovery/format.ts';
 import type { Attestation, Attested } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
+import { errorName, messageOf } from '../result.ts';
 import type { Burn, ChainReader } from './reader.ts';
 
 interface ChainState {
@@ -77,14 +78,7 @@ export function parseState(text: string): WatchState {
 export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
   const state = deps.load();
   let problems = 0;
-  const why = (error: unknown): string =>
-    options.errorNamesOnly
-      ? error instanceof Error
-        ? error.name
-        : 'Error'
-      : error instanceof Error
-        ? error.message
-        : String(error);
+  const why = (error: unknown): string => (options.errorNamesOnly ? errorName(error) : messageOf(error));
   const problem = (line: string): void => {
     problems += 1;
     deps.say(line);
@@ -138,8 +132,10 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
   }
 
   async function sweepDeposits(deposits: DepositSweeps): Promise<void> {
-    if (deposits.enoughGas && !(await deposits.enoughGas().catch(() => false))) {
-      deps.say(`${deposits.chain} deposit addresses: the relayer key is low on gas, sweeps skipped`);
+    const gas = deposits.enoughGas ? await deposits.enoughGas().catch(() => undefined) : true;
+    if (gas !== true) {
+      const reason = gas === false ? 'the relayer key is low on gas' : 'could not read the gas balance';
+      deps.say(`${deposits.chain} deposit addresses: ${reason}, sweeps skipped`);
       return;
     }
     for (const id of deposits.customerIds) {
@@ -186,7 +182,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
         const { arrival } = delivery;
         const who = arrival?.toMuxedId === undefined ? '' : ` for customer ${String(arrival.toMuxedId)}`;
         deps.say(
-          `${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatAmount(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`,
+          `${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatExact(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`,
         );
       }
     }

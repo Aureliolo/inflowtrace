@@ -5,11 +5,11 @@ import { fakeLive } from '../live/fake.ts';
 import { runRecover } from '../recovery/cli.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from '../desk/items.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { renderPage, STYLE } from './document.ts';
-import { DESK_TITLE, deskBody, escapeHtml } from './page.ts';
+import { renderPage, STYLE } from '../desk/document.ts';
+import { DESK_TITLE, deskBody, escapeHtml } from '../desk/html.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -179,7 +179,7 @@ describe('review page', () => {
     expect(cards(page)[0]).toContain('<span title="100.00">100.00</span> USDC (Hand-written example)');
     expect(page).toContain('Treasury asset: USDC (Stellar testnet).');
     const demo = cards(await demoPage());
-    expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
+    expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(4);
     for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
     for (const c of demo.filter((x) => !x.includes('Hand-written deposit')))
       expect(c).not.toMatch(/<h3 class="amt">[^<]*Stellar testnet\)/);
@@ -276,12 +276,36 @@ describe('review page', () => {
       expect(page).toContain(`href="https://stellar.expert/explorer/testnet/tx/${a.receiveTx}"`);
     }
     const handWritten = cards(page).filter((c) => c.includes('Hand-written deposit'));
-    expect(handWritten).toHaveLength(3);
+    expect(handWritten).toHaveLength(4);
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('does not match');
     expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(1);
-    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 6);
+    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 7);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
+  });
+
+  it('prints no waiting line once a deposit is settled, and says when approvals could not be read', () => {
+    const decisions = [
+      { approver: { kind: 'pq' as const, id: 'ab' }, choice: { kind: 'credit' as const, customerId: '7' }, ledger: 1 },
+    ];
+    const settled = { kind: 'refund' as const, txHash: 'f'.repeat(64) };
+    const chain = { network: 'testnet' as const, ledger: 1, eventId: 'e' };
+    const render = (extra: object) => {
+      const items = deskItems({
+        deposits: [deposit({ chain, ...extra })],
+        records: [],
+        customers: [alice],
+        treasury,
+      });
+      const [item] = items.flatMap((i) => (i.status === 'stray' ? [i] : []));
+      if (!item) throw new Error('no stray');
+      return `${strayLines(item).join('\n')}\n${deskBody(items, treasury, [])}`;
+    };
+    expect(render({ decisions })).toContain('Waiting for a second approver.');
+    expect(render({ decisions, chain: { ...chain, settled } })).not.toContain('Waiting for a second approver.');
+    const unread = render({ approvalsUnread: true });
+    expect(unread).toContain('Approvals could not be read.');
+    expect(unread).not.toContain('Not approved yet.');
   });
 
   it('writes the approval state as its own sentence with a capital letter', async () => {
@@ -291,7 +315,7 @@ describe('review page', () => {
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
       expect(c).toMatch(
-        /<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|(?:Refunded on chain by the treasury\.|Credited to customer \d+ on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)(?: Approved by [^<]*\.)?)<\/p>/,
+        /<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Waiting for a second approver\.<br>[^<]*|(?:Refunded on chain by the treasury\.|Credited to customer \d+ on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)(?: Approved by [^<]*\.)?)<\/p>/,
       );
     }
     expect(page).not.toContain('signature valid');

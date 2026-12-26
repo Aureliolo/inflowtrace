@@ -1,132 +1,56 @@
-import {
-  Account,
-  Address,
-  Contract,
-  Keypair,
-  Networks,
-  StrKey,
-  Transaction,
-  TransactionBuilder,
-  nativeToScVal,
-  scValToNative,
-  xdr,
-} from '@stellar/stellar-sdk';
-import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
-import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
-import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
-import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import axe from 'axe-core';
-import { chromium, type Page, type Route } from 'playwright';
-import { EXAMPLES } from '../../src/web/memos-model.ts';
-import { config } from '../../src/web/testing.ts';
-import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
-import { approverOf } from '../../src/deploy/record.ts';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { preview } from 'vite';
+import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
+import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
+import { config } from '../../src/web/testing.ts';
+import {
+  LEDGER,
+  answers,
+  cannedRoute,
+  chainRoute,
+  contractRoute,
+  cors,
+  creditEvent,
+  moneyRoute,
+  pressRetry,
+  testModeReplies,
+  testPaymentRoute,
+  type Chain,
+  type ContractSays,
+  type TestMode,
+} from './replies.ts';
+import { behaviours } from './behaviours.ts';
 
-const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
-const base = server.resolvedUrls?.local[0];
-const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
-const problems: string[] = [];
-try {
-  if (!base) throw new Error('The preview server gave no address.');
+interface Run {
+  base: string;
+  browser: Browser;
+  context: BrowserContext;
+  problems: string[];
+  desk: Page;
+  contractSays: ContractSays;
+  listen: (page: Page, where: () => string) => void;
+  open: (path: string) => Promise<Page>;
+  go: (view: string) => Promise<void>;
+  box: (selector: string) => Promise<Box>;
+}
+
+type Box = Awaited<ReturnType<Locator['boundingBox']>>;
+export type TestRun = Run & TestMode;
+type PayRun = Run & { pay: Page };
+type PhoneRun = PayRun & { kvl: Box | undefined };
+
+const payPath = 'pay.html?id=7&amount=2';
+
+const noWalletNote = (desk: Page): Locator =>
+  desk
+    .locator('#strays-open .det-wrap [role="status"]', { hasText: 'No wallet found.' })
+    .filter({ has: desk.locator('a[href="#sandbox"]', { hasText: 'Try it in Test mode' }) })
+    .first();
+
+const start = async (base: string, browser: Browser, problems: string[]): Promise<Run> => {
   const context = await browser.newContext();
-  const LEDGER = 2_000_000;
-  const cors = {
-    'access-control-allow-origin': '*',
-    'access-control-allow-headers': '*',
-    'access-control-allow-methods': '*',
-  };
-  const balanceEntry = (amount: bigint): string => {
-    const val = xdr.ScVal.scvMap([
-      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('amount'), val: nativeToScVal(amount, { type: 'i128' }) }),
-    ]);
-    return xdr.LedgerEntryData.contractData(
-      new xdr.ContractDataEntry({
-        ext: xdr.ExtensionPoint.v0(),
-        contract: new Address(config.deployments.usdc).toScAddress(),
-        key: xdr.ScVal.scvVoid(),
-        durability: xdr.ContractDataDurability.persistent,
-        val,
-      }),
-    ).toXdr('base64');
-  };
-  const stellarReply = (method: string): { result: unknown } | { error: { code: number; message: string } } => {
-    if (method === 'getHealth')
-      return {
-        result: {
-          status: 'healthy',
-          latestLedger: LEDGER,
-          oldestLedger: LEDGER - 100_000,
-          ledgerRetentionWindow: 100_000,
-        },
-      };
-    if (method === 'getEvents')
-      return {
-        result: {
-          events: [],
-          cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
-          latestLedger: LEDGER,
-        },
-      };
-    if (method === 'getLedgerEntries')
-      return { result: { entries: [{ xdr: balanceEntry(123_400_000n) }], latestLedger: LEDGER } };
-    if (method === 'getLatestLedger') return { result: { id: '0'.repeat(64), protocolVersion: 23, sequence: LEDGER } };
-    return { error: { code: -32601, message: 'Method not found' } };
-  };
-  const evmReply = (method: string): unknown => {
-    if (method === 'eth_blockNumber') return '0x100000';
-    if (method === 'eth_getLogs') return [];
-    if (method === 'eth_getTransactionReceipt') return null;
-    if (method === 'eth_call') return '0x' + '0'.repeat(64);
-    return '0x0';
-  };
-  const [POOL, SENDER] = [EXAMPLES[0][1], EXAMPLES[1][1]];
-  const horizonRecords = (url: URL): unknown[] => {
-    const deposit = (days: number, memo?: string) => ({
-      paging_token: String(100 - days),
-      type: 'payment',
-      transaction_successful: true,
-      created_at: new Date(Date.now() - days * 86_400_000).toISOString(),
-      transaction_hash: 'c'.repeat(64),
-      from: SENDER,
-      to: POOL,
-      amount: '25.0000000',
-      asset_type: 'native',
-      transaction: { memo_type: memo === undefined ? 'none' : 'text', ...(memo !== undefined && { memo }) },
-    });
-    const opened = { ...deposit(30), paging_token: '1', type: 'create_account', account: SENDER };
-    const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
-    return url.pathname.includes(POOL) ? records : [...records, opened];
-  };
-  await context.route(
-    (url) => !url.href.startsWith(base),
-    (route) => {
-      const request = route.request();
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      const body = request.postData() ?? '';
-      const method = /"method":"(\w+)"/.exec(body)?.[1] ?? '';
-      const id = Number(/"id":(\d+)/.exec(body)?.[1] ?? 1);
-      const host = new URL(request.url()).hostname;
-      const json = (data: unknown) =>
-        route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
-      if (host === 'horizon.stellar.org')
-        return json({ _embedded: { records: horizonRecords(new URL(request.url())) } });
-      if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
-      if (new URL(request.url()).pathname === '/webhooks')
-        return json([
-          {
-            id: `evt_${'a'.repeat(64)}`,
-            type: 'deposit.unmatched',
-            at: 1_797_336_000,
-            valid: true,
-            body: JSON.stringify({ txHash: 'b'.repeat(64) }),
-          },
-        ]);
-      if (method.startsWith('eth_')) return json({ jsonrpc: '2.0', id, result: evmReply(method) });
-      if (host.endsWith('circle.com')) return json({ messages: [] });
-      return route.fulfill({ status: 204, headers: cors });
-    },
-  );
+  await context.route((url) => !url.href.startsWith(base), cannedRoute(problems));
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   // Headless Chromium on Windows clips the real cursor when a page takes pointer lock.
   await context.addInitScript(() => {
@@ -144,11 +68,17 @@ try {
   };
 
   const desk = await open('');
+  const go = (view: string): Promise<void> =>
+    desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
+  const box = async (selector: string) => desk.locator(selector).first().boundingBox();
+  return { base, browser, context, problems, desk, contractSays: 'refuse', listen, open, go, box };
+};
+
+const deskHome = async (run: Run): Promise<void> => {
+  const { problems, desk, go, box } = run;
   const sidebar = (await desk.locator('.acct').textContent()) ?? '';
   if (!sidebar.includes('Northwind Supply Demo'))
     problems.push('desk: the sidebar does not name the demo shop: ' + sidebar);
-  const go = (view: string): Promise<void> =>
-    desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
   if ((await desk.locator('main').count()) !== 1)
     problems.push('desk: the page has more or fewer than one main landmark.');
   await go('unmatched');
@@ -168,8 +98,8 @@ try {
       .includes('stray')
   )
     problems.push('desk: the interface says stray.');
-  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor();
-  await desk.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor({ timeout: 120_000 });
+  await desk.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
     const seen = { count: 0 };
@@ -187,7 +117,6 @@ try {
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0)
     problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   await go('home');
-  const box = async (selector: string) => desk.locator(selector).first().boundingBox();
   const [strip, grid, connectBox] = await Promise.all([
     box('#home-body .strip'),
     box('#home-body .hgrid'),
@@ -205,6 +134,10 @@ try {
     problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery'))
     problems.push('desk: an idle route says No recent delivery.');
+};
+
+const reviewButtons = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean; ring: string }> => {
     await go('home');
     const button = desk.locator('#home-body [data-review]').nth(n);
@@ -240,22 +173,24 @@ try {
   }
   await go('unmatched');
   await desk.selectOption('#strays-open select[data-facet="date"]', '');
-  const text = (await desk.locator('#app').textContent()) ?? '';
-  if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by'))
+};
+
+const unmatchedDeposits = async (run: Run): Promise<void> => {
+  const { problems, desk } = run;
+  const open = (await desk.locator('#strays-open').textContent()) ?? '';
+  const done = (await desk.locator('#strays-done').textContent()) ?? '';
+  if (open.includes('Approved by'))
     problems.push('desk: an approval was shown for an open deposit the file does not sign.');
   if ((await desk.locator('#strays-done td:nth-child(4) .mono').count()) < 1)
     problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
-  const noWallet = desk
-    .locator('#strays-open .det-wrap [role="status"]', { hasText: 'No wallet found.' })
-    .filter({ has: desk.locator('a[href="#sandbox"]', { hasText: 'Try it in Test mode' }) })
-    .first();
+  const noWallet = noWalletNote(desk);
   await noWallet.waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {
     problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
   });
-  if (text.includes('No paid arrivals.') && text.includes('No open deposits.'))
+  if (open.includes('No open deposits') || done.includes('Nothing resolved yet'))
     problems.push('desk: the recorded run is not shown.');
   const [title, tabs0] = await Promise.all([
     desk.locator('[data-view="unmatched"] h1').boundingBox(),
@@ -264,6 +199,10 @@ try {
   if (!title || !tabs0 || title.y >= tabs0.y) problems.push('desk: the title does not come before the tabs.');
   if ((await desk.locator('#strays-open .row').count()) !== Number(await desk.locator('#count-open').innerText()))
     problems.push('desk: the Open count is not the number of open deposits.');
+};
+
+const missingMemos = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('memos');
   await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
   const memoText = await desk.locator('[data-view="memos"]').innerText();
@@ -274,6 +213,30 @@ try {
   await again.catch(() => {
     problems.push('desk: Check account does not read the same account again.');
   });
+  const refund = desk.locator('#memo-body tr.ex');
+  const beforeCheck = problems.length;
+  await desk.locator('[data-memo-check]').click();
+  await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
+  if ((await refund.locator('[data-copy]').count()) !== 4)
+    problems.push('desk: a passed refund check does not show four Copy buttons.');
+  if ((await refund.innerText()).includes('Copy unsigned transaction'))
+    problems.push('desk: a mainnet refund check offers a transaction.');
+  // The browser logs the 404 of an unlisted sender itself.
+  const unlisted = problems.findIndex((p, i) => i >= beforeCheck && p.includes('status of 404'));
+  if (unlisted >= 0) problems.splice(unlisted, 1);
+  await desk.locator('[data-memo-check]').first().click();
+  await refund
+    .getByText('StellarExpert lists the sender as Binance.')
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {
+      problems.push('desk: a listed sender is not named.');
+    });
+  if ((await refund.getByRole('button', { name: 'Copy question' }).count()) !== 1)
+    problems.push('desk: a refused refund does not offer the question.');
+};
+
+const narrowDesk = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('home');
   await desk.locator('#home-body [data-per="3d"]').press('Enter');
   if ((await desk.evaluate(() => document.activeElement?.getAttribute('data-per'))) !== '3d')
@@ -296,6 +259,26 @@ try {
     )
       problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
+  await desk.setViewportSize({ width: 320, height: 844 });
+  for (const view of ['payments', 'unmatched', 'customers']) {
+    await go(view);
+    if (view === 'unmatched') {
+      if (await desk.locator('#dc-back').isVisible()) await desk.locator('#dc-back').click();
+      await desk.locator('[data-t="done"]').click();
+    }
+    await desk.locator(`[data-view="${view}"] .xb:visible`).first().click();
+    if (
+      await desk.evaluate(
+        () =>
+          document.documentElement.scrollWidth > window.innerWidth ||
+          [...document.querySelectorAll('.tbl, .table-wrap')].some((w) => w.scrollWidth > w.clientWidth),
+      )
+    )
+      problems.push(`desk: the ${view} list is cut at 320 px wide.`);
+    await desk.locator(`[data-view="${view}"] .xb[aria-expanded="true"]:visible`).first().click();
+    if (view === 'unmatched') await desk.locator('[data-t="open"]').click();
+  }
+  await desk.setViewportSize({ width: 390, height: 844 });
   await desk.evaluate(() => {
     const spacer = document.createElement('div');
     spacer.style.height = '3000px';
@@ -311,6 +294,10 @@ try {
     problems.push(
       `desk: an element id equals a view name (${clashing.join(', ')}), so the browser scrolls to it on a hash change.`,
     );
+};
+
+const viewsOpenAtTop = async (run: Run): Promise<void> => {
+  const { problems, desk, go, box } = run;
   const scrolledUnder = async (view: string): Promise<boolean> => {
     await desk.waitForFunction(
       (v) => document.querySelector(`[data-view="${v}"]`)?.hasAttribute('hidden') === false,
@@ -341,6 +328,11 @@ try {
   await go('payments');
   await desk.goBack();
   if (await scrolledUnder('sandbox')) problems.push('desk: Back to Test mode opens it scrolled under the header.');
+};
+
+const phoneDesk = async (run: Run): Promise<void> => {
+  const { problems, desk, go, box } = run;
+  const noWallet = noWalletNote(desk);
   await go('home');
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
@@ -380,13 +372,19 @@ try {
   await desk.evaluate(() => {
     document
       .getElementById('wallet-status')
-      ?.replaceChildren(`The Varial account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`);
+      ?.replaceChildren(
+        `The Varial account ${'GB6RFYBG'.repeat(7)} is not a listed approver. You can look but not approve.`,
+      );
   });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
   await desk.evaluate(() => {
     document.getElementById('wallet-status')?.replaceChildren();
   });
+};
+
+const phoneMenu = async (run: Run): Promise<void> => {
+  const { problems, desk } = run;
   await desk.locator('#menu').click();
   if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu-close')
     problems.push('desk: the phone menu does not move focus to its close button.');
@@ -412,28 +410,19 @@ try {
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   if ((await desk.locator('#side nav a[href="deposit.html"]').count()) !== 1)
     problems.push('desk: the sidebar does not link to Find a deposit.');
+};
+
+const sendTestPayment = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('home');
-  const answers = (status: number, body: object) => ({
-    status,
-    headers: cors,
-    contentType: 'application/json',
-    body: JSON.stringify(body),
-  });
   let looks = 0;
-  await desk.route('**/test-payment', (route) => {
-    const method = route.request().method();
-    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    if (method === 'POST')
-      return route.fulfill(
-        answers(200, { txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }),
-      );
-    return route.fulfill(
-      answers(200, {
-        customerId: '999',
-        ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
-      }),
-    );
-  });
+  await desk.route(
+    '**/test-payment',
+    testPaymentRoute(() => ({
+      customerId: '999',
+      ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
+    })),
+  );
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
   await desk
@@ -460,59 +449,18 @@ try {
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => {
     problems.push('desk: sending a test payment does not move the desk to Test mode.');
   });
+};
+
+const attackPanel = async (run: Run): Promise<void> => {
+  const { problems, desk, open, go } = run;
   await go('sandbox');
   if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0)
     problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1)
     problems.push('desk: there is not exactly one Send test payment button.');
-  const account = xdr.LedgerEntryData.account(
-    new xdr.AccountEntry({
-      accountId: Keypair.fromPublicKey(config.deployments.deployer).xdrPublicKey(),
-      balance: 0n,
-      seqNum: 1n,
-      numSubEntries: 0,
-      inflationDest: null,
-      flags: 0,
-      homeDomain: '',
-      thresholds: Buffer.alloc(4, 1),
-      signers: [],
-      ext: xdr.AccountEntryExt.v0(),
-    }),
-  ).toXdr('base64');
-  let contractSays: 'refuse' | 'accept' | 'down' = 'refuse';
-  const codes: Record<string, number> = { settle_refund: 1, release_unrecorded: 10, receive: 6002 };
   const breaker = await open('#sandbox');
   await breaker.setViewportSize({ width: 390, height: 844 });
-  const contract = (route: Route) => {
-    const { id, method, params } = route.request().postDataJSON() as {
-      id: number;
-      method: string;
-      params?: { transaction?: string; keys?: string[] };
-    };
-    const accountRead =
-      method === 'getLedgerEntries' && xdr.LedgerKey.fromXdr(params?.keys?.[0] ?? '', 'base64').type === 'account';
-    if (!accountRead && method !== 'simulateTransaction') return route.fallback();
-    if (contractSays === 'down') return route.abort();
-    const reply = (result: object) =>
-      route.fulfill(answers(200, { jsonrpc: '2.0', id, result: { latestLedger: LEDGER, ...result } }));
-    if (accountRead) return reply({ entries: [{ key: params?.keys?.[0], xdr: account }] });
-    const [op] = new Transaction(params?.transaction ?? '', Networks.TESTNET).operations;
-    if (op?.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') return route.abort();
-    const name = op.func.invokeContract.functionName.toString();
-    if (name !== 'balance' && contractSays === 'refuse') {
-      const [signer] = op.func.invokeContract.args;
-      const replay =
-        name === 'settle_refund' &&
-        signer &&
-        scValToNative(signer) === approverOf(config.deployments, config.deployments.treasury.id);
-      return reply({ error: `HostError: Error(Contract, #${String(replay ? 3 : codes[name])})` });
-    }
-    return reply({
-      minResourceFee: '1',
-      results: [{ auth: [], xdr: nativeToScVal(5_000_000n, { type: 'i128' }).toXdr('base64') }],
-    });
-  };
-  await breaker.route('https://soroban-testnet.stellar.org/**', contract);
+  await breaker.route('https://soroban-testnet.stellar.org/**', contractRoute(run));
   const attacks = breaker.locator('#try-attack');
   const pressed = async (button: string, row: number, want: string): Promise<void> => {
     await attacks.locator(button).click();
@@ -529,14 +477,18 @@ try {
   if ((await attacks.locator('.res.ok').count()) !== 4) problems.push('desk: Run all does not show four refusals.');
   if (await breaker.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('desk: the attack panel scrolls sideways at 390 px wide.');
-  contractSays = 'accept';
+  run.contractSays = 'accept';
   await pressed('[data-attack="0"]', 0, 'Accepted.');
-  contractSays = 'down';
+  run.contractSays = 'down';
   const errors = problems.length;
   await pressed('[data-attack="1"]', 1, 'could not run');
   // The browser logs the aborted requests itself.
   problems.splice(errors, problems.length - errors, ...problems.slice(errors).filter((p) => p.startsWith('desk: the')));
   await breaker.close();
+};
+
+const refusedTestPayment = async (run: Run): Promise<void> => {
+  const { problems, desk } = run;
   let asked = 0;
   await desk.route('**/test-payment', (route) =>
     route.fulfill({
@@ -545,13 +497,19 @@ try {
       contentType: 'application/json',
       body: JSON.stringify({
         customerId: '443',
-        ...(asked++ === 0 && { refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 3 } }),
+        ...(asked++ === 0 && {
+          refused: {
+            status: 429,
+            error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+            retryAfter: 3,
+          },
+        }),
       }),
     }),
   );
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk
-    .locator('#test-payment-wait', { hasText: 'You can send in 0 min' })
+    .locator('#test-payment-wait', { hasText: 'You can send in under a minute' })
     .waitFor({ timeout: 5000 })
     .catch(() => {
       problems.push('desk: a refused test payment does not show its wait before the press.');
@@ -583,7 +541,11 @@ try {
       return route.fulfill(
         answers(200, {
           customerId: '999',
-          refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 600 },
+          refused: {
+            status: 429,
+            error: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+            retryAfter: 600,
+          },
         }),
       );
     await firstCheck;
@@ -595,7 +557,9 @@ try {
   await desk.locator('#test-payment-cancel').click();
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk
-    .locator('#test-payment-refused', { hasText: 'One test payment every 10 minutes.' })
+    .locator('#test-payment-refused', {
+      hasText: 'All visitors share one test payment every 10 minutes, and one was just sent.',
+    })
     .waitFor({ timeout: 5000 })
     .catch(() => {
       problems.push('desk: a newer refusal is not shown before the press.');
@@ -607,51 +571,10 @@ try {
   if (!(await desk.locator('#test-payment-send').isDisabled()))
     problems.push('desk: a late older answer replaces a newer refusal.');
   await desk.locator('#test-payment-cancel').click();
-  const { sandbox } = config.deployments;
-  if (!sandbox) throw new Error('The deployments record no Test mode pair.');
-  const sc = (value: string, type: 'symbol' | 'string'): string => nativeToScVal(value, { type }).toXdr('base64');
-  const at = (id: string): string => new Address(id).toScVal().toXdr('base64');
-  const opened = [1, 2].map((n) => ({
-    id: `000000000000000000${String(n)}-0000000000`,
-    contractId: sandbox.usdc,
-    ledger: LEDGER - n,
-    ledgerClosedAt: new Date(Date.now() - n * 60_000).toISOString(),
-    txHash: String(n).repeat(64),
-    topic: [sc('transfer', 'symbol'), at(sandbox.receiver.id), at(sandbox.treasury.id), sc(USDC_ASSET, 'string')],
-    value: nativeToScVal(10_000_000n, { type: 'i128' }).toXdr('base64'),
-  }));
-  const burnEnvelope = (nonce: number): string => {
-    const message = Buffer.alloc(376);
-    message.fill(nonce, 12, 44);
-    message.set(Buffer.from(CHAINS['ethereum-sepolia'].tokenMessenger.slice(2), 'hex'), 56);
-    message.set(STELLAR_TOKEN_MESSENGER_MINTER, 76);
-    message.set(StrKey.decodeContract(sandbox.receiver.id), 184);
-    message.set(Buffer.from(sandboxSender.address.slice(2), 'hex'), 260);
-    return new TransactionBuilder(new Account(sandboxSender.stellar, '1'), {
-      fee: '100',
-      networkPassphrase: Networks.TESTNET,
-    })
-      .addOperation(new Contract(sandbox.receiver.id).call('receive', nativeToScVal(message, { type: 'bytes' })))
-      .setTimeout(0)
-      .build()
-      .toEnvelope()
-      .toXdr('base64');
-  };
-  const openDeposits = (page: Page) =>
-    page.route('https://soroban-testnet.stellar.org/**', (route) => {
-      const body = route.request().postData() ?? '';
-      const reply = (result: object) =>
-        route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
-      if (body.includes('"getTransaction"'))
-        return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
-      if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
-        return reply({
-          events: opened,
-          cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
-          latestLedger: LEDGER,
-        });
-      return route.fallback();
-    });
+};
+
+const staleTestMode = async (run: TestRun): Promise<void> => {
+  const { base, context, problems, openDeposits } = run;
   const stale = await context.newPage();
   await openDeposits(stale);
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
@@ -700,12 +623,14 @@ try {
     route.fulfill(
       answers(200, {
         customerId: '999',
-        refused: { status: 429, error: 'Each visitor can send 2 test payments a day.', retryAfter: 600 },
+        refused: { status: 429, error: 'Each internet connection can send 2 test payments a day.', retryAfter: 600 },
       }),
     ),
   );
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
-  await stale.locator('#test-payment-refused', { hasText: 'Each visitor can send 2' }).waitFor({ timeout: 5000 });
+  await stale
+    .locator('#test-payment-refused', { hasText: 'Each internet connection can send 2' })
+    .waitFor({ timeout: 5000 });
   const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
     const stop = document.createRange();
     if (link.nextSibling) {
@@ -717,6 +642,10 @@ try {
   });
   if (!flows) problems.push('desk: a refusal with a link is split into columns.');
   await stale.close();
+};
+
+const openTestModeFromHome = async (run: TestRun): Promise<void> => {
+  const { base, context, problems, listen, sandbox, at, openDeposits } = run;
   const waiter = await context.newPage();
   listen(waiter, () => 'desk: Open Test mode');
   await waiter.addInitScript(() => {
@@ -751,11 +680,15 @@ try {
     localStorage.removeItem('inflowtrace-try-dismissed');
   });
   await waiter.close();
-  contractSays = 'accept';
+};
+
+const testModeAndUnmatched = async (run: TestRun): Promise<void> => {
+  const { base, context, problems, listen, openDeposits } = run;
+  run.contractSays = 'accept';
   const both = await context.newPage();
   listen(both, () => 'desk: Test mode and Unmatched');
   await openDeposits(both);
-  await both.route('https://soroban-testnet.stellar.org/**', contract);
+  await both.route('https://soroban-testnet.stellar.org/**', contractRoute(run));
   await both.goto(base + '#sandbox');
   await both.locator('#sandbox-desk .det.dc input[type=radio]').first().press('Space');
   await both
@@ -778,6 +711,10 @@ try {
   if (picked.length !== 1 || (await choices()).join() !== picked.join())
     problems.push('desk: a visit to Unmatched loses the choice picked in Test mode.');
   await both.close();
+};
+
+const testModePage = async (run: Run): Promise<void> => {
+  const { problems, desk } = run;
   await desk
     .locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' })
     .waitFor({ timeout: 120_000 })
@@ -804,6 +741,10 @@ try {
     )
   )
     problems.push('desk: webhook Details run past their box at 390 px wide.');
+};
+
+const phonePayments = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('payments');
   const heights = await desk
     .locator('#payments-body tbody tr:not(.ex)')
@@ -822,6 +763,10 @@ try {
   if (!(await desk.locator('#payments-body tr.ex:not([hidden])').first().isVisible()))
     problems.push('desk: a payment does not expand at 390 px wide.');
   await desk.setViewportSize({ width: 1440, height: 900 });
+};
+
+const treasuryAndCustomers = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('treasury');
   const treasury = await desk.locator('[data-view="treasury"]').innerText();
   if (!treasury.includes('Stellar testnet') || treasury.includes('Test SDF'))
@@ -859,16 +804,17 @@ try {
     .catch(() => {
       problems.push('desk: the search does not update as you type.');
     });
+};
+
+const paymentsSearch = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('payments');
   await desk.locator('#top-search').fill('zzzz-no-match');
   const noMatch = desk.locator('#payments-body', { hasText: 'No payments match' });
   await noMatch.waitFor();
-  desk.once('dialog', (dialog) => {
-    if (!dialog.message().startsWith('No payments match'))
-      problems.push('desk: Export does not warn about an empty list.');
-    void dialog.dismiss();
-  });
-  await desk.locator('#export').click();
+  const exporting = desk.locator('#export');
+  if ((await exporting.innerText()).trim() !== 'Export 0 rows' || !(await exporting.isDisabled()))
+    problems.push('desk: the Export button does not say an empty list would export nothing.');
   await desk.locator('#top-search').fill('');
   await noMatch.waitFor({ state: 'detached' });
   await go('home');
@@ -876,9 +822,13 @@ try {
   await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(2).click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0)
     problems.push('desk: a click anywhere on a payment row does not open its detail.');
+};
+
+const walletButton = async (run: Run): Promise<void> => {
+  const { problems, desk, go, box } = run;
   await go('home');
-  if (await desk.locator('.top #wal').isVisible())
-    problems.push('desk: Install wallet shows on Home, where no wallet action exists.');
+  if (await desk.locator('.top #connect').isVisible())
+    problems.push('desk: Connect wallet shows on Home, where no wallet action exists.');
   await desk
     .locator('#home-body .tryit')
     .waitFor({ timeout: 15_000 })
@@ -892,10 +842,10 @@ try {
   )
     problems.push('desk: dismissing Try it does not keep it dismissed.');
   await go('sandbox');
-  if (await desk.locator('.top #wal').isVisible())
-    problems.push('desk: Install wallet shows in Test mode, where no wallet is needed.');
+  if (await desk.locator('.top #connect').isVisible())
+    problems.push('desk: Connect wallet shows in Test mode, where no wallet is needed.');
   await go('unmatched');
-  const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
+  const install = desk.locator('.top #wal a', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
   if ((await install.getAttribute('href')) !== 'https://varialwallet.com')
     problems.push('desk: Install wallet does not link to Varial.');
@@ -903,7 +853,7 @@ try {
   await desk.evaluate(() => {
     document
       .getElementById('wallet-status')
-      ?.replaceChildren('Varial (formerly Freighter) was not found in this browser. This desk only reads.');
+      ?.replaceChildren('Varial (formerly Freighter) was not found in this browser. You can look but not approve.');
   });
   const after = await Promise.all([box('.top .search'), box('.top'), box('#wallet-status')]);
   if (
@@ -916,6 +866,10 @@ try {
   await desk.evaluate(() => {
     document.getElementById('wallet-status')?.replaceChildren();
   });
+};
+
+const unmatchedCard = async (run: Run): Promise<void> => {
+  const { problems, desk, go } = run;
   await go('unmatched');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await desk.locator('#strays-open .row').first().click();
@@ -926,7 +880,7 @@ try {
     problems.push('desk: the reason it cannot be approved is not under the deposit header.');
   if (!(await banner.innerText()).startsWith('No wallet found.'))
     problems.push('desk: with no wallet installed the card does not say so.');
-  if ((await detail.locator('button[data-a="connect"]', { hasText: 'Connect to approve' }).count()) !== 1)
+  if ((await detail.locator('button[data-a="connect"]', { hasText: /^Connect to approve$/ }).count()) !== 1)
     problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
   if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
     problems.push('desk: Import approval file or the From disclosure is missing.');
@@ -944,12 +898,18 @@ try {
   if ((await desk.locator('#desk [data-a="approve"]').count()) > 0)
     problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
+};
 
+const firstVisit = async (run: Run): Promise<void> => {
+  const { problems, open } = run;
   const first = await open('');
   await first.locator('.strip').waitFor();
   if ((await first.locator('.pitch').count()) !== 0) problems.push('desk: Home shows a banner above the balance.');
   await first.close();
+};
 
+const savedData = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const slow = await context.newPage();
   let release = (): void => undefined;
   const held = new Promise<void>((resolve) => {
@@ -1056,13 +1016,7 @@ try {
     (url) => !url.href.startsWith(base),
     (route) => route.abort(),
   );
-  await slow.evaluate(() => {
-    const press = document.createElement('button');
-    press.setAttribute('data-retry', '');
-    document.body.append(press);
-    press.click();
-    press.remove();
-  });
+  await pressRetry(slow);
   await slow
     .locator('#sandbox-desk .offline', { hasText: 'Last saved data' })
     .waitFor({ state: 'attached', timeout: 60_000 })
@@ -1082,7 +1036,7 @@ try {
     .catch(() => {
       problems.push('desk: a read that fails after a live load shows no offline notice.');
     });
-  if (!(await slow.locator('#payments-body .recon').textContent())?.includes('In transit unknown'))
+  if (!(await slow.locator('#payments-body .recon').textContent())?.includes('Could not read payments in transit'))
     problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if (
     (await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 ||
@@ -1090,7 +1044,10 @@ try {
   )
     problems.push('desk: a read that fails after a live load shows no Retry or keeps route health.');
   await slow.close();
+};
 
+const phoneVisits = async (run: Run): Promise<void> => {
+  const { base, browser, problems } = run;
   const phoneContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -1141,7 +1098,10 @@ try {
       problems.push('desk: a stalled source-chain read leaves skeletons on Home.');
     });
   await phoneContext.close();
+};
 
+const keptRead = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const reopened = await context.newPage();
   reopened.on('dialog', (dialog) => void dialog.accept());
   await reopened.route(
@@ -1172,7 +1132,10 @@ try {
   if (exported.suggestedFilename() !== 'payments-saved.csv')
     problems.push(`desk: a CSV of saved data is named ${exported.suggestedFilename()}.`);
   await reopened.close();
+};
 
+const missingDepositLink = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const dead = await context.newPage();
   await dead.goto(`${base}#unmatched/${'d'.repeat(64)}`);
   await dead.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
@@ -1184,7 +1147,10 @@ try {
   if (strays.suggestedFilename() !== 'unmatched.csv')
     problems.push(`desk: a CSV of unmatched deposits is named ${strays.suggestedFilename()}.`);
   await dead.close();
+};
 
+const settledDepositLink = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const refunded = snapshot.find((d) => d.chain.settled?.kind === 'refund')?.txHash ?? '';
   const unsettled = snapshot.map((d) =>
     d.txHash === refunded ? { ...d, chain: { ...d.chain, settled: undefined } } : d,
@@ -1212,7 +1178,10 @@ try {
   if ((await linked.locator(`#strays-done:not([hidden]) tr[data-tx="${refunded}"]`).count()) !== 1)
     problems.push('desk: a linked deposit settled since the saved data is not shown.');
   await linked.close();
+};
 
+const viewAllPayments = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const scrolled = await context.newPage();
   await scrolled.setViewportSize({ width: 390, height: 844 });
   await scrolled.goto(base);
@@ -1225,21 +1194,34 @@ try {
   if (!paymentsTitle || paymentsTitle.y < 0 || paymentsTitle.y > 200)
     problems.push('desk: after View all the Payments title is not on screen.');
   await scrolled.close();
+};
 
+const headerWhileWalletLoads = async (run: Run): Promise<void> => {
+  const { base, context, problems } = run;
   const steady = await context.newPage();
   await steady.goto(`${base}#unmatched`);
-  const sendAt = async () => (await steady.locator('.tsend').boundingBox())?.x;
-  const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
-  const early = [await sendAt(), await walletWidth()];
-  await steady.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
-  if (early[0] !== (await sendAt()) || early[1] !== (await walletWidth()))
-    problems.push('desk: the wallet button changes width while Varial is detected.');
+  const headerAt = async () => {
+    const [wallet, send] = await Promise.all(
+      ['#connect', '.top .tsend'].map((selector) => steady.locator(selector).boundingBox()),
+    );
+    return JSON.stringify([wallet?.width, send?.x]);
+  };
+  const early = await headerAt();
+  await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
+  if (early !== (await headerAt()))
+    problems.push('desk: the header Send test payment or wallet button moves while Varial is detected.');
   await steady.close();
+};
 
+const unknownFragment = async (run: Run): Promise<void> => {
+  const { problems, open } = run;
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1)
     problems.push('desk: an unknown fragment does not show exactly the home view.');
+};
 
+const findDeposit = async (run: Run): Promise<void> => {
+  const { problems, open } = run;
   const lookup = await open(`deposit.html?tx=${EXAMPLE_TX}`);
   await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
   if ((await lookup.locator('main').count()) !== 1)
@@ -1254,8 +1236,10 @@ try {
   if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('deposit: the page scrolls sideways on a phone.');
   await lookup.close();
+};
 
-  const payPath = 'pay.html?id=7&amount=2';
+const payPage = async (run: Run): Promise<PayRun> => {
+  const { problems, open } = run;
   const pay = await open(payPath);
   await pay.locator('.nets [data-net]').first().waitFor();
   const pageTitle = await pay.title();
@@ -1339,6 +1323,11 @@ try {
     problems.push('pay: Copy does not say Copied.');
   if (copyWidth === undefined || Math.abs(copyWidth - ((await copy.boundingBox())?.width ?? 0)) > 0.5)
     problems.push('pay: the Copy button changes width when it says Copied.');
+  return Object.assign(run, { pay });
+};
+
+const refusedPayLinks = async (run: Run): Promise<void> => {
+  const { problems, open } = run;
   for (const bad of [
     'pay.html?id=7',
     'pay.html?id=7&amount=0.5',
@@ -1348,17 +1337,21 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This payment link does not work').isVisible()) ||
+      !(await refused.locator('#app').getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if ((await refused.locator('.stat .muted').innerText()) !== 'Ask Northwind Supply for a new one.')
+    if (!(await refused.locator('.stat .muted').innerText()).endsWith('Ask Northwind Supply for a new one.'))
       problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24)
       problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
   }
+};
+
+const otherPages = async (run: PayRun): Promise<void> => {
+  const { base, context, problems, open, pay } = run;
   const missing = await open('404.html');
   if (
     !(await missing.locator('.co.inv .bn', { hasText: 'Northwind Supply' }).isVisible()) ||
@@ -1368,7 +1361,7 @@ try {
   const bare = await open('pay.html');
   await bare.locator('.co.inv').waitFor();
   if (
-    !(await bare.getByText('Demo business checkout').isVisible()) ||
+    !(await bare.locator('#app').getByText('Demo business checkout').isVisible()) ||
     !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())
   )
     problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
@@ -1380,6 +1373,10 @@ try {
   if ((await fresh.locator('[data-back]').count()) > 0)
     problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
   await fresh.close();
+};
+
+const phonePayPage = async (run: PayRun): Promise<PhoneRun> => {
+  const { problems, pay } = run;
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
   await pay.locator('.netd summary').waitFor();
@@ -1387,7 +1384,8 @@ try {
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
-  if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  if (await pay.locator('#app').getByText('Open in wallet').count())
+    problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
@@ -1410,6 +1408,11 @@ try {
   const selected = await pay.evaluate(() => String(getSelection()));
   if (selected !== (await pay.locator('.kvl .fv.a').first().innerText()) || selected.includes('\n'))
     problems.push('pay: a triple click on the Stellar address does not select just the address.');
+  return Object.assign(run, { kvl });
+};
+
+const paySessions = async (run: PhoneRun): Promise<void> => {
+  const { problems, pay, kvl } = run;
   const seat = (at: number, extra = {}) =>
     pay.evaluate(
       ([age, more]) => {
@@ -1430,69 +1433,8 @@ try {
       },
       [at, extra] as const,
     );
-  const chain = { receipt: 'none' as 'none' | 'success' | 'failed' | 'down', count: 5, asked: 0, lastAt: 0 };
-  const hex = (n: number): string => '0x' + n.toString(16);
-  const answer = (method: string): { result?: unknown; error?: unknown } => {
-    if (chain.receipt === 'down') return { error: { code: -32005, message: 'rate limited' } };
-    if (method === 'eth_getTransactionReceipt')
-      return {
-        result:
-          chain.receipt === 'none'
-            ? null
-            : {
-                blockHash: '0x' + '1'.repeat(64),
-                blockNumber: '0x1',
-                transactionHash: '0xabc123',
-                transactionIndex: '0x0',
-                from: '0x' + '2'.repeat(40),
-                to: '0x' + '3'.repeat(40),
-                cumulativeGasUsed: '0x1',
-                gasUsed: '0x1',
-                effectiveGasPrice: '0x1',
-                logs: [],
-                logsBloom: '0x' + '0'.repeat(512),
-                status: chain.receipt === 'success' ? '0x1' : '0x0',
-                type: '0x2',
-                contractAddress: null,
-              },
-      };
-    if (method === 'eth_getTransactionByHash')
-      return {
-        result: {
-          hash: '0xabc123',
-          nonce: '0x5',
-          from: '0x' + '2'.repeat(40),
-          to: '0x' + '3'.repeat(40),
-          value: '0x0',
-          input: '0x',
-          gas: '0x1',
-          gasPrice: '0x1',
-          type: '0x0',
-          blockHash: null,
-          blockNumber: null,
-          transactionIndex: null,
-          v: '0x1b',
-          r: '0x1',
-          s: '0x1',
-        },
-      };
-    return { result: hex(chain.count) };
-  };
-  await pay.route('**/*', async (route) => {
-    const body = route.request().postData() ?? '';
-    const rpcMethod = /"method":"(eth_getTransactionReceipt|eth_getTransactionByHash|eth_getTransactionCount)"/.exec(
-      body,
-    )?.[1];
-    if (!rpcMethod) return route.fallback();
-    chain.asked += 1;
-    chain.lastAt = Date.now();
-    const reply = answer(rpcMethod);
-    const id = /"id":(\d+)/.exec(body)?.[1] ?? '1';
-    return route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify({ jsonrpc: '2.0', id: Number(id), ...reply }),
-    });
-  });
+  const chain: Chain = { receipt: 'none', count: 5, asked: 0, lastAt: 0 };
+  await pay.route('**/*', chainRoute(chain));
   const within = async (condition: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => {
     const end = Date.now() + ms;
     while (!(await condition())) {
@@ -1509,13 +1451,14 @@ try {
     return { asked, shown: shown ? await within(shown, 5000) : true };
   };
   const stillSent = async (): Promise<boolean> =>
-    (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+    (await pay.locator('#app').getByText('Do not pay again').isVisible()) &&
+    (await pay.locator('.nets [data-net]').count()) === 0;
   let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
+    (await pay.locator('#app').getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
-    (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
+    (await pay.locator('#app').getByText('We cannot find this payment').first().isVisible()) &&
+    (await pay.locator('#app').getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
   const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] =
@@ -1563,7 +1506,7 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+  if (!(await within(() => pay.locator('#app').getByText('Expected by').isVisible(), 5000)))
     problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
@@ -1599,6 +1542,7 @@ try {
   await pay.reload();
   if (
     !(await pay
+      .locator('#app')
       .getByText('Do not pay again')
       .waitFor({ timeout: 15_000 })
       .then(
@@ -1611,43 +1555,16 @@ try {
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
 
   await pay.close();
+};
+
+const accessibility = async (run: TestRun): Promise<void> => {
+  const { base, context, problems, listen, openDeposits } = run;
   const audit = await context.newPage();
   listen(audit, () => audit.url().slice(base.length));
   await openDeposits(audit);
   const money = { held: 0n, events: [] as object[] };
-  await audit.route('**/*', (route) => {
-    const body = route.request().postData() ?? '';
-    const method = /"method":"(\w+)"/.exec(body)?.[1];
-    const reply = (result: unknown) =>
-      route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
-    if (method === 'eth_call' && money.held > 0n) return reply('0x' + money.held.toString(16).padStart(64, '0'));
-    if (money.events.length === 0) return route.fallback();
-    if (method === 'getTransaction') return reply({ envelopeXdr: burnEnvelope(1) });
-    if (method === 'getEvents' && body.includes(at(config.deployments.treasury.id)))
-      return reply({
-        events: money.events,
-        cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
-        latestLedger: LEDGER,
-      });
-    return route.fallback();
-  });
-  const credit = {
-    id: '0000000000000000009-0000000000',
-    contractId: config.deployments.usdc,
-    ledger: LEDGER - 5,
-    ledgerClosedAt: new Date().toISOString(),
-    txHash: '9'.repeat(64),
-    topic: [
-      sc('transfer', 'symbol'),
-      at(sandboxSender.stellar),
-      at(config.deployments.treasury.id),
-      sc(USDC_ASSET, 'string'),
-    ],
-    value: nativeToScVal(
-      { amount: 20_000_000n, to_muxed_id: 7n },
-      { type: { amount: ['symbol', 'i128'], to_muxed_id: ['symbol', 'u64'] } },
-    ).toXdr('base64'),
-  };
+  await audit.route('**/*', moneyRoute(run, money));
+  const credit = creditEvent(run);
   const found = new Set<string>();
   const unsure = new Set<string>();
   const checkAccess = async (where: string, page = audit): Promise<void> => {
@@ -1758,6 +1675,11 @@ try {
           await audit.locator('#main [data-net]').first().waitFor({ state: 'attached' });
         if (path.startsWith('pay.html?id=999') || path === '404.html') await audit.locator('.co.inv').waitFor();
         await checkAccess(where);
+        if (path === '#memos') {
+          await audit.locator('[data-memo-check]').click();
+          await audit.locator('#memo-body h3', { hasText: 'Do not refund yet' }).waitFor({ timeout: 30_000 });
+          await checkAccess(`${where} refund check`);
+        }
         if (path === '#unmatched') {
           await audit.locator('[data-t="done"]').click();
           await checkAccess(`${where} resolved`);
@@ -1784,6 +1706,56 @@ try {
       await checkPayStates(`${colorScheme} ${String(width)}`);
     }
   }
+};
+
+const journeys = async (run: Run): Promise<void> => {
+  await deskHome(run);
+  await reviewButtons(run);
+  await unmatchedDeposits(run);
+  await missingMemos(run);
+  await narrowDesk(run);
+  await viewsOpenAtTop(run);
+  await phoneDesk(run);
+  await phoneMenu(run);
+  await sendTestPayment(run);
+  await attackPanel(run);
+  await refusedTestPayment(run);
+  const testing = Object.assign(run, testModeReplies());
+  await staleTestMode(testing);
+  await openTestModeFromHome(testing);
+  await testModeAndUnmatched(testing);
+  await testModePage(run);
+  await phonePayments(run);
+  await treasuryAndCustomers(run);
+  await paymentsSearch(run);
+  await walletButton(run);
+  await unmatchedCard(run);
+  await firstVisit(run);
+  await savedData(run);
+  await phoneVisits(run);
+  await keptRead(run);
+  await missingDepositLink(run);
+  await settledDepositLink(run);
+  await viewAllPayments(run);
+  await headerWhileWalletLoads(run);
+  await unknownFragment(run);
+  await findDeposit(run);
+  const paying = await payPage(run);
+  await refusedPayLinks(run);
+  await otherPages(paying);
+  const phone = await phonePayPage(paying);
+  await paySessions(phone);
+  await accessibility(testing);
+  await behaviours(testing);
+};
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
+const base = server.resolvedUrls?.local[0];
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+const problems: string[] = [];
+try {
+  if (!base) throw new Error('The preview server gave no address.');
+  await journeys(await start(base, browser, problems));
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
 } finally {

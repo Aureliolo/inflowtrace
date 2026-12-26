@@ -11,8 +11,8 @@ import { depositFactoriesOf, parseDeployments, treasuriesOf } from '../deploy/re
 import type { Decision } from '../recovery/decide.ts';
 import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import type { CliResult } from '../result.ts';
-import { renderPage } from './document.ts';
+import { messageOf, type CliResult } from '../result.ts';
+import { renderPage } from '../desk/document.ts';
 import {
   depositOf,
   deskItems,
@@ -23,7 +23,7 @@ import {
   tell,
   type DeskItem,
   type RecordedArrival,
-} from './demo.ts';
+} from '../desk/items.ts';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
@@ -174,6 +174,6 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
       out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}`,
     };
   } catch (error) {
-    return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `demo failed: ${messageOf(error)}` };
   }
 }

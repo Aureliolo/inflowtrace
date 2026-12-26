@@ -43,6 +43,10 @@ describe('chainOfDomain', () => {
 });
 
 describe('CHAINS', () => {
+  it('gives Ethereum Sepolia a second address over https', () => {
+    expect(CHAINS['ethereum-sepolia'].backup).toMatch(/^https:\/\/[a-z.]+\.tenderly\.co$/);
+  });
+
   it.each(NEW)(
     '$label carries its chain id, USDC, the shared CCTP V2 contracts and a public RPC',
     ({ chain, id, label, usdc }) => {

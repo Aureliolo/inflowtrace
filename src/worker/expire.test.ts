@@ -1,7 +1,10 @@
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
+import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { sharedStrays } from './strays.ts';
 import {
   liveExpire,
@@ -96,6 +99,14 @@ describe('the sandbox expiry', () => {
     expect(refundedHashes(small)).toEqual([tx('d')]);
   });
 
+  it('keeps the 1.35 USDC example beside a newer 2.00 USDC deposit for the same ID', async () => {
+    const paid = (age: number, c: string, amount: bigint) =>
+      stray({ txHash: tx(c), ledgerTime: NOW - age, sender: sandboxSender.address, hookCustomerId: 443n, amount });
+    const run = deps([paid(3700, 'a', 13_500_000n), paid(3650, 'b', 20_000_000n), at(10, 'c')]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('b')]);
+  });
+
   it('refunds an example nobody settled after five days, so the refill sends a new one', async () => {
     const example = (age: number) =>
       stray({
@@ -126,18 +137,17 @@ describe('the sandbox expiry', () => {
 
   it('counts only the refunds that went through', async () => {
     const run = deps([at(STALE_SECONDS + 1, 'a'), at(10, 'b')]);
-    run.refund.mockResolvedValueOnce({ ok: false, message: 'no' });
+    run.refund.mockResolvedValueOnce({ ok: false, kind: 'failed', message: 'no' });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 1');
   });
 
   it('stops after a refund with no known result and keeps its summary', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const run = deps([at(STALE_SECONDS + 2, 'a'), at(STALE_SECONDS + 1, 'b'), at(10, 'c')]);
-    run.refund.mockResolvedValueOnce({ ok: false, message: 'no answer', unanswered: true });
+    run.refund.mockResolvedValueOnce({ ok: false, kind: 'unanswered', message: 'no answer', unanswered: true });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 2');
     expect(run.refund).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
-    log.mockRestore();
   });
 });
 
@@ -157,15 +167,98 @@ describe('the live expiry', () => {
     perform.mockResolvedValue({ ok: true, hash: 'h', url: 'u' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, env, shared), NOW);
-    expect(perform).toHaveBeenCalledTimes(1);
+    expect(perform).toHaveBeenCalledExactlyOnceWith({ kind: 'refund' }, old, expect.anything());
     expect(await shared.list()).toEqual([fresh]);
   });
 
   it('keeps a stray in the shared list when its refund fails', async () => {
-    perform.mockResolvedValue({ ok: false, message: 'no' });
+    perform.mockResolvedValue({ ok: false, kind: 'failed', message: 'no' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, env, shared), NOW);
     expect(await shared.list()).toEqual([old, fresh]);
+  });
+
+  it('keeps a deposit whose approvals only wait, and counts no refund', async () => {
+    perform.mockResolvedValue({ ok: false, kind: 'recorded', message: RECORDED });
+    const shared = sharedStrays(() => Promise.resolve([old, fresh]));
+    expect(await expireStale(liveExpire(withSandbox, env, shared), NOW)).toContain('refunded 0 of 1');
+    expect(await shared.list()).toEqual([old, fresh]);
+  });
+
+  function pqSandbox() {
+    const seed = Buffer.alloc(32, 5).toString('hex');
+    const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));
+    const { sandbox } = withSandbox.deployments;
+    if (!sandbox) throw new Error('no sandbox');
+    const deployments = { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } };
+    return { seed, pqApprover, limited: { ...withSandbox, deployments } };
+  }
+
+  it('adds the post-quantum vote above the approver limit, so later deposits are reached', async () => {
+    const { limited, seed } = pqSandbox();
+    const large = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age, amount: 20_000_000n });
+    const shared = sharedStrays(() =>
+      Promise.resolve([large(9000, 'a'), large(8000, 'b'), at(STALE_SECONDS + 1, 'c'), fresh]),
+    );
+    perform.mockImplementation((_action, item: ReturnType<typeof stray>, by: object) =>
+      Promise.resolve(
+        'releasePaid' in by && item.deposit.amount > 15_000_000n
+          ? { ok: false, kind: 'recorded', message: RECORDED }
+          : { ok: true, hash: 'h', url: 'u' },
+      ),
+    );
+    const run = liveExpire(limited, { ...env, TEST_MODE_PQ_SECRET: seed }, shared);
+    await expireStale(run, NOW);
+    await expireStale(run, NOW);
+    expect(await shared.list()).toEqual([fresh]);
+  });
+
+  it.each([
+    ['is not set', undefined],
+    ['belongs to another key', Buffer.alloc(32, 6).toString('hex')],
+  ])('handles later stale deposits when the post-quantum secret %s', async (_name, secret) => {
+    const { limited } = pqSandbox();
+    const large = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age, amount: 20_000_000n });
+    const later = at(STALE_SECONDS + 1, 'c');
+    const shared = sharedStrays(() => Promise.resolve([large(9000, 'a'), large(8000, 'b'), later, fresh]));
+    perform.mockImplementation((_action, item: ReturnType<typeof stray>) =>
+      Promise.resolve(
+        item.deposit.amount > 15_000_000n
+          ? { ok: false, kind: 'recorded', message: RECORDED }
+          : { ok: true, hash: 'h', url: 'u' },
+      ),
+    );
+    await expireStale(liveExpire(limited, { ...env, ...(secret && { TEST_MODE_PQ_SECRET: secret }) }, shared), NOW);
+    expect(await shared.list()).not.toContain(later);
+  });
+
+  it('does not repeat a vote that is already recorded, and casts only the missing one', async () => {
+    const { limited, seed, pqApprover } = pqSandbox();
+    const held = {
+      ...old,
+      deposit: {
+        ...old.deposit,
+        decisions: [
+          {
+            approver: { kind: 'stellar' as const, id: approver.publicKey() },
+            choice: { kind: 'refund' as const, burner: '0x1' },
+            ledger: 1,
+          },
+        ],
+      },
+    };
+    perform.mockResolvedValue({ ok: false, kind: 'recorded', message: RECORDED });
+    const run = liveExpire(
+      limited,
+      { ...env, TEST_MODE_PQ_SECRET: seed },
+      sharedStrays(() => Promise.resolve([held])),
+    );
+    await run.refund(held);
+    expect(perform).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'refund' },
+      held,
+      expect.objectContaining({ approver: pqApprover }),
+    );
   });
 
   it('signs with the Worker secret on the sandbox treasury', () => {

@@ -1,24 +1,23 @@
 import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { createPublicClient, http, parseAbi, type Hex } from 'viem';
+import { createPublicClient, http, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS, chainOfDomain, STELLAR_DOMAIN, toCctpAmount, type ChainName } from '../burn/chains.ts';
 import { evmKey } from '../burn/send.ts';
 import { hasGas } from '../deposit/sweep.ts';
-import { receiveOnEvm } from '../refund/evm.ts';
+import { receivedOnEvm, receiveOnEvm } from '../refund/evm.ts';
 import { classifyAttestations, type Attestation } from '../relayer/attestation.ts';
 import { isStellarBurn } from '../scan/message.ts';
 import { rpcCall, TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { fetchEvents, settlement } from '../scan/scan.ts';
+import { fetchEvents, RETENTION_MARGIN, settlement } from '../scan/scan.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpc } from '../watch/wiring.ts';
+import { REFUND_WINDOW_LEDGERS } from './routes.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
+import { errorName } from '../result.ts';
 
 export const MAX_LEGS = 2;
 const MAX_CHECKED = 20;
-const WINDOW_LEDGERS = 5000;
-const RETENTION_MARGIN = 100;
-const usedNonces = parseAbi(['function usedNonces(bytes32 nonce) view returns (uint256)']);
 
 export interface PendingRefund {
   burnTx: string;
@@ -73,7 +72,7 @@ export async function completeRefunds(deps: RefundLegDeps, gate: Gate, say: (lin
         break;
       }
       problems += 1;
-      say(`refund ${burnTx} on ${chain}: ${error instanceof Error ? error.name : 'Error'}`);
+      say(`refund ${burnTx} on ${chain}: ${errorName(error)}`);
     }
   }
   return problems;
@@ -88,7 +87,7 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
   return {
     refunds: async () => {
       const health = (await rpcCall(rpcFetch, rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
-      const from = Math.max(health.latestLedger - WINDOW_LEDGERS, health.oldestLedger + RETENTION_MARGIN);
+      const from = Math.max(health.latestLedger - REFUND_WINDOW_LEDGERS, health.oldestLedger + RETENTION_MARGIN);
       const events = await fetchEvents(rpcFetch, rpcUrl, [{ type: 'contract', contractIds: [treasury] }], from);
       return events.flatMap((event) => {
         const found = settlement(
@@ -117,13 +116,7 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
       if (found === undefined || found.listed === 0) return undefined;
       return found.ours === 1 ? found.done[0] : FOREIGN;
     },
-    received: async (chain, message) =>
-      (await client(chain).readContract({
-        address: CHAINS[chain].messageTransmitter,
-        abi: usedNonces,
-        functionName: 'usedNonces',
-        args: [`0x${message.slice(26, 90)}`],
-      })) !== 0n,
+    received: (chain, message) => receivedOnEvm(chain, message, watchRpc(env, chain)),
     funded: (chain) => hasGas(client(chain), key().address),
     receive: (chain, { message, attestation }) =>
       receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),

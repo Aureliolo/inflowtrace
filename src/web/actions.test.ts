@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
-import { deskItems } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import { deskItems } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
 import {
@@ -16,6 +16,10 @@ import {
 } from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('releaseSent', () => {
   it('lets go of a sent deposit only once its transaction can no longer land', () => {
@@ -41,7 +45,6 @@ describe('holdSent', () => {
     vi.advanceTimersByTime(1000);
     expect(released).toEqual(['a']);
     expect(sent.has('a')).toBe(false);
-    vi.useRealTimers();
   });
 });
 
@@ -50,24 +53,31 @@ describe('a transaction that failed', () => {
     expect(reasonSentence(`Stellar transaction ${'ab'.repeat(32)} ended as FAILED`)).toBe(
       'Stellar ran it and it failed.',
     );
-    const html = said({ ok: false, message: 'The treasury refused: x.', signed: { hash: 'h', url: 'u' } });
+    const html = said({
+      ok: false,
+      kind: 'failed',
+      message: 'The treasury refused: x.',
+      signed: { hash: 'h', url: 'u' },
+    });
     expect(html).toContain('The transaction did not go through. The treasury refused: x.</span>');
   });
 });
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {
-    const item = stray();
-    const actions = actionsOf(item);
-    expect(actions[0]).toEqual(
-      item.choice.kind === 'refund'
-        ? { kind: 'refund' }
-        : item.choice.kind === 'credit'
-          ? { kind: 'credit', customerId: item.choice.customerId }
-          : actions[0],
-    );
-    expect(actions.filter((a) => a.kind === 'refund')).toHaveLength(1);
-    expect(actions.length).toBe(1 + item.candidates.length);
+    const item: StrayItem = {
+      ...stray(),
+      choice: { kind: 'credit', customerId: 258n },
+      candidates: [
+        { customerId: 7n, label: 'Seven' },
+        { customerId: 258n, label: 'Two-fifty-eight' },
+      ] as unknown as StrayItem['candidates'],
+    };
+    expect(actionsOf(item)).toEqual([
+      { kind: 'credit', customerId: 258n },
+      { kind: 'credit', customerId: 7n },
+      { kind: 'refund' },
+    ]);
   });
 
   it('offers no refund for a Stellar sender, since a Stellar transfer has no burner to refund', () => {
@@ -159,8 +169,8 @@ describe('perform', () => {
   });
 
   const settler = () => ({
-    settleRefund: vi.fn(() => Promise.resolve('r'.repeat(64))),
-    settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))),
+    settleRefund: vi.fn(() => Promise.resolve({ hash: 'r'.repeat(64), settled: true })),
+    settleCredit: vi.fn(() => Promise.resolve({ hash: 'c'.repeat(64), settled: true })),
   });
 
   it('credits the arrival to the customer and links the transaction', async () => {
@@ -174,10 +184,21 @@ describe('perform', () => {
     });
   });
 
+  it('says an approval was only recorded, not settled', async () => {
+    const s = settler();
+    s.settleRefund.mockResolvedValue({ hash: 'r'.repeat(64), settled: false });
+    const outcome = await perform({ kind: 'refund' }, stray(), s);
+    expect(outcome).toMatchObject({
+      ok: false,
+      kind: 'recorded',
+      message: 'Approval recorded. A second approver must make the same choice.',
+    });
+  });
+
   it('keeps a failure in one element', () => {
-    expect(said({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(
-      /^<span>.*<\/span>$/,
-    );
+    expect(
+      said({ ok: false, kind: 'failed', message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } }),
+    ).toMatch(/^<span>.*<\/span>$/);
   });
 
   it('refunds the arrival and leaves the source chain leg to the card row', async () => {
@@ -234,12 +255,30 @@ describe('perform', () => {
     },
   );
 
+  it.each([
+    ['disabled', new Error('Error(Auth, InvalidAction)')],
+    ['disabled', new Error('Error(Contract, #1)')],
+    ['refused', new RejectedError('Stellar rejected it')],
+    ['failed', new Error('fetch failed')],
+  ])('marks a send that never signed as %s', async (kind, error) => {
+    const outcome = await perform({ kind: 'refund' }, stray(), {
+      settleRefund: () => Promise.reject(error),
+      settleCredit: vi.fn(),
+    });
+    expect(outcome).toMatchObject({ ok: false, kind });
+  });
+
   it('reports the treasury refusal in words', async () => {
     const outcome = await perform({ kind: 'refund' }, stray(), {
       settleRefund: () => Promise.reject(new Error('Error(Contract, #3)')),
       settleCredit: vi.fn(),
     });
-    expect(outcome).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
+    expect(outcome).toEqual({
+      ok: false,
+      kind: 'failed',
+      message: 'The treasury refused: the arrival was already settled.',
+      plain: true,
+    });
     expect(said(outcome)).toContain('Nothing was sent');
   });
 });

@@ -112,9 +112,67 @@ describe('signatures', () => {
   });
 });
 
+const two = {
+  limit: 15_000_000n,
+  approver: CONTRACT(9),
+  admin: CONTRACT(8),
+  above: { ...at(5), amount: 20_000_000n, sender: SENDER },
+  voted: { ...at(6), method: 'settle_credit' as const, customerId: 7n },
+  unrecorded: true,
+};
+
+describe('the two-approver refusals', () => {
+  const of = (test: TestPair) => {
+    const { attacks, skipped } = plan(main, test, { publicKey }, signatures);
+    return { attacks: attacks.filter((a) => a.waits === true || a.call.method === 'add_approver'), skipped };
+  };
+
+  it('aims the four refusals at the Test mode pair', () => {
+    const { attacks, skipped } = of({ ...test_, two });
+    expect(attacks.map((a) => [a.call.method, a.call.contract])).toEqual([
+      ['settle_refund', CONTRACT(3)],
+      ['settle_credit', CONTRACT(3)],
+      ['release_unrecorded', CONTRACT(3)],
+      ['add_approver', CONTRACT(3)],
+    ]);
+    expect(attacks.at(-1)?.expect).toBe('Error(Contract, #13)');
+    expect(skipped).toEqual([]);
+  });
+
+  it('skips them with a reason on an older build or without a target', () => {
+    expect(of(test_).skipped.map((s) => s.why)).toEqual(
+      Array.from({ length: 4 }, () => expect.stringContaining('older build') as string),
+    );
+    const none = of({ ...test_, two: { ...two, above: undefined, voted: undefined, unrecorded: false } });
+    expect(none.skipped.map((s) => s.why)).toEqual([
+      'no open unmatched deposit is above the limit of 1.5000000 USDC',
+      'no deposit is waiting on the Stellar approver',
+      'the Test mode treasury holds no unrecorded funds',
+    ]);
+  });
+
+  it('counts a recorded call as refused and a settled one as accepted', async () => {
+    const waiting: Attack = {
+      name: 'n',
+      invariant: 'T17',
+      call: { contract: CONTRACT(3), method: 'settle_refund', args: [] },
+      expect: '',
+      waits: true,
+    };
+    for (const [answer, outcome] of [
+      [{ error: undefined, value: false }, 'refused'],
+      [{ error: undefined, value: true }, 'accepted'],
+      [{ error: 'Error(Contract, #5)' }, 'unexpected'],
+    ] as const) {
+      const [result] = await runAttacks([waiting], () => Promise.resolve(answer));
+      expect(result?.outcome).toBe(outcome);
+    }
+  });
+});
+
 describe('plan', () => {
   it('names an invariant for every attack and covers each case', () => {
-    const { attacks, skipped } = plan(main, test_, { publicKey }, signatures);
+    const { attacks, skipped } = plan(main, { ...test_, two }, { publicKey }, signatures);
     expect(attacks.every((a) => /^(I|T)\d+$/u.test(a.invariant))).toBe(true);
     const names = attacks.map((a) => a.name).join('\n');
     for (const part of [
@@ -187,7 +245,7 @@ describe('plan', () => {
   });
 
   it('skips, without failing, and says to try again when the Test mode pair has no open unmatched deposit', () => {
-    const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined }, { publicKey }, signatures);
+    const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined, two }, { publicKey }, signatures);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
     expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.paradisia.ch');

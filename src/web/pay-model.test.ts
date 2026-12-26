@@ -19,6 +19,7 @@ import {
   linkProblem,
   loadSession,
   parsePayLink,
+  withInvoiceAmount,
   planPayment,
   saveSession,
   scanTarget,
@@ -33,10 +34,35 @@ import {
   type Arrival,
   type Session,
 } from './pay-model.ts';
-import { config } from './testing.ts';
+import { config, fakeStorage } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
 const input = { chain: 'ethereum-sepolia', amount: '1', customerId: issued };
+
+describe('a rest with a seventh decimal', () => {
+  it('is rounded up to what the payer can send', () => {
+    const progress = follow(toStellarUnits('2'), 10_000_000n, { held: 9_999_999n, arrivals: [], now: 0 });
+    expect(progress).toMatchObject({ stage: 'underpaid', remaining: 10_000_010n });
+    expect(restToPay(10_000_001n, 10_000_000n, 'stellar')).toBe(10_000_010n);
+    expect(scanTarget('stellar', '7', restToPay(10_000_001n, 10_000_000n, 'stellar'), config)).toMatchObject({
+      amount: '1.000001',
+    });
+  });
+
+  it('is rounded up after a credited part payment too', () => {
+    const paid: Arrival = { amount: 10_000_009n, txHash: 't', at: 1 };
+    const progress = follow(toStellarUnits('3'), 10_000_000n, { held: 0n, arrivals: [paid], now: 2 });
+    expect(progress).toMatchObject({ stage: 'underpaid', remaining: 20_000_000n });
+  });
+});
+
+describe('a rounded up rest that is paid', () => {
+  it('reads as credited, not overpaid', () => {
+    const paid: Arrival[] = [10_000_009n, 10_000_000n].map((amount) => ({ amount, txHash: 't', at: 1 }));
+    const progress = follow(20_000_000n, 10_000_000n, { held: 0n, arrivals: paid, now: 2 });
+    expect(progress).toMatchObject({ stage: 'credited', received: 20_000_009n });
+  });
+});
 
 describe('planPayment', () => {
   it('builds the burn the burn command builds for an issued customer', () => {
@@ -97,8 +123,14 @@ describe('refusalAdvice', () => {
   it.each([
     ['txBadSeq', 'The payment did not go through. Press Pay to try again.'],
     ['txTooLate', 'The payment did not go through. Press Pay to try again.'],
-    ['txInsufficientBalance', 'Your wallet needs a little XLM to pay the network fee.'],
-    ['opNoAccount', 'Your wallet needs a little XLM to pay the network fee.'],
+    [
+      'txInsufficientBalance',
+      "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.",
+    ],
+    [
+      'opNoAccount',
+      "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.",
+    ],
     ['txInsufficientFee', 'The payment did not go through. Press Pay to try again.'],
     [undefined, 'The payment did not go through. Press Pay to try again.'],
   ])('says in plain words what to do after %s', (code, text) => {
@@ -112,7 +144,7 @@ describe('walletAdvice', () => {
       'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.',
     );
     expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe(
-      'Your wallet holds too little USDC for this payment.',
+      'Your wallet has too little USDC. Add some, then press Pay.',
     );
     expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe(
       'HostError: Error(Contract, #4). Press Pay to try again.',
@@ -208,6 +240,14 @@ describe('sourceMatches', () => {
 describe('parsePayLink', () => {
   it('reads the customer id and the amount from the query', () => {
     expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.paradisia.ch')).toEqual({ customerId: '43', amount: '2.5' });
+  });
+
+  it('reads the invoice reference the link carries', () => {
+    expect(parsePayLink('?id=43&amount=2.5&invoice=INV-4302', 'inflowtrace.paradisia.ch')).toEqual({
+      customerId: '43',
+      amount: '2.5',
+      invoice: 'INV-4302',
+    });
   });
 
   it('leaves out what the link does not carry', () => {
@@ -455,9 +495,10 @@ describe('follow', () => {
   });
 
   it('turns delayed once a received payment has waited past the threshold', () => {
-    const received = seen({ held: units('2'), receivedAt: 0, now: 15 * 60_000 });
+    const received = seen({ held: units('2'), receivedAt: 0, now: 18 * 60_000 });
     expect(follow(units('2'), MIN, received).stage).toBe('received');
-    expect(follow(units('2'), MIN, { ...received, now: 15 * 60_000 + 1 }).stage).toBe('delayed');
+    expect(follow(units('2'), MIN, { ...received, now: 30 * 60_000 }).stage).toBe('received');
+    expect(follow(units('2'), MIN, { ...received, now: 30 * 60_000 + 1 }).stage).toBe('delayed');
   });
 
   it('is underpaid below the minimum and says what is left to pay', () => {
@@ -719,14 +760,7 @@ describe('timeline', () => {
 });
 
 describe('sessions', () => {
-  const store = (): Storage & { data: Map<string, string> } => {
-    const data = new Map<string, string>();
-    return {
-      data,
-      getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
-    } as Storage & { data: Map<string, string> };
-  };
+  const store = () => fakeStorage() as Storage & { data: Map<string, string> };
   const session: Session = {
     ledger: 12,
     openedAt: 5,
@@ -897,6 +931,42 @@ describe('the rest of a part payment', () => {
     };
     expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe(
       'Northwind Supply credited 12,344.444333 USDC to your account.',
+    );
+  });
+});
+
+describe('a link naming an invoice', () => {
+  const problem = (amount: string | undefined, invoice: string): string | undefined =>
+    linkProblem({ customerId: '43', invoice, ...(amount && { amount }) }, config);
+
+  it('is refused when the customer has no such invoice, with the reference cut short', () => {
+    for (const amount of ['1.100022', undefined])
+      expect(problem(amount, 'INV-9999')).toBe('This customer has no invoice INV-9999.');
+    expect(problem('2', 'x'.repeat(500))).toBe(`This customer has no invoice ${'x'.repeat(40)}….`);
+  });
+
+  it('is refused with both amounts when the amount is not that invoice', () => {
+    expect(problem('2', 'INV-4301')).toBe(
+      `This link asks 2.00 USDC, but invoice INV-4301 is 1.100022 USDC. Ask ${MERCHANT_NAME} for a new link.`,
+    );
+    expect(problem('1.100022', 'INV-4301')).toBeUndefined();
+  });
+
+  it('takes its amount from the invoice for a zero-padded ID', () => {
+    expect(withInvoiceAmount({ customerId: '0043', invoice: 'INV-4301' }, config).amount).toBe('1.100022');
+    expect(withInvoiceAmount({ customerId: 'abc', invoice: 'INV-4301' }, config).amount).toBeUndefined();
+  });
+});
+
+describe('a part payment of an amount with six decimals', () => {
+  it.each([
+    ['1.1', '1.100022', '1.10 of 1.100022 USDC arrived'],
+    ['1.001001', '1.001002', '1.001001 of 1.001002 USDC arrived'],
+  ])('shows every decimal of %s and %s', (received, requested, title) => {
+    const progress = { stage: 'underpaid' as const, received: toStellarUnits(received), remaining: 1n };
+    expect(headline(progress, toStellarUnits(requested), 'stellar')?.title).toBe(title);
+    expect(headline({ ...progress, sent: true }, toStellarUnits(requested), 'stellar')?.sub).toContain(
+      title.replace(' arrived', ' has arrived'),
     );
   });
 });

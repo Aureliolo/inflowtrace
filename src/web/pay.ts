@@ -11,12 +11,14 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
+import { answerWithin, dropOldRefusal, redrawKeepingFocus, refusal, STUCK_MS } from './pay-page.ts';
 import { pollOnce, readsOf, walletBalance, walletNonce, type Want } from './pay-follow.ts';
 import {
   burnFailureShown,
   expectedMs,
   fromStellarUnits,
   restToPay,
+  invoicesOf,
   linkProblem,
   refusalAdvice,
   judgeSent,
@@ -26,8 +28,10 @@ import {
   saveSession,
   scanTarget,
   sessionKey,
+  sourceMatches,
   toStellarUnits,
   walletAdvice,
+  withInvoiceAmount,
   type NetworkId,
   type Progress,
   type Sent,
@@ -43,31 +47,34 @@ import {
 } from './pay-stellar.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
 import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { byId, initTheme, rpcFetch } from './shared.ts';
+import { announce, byId, initCopy, initTheme, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
+const CLOCK_MARGIN_MS = 2 * 60_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
-const STUCK_MS = 60_000;
 const FEE_WAIT_MS = 5000;
-const REFUSED_TTL_MS = 24 * 60 * 60_000;
+const CHECK_WAIT_MS = 2000;
+const SPOKEN = '.sh h2, .sh p, .stat > p.muted, .res:not(.o-warn) > span, .how .active > div';
 const config = parseConfig(deploymentsJson, customersJson);
-const link = parsePayLink(location.search, location.hostname);
+const link = withInvoiceAmount(parsePayLink(location.search, location.hostname), config);
 const phoneQuery = matchMedia('(max-width: 900px)');
 const touchQuery = matchMedia('(pointer: coarse)');
 const app = byId('app');
 
 document.title = `Pay ${MERCHANT_NAME}`;
 initTheme();
+initCopy();
 
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
-  const key = sessionKey(config.deployments.treasury.id, customerId, amount);
+  const key = sessionKey(config.deployments.treasury.id, customerId, amount, link.invoice);
   const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
-  let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
+  const current = (): Session => session ?? { openedAt: Date.now(), held: 0n, base: 0n };
+  let network: NetworkId = session?.network ?? sent?.network ?? session?.baseNetwork ?? 'ethereum-sepolia';
   const preferred = (on: NetworkId): Method =>
     phoneQuery.matches && window.ethereum && on !== 'stellar' ? 'wallet' : 'scan';
   let method: Method = preferred(network);
@@ -80,6 +87,8 @@ function start(customerId: string, amount: string): void {
   const checkedAt = new Map<NetworkId, number>();
   let alreadyPaid: AlreadyPaid | undefined;
   let anyway = false;
+  let { invoice } = link;
+  let checking = !sent && invoiced({ config, customerId, amount, ...(invoice && { invoice }) });
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
@@ -87,6 +96,7 @@ function start(customerId: string, amount: string): void {
   let stuckTimer: number | undefined;
   let stuck = false;
   let shown = '';
+  let heard: string[] = [];
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
   const stellarServer = new rpc.Server(TESTNET_RPC);
@@ -103,6 +113,13 @@ function start(customerId: string, amount: string): void {
     bar.style.width = `${String(Math.min(100, Math.round(((Date.now() - from) * 100) / span)))}%`;
   };
 
+  const speak = (): void => {
+    const lines = [...app.querySelectorAll(SPOKEN)].map((line) => line.textContent.replace(/([^.!?])$/, '$1.'));
+    const fresh = lines.filter((line) => !heard.includes(line));
+    heard = lines;
+    if (fresh.length > 0) announce(fresh.join(' '));
+  };
+
   const render = (): void => {
     const from = startedAt();
     const checked = checkedAt.get(network);
@@ -112,10 +129,12 @@ function start(customerId: string, amount: string): void {
       phone: phoneQuery.matches,
       customerId,
       amount,
+      ...(invoice && { invoice }),
       network,
       method,
       wallet: { ...wallet, stuck },
       progress,
+      ...(checking && { checking }),
       ...(alreadyPaid && !sent && !paymentOpen && { paid: { ...alreadyPaid, ...(anyway && { anyway }) } }),
       openedAt: session?.openedAt ?? Date.now(),
       ...(sent && {
@@ -139,50 +158,18 @@ function start(customerId: string, amount: string): void {
     }
     const wasFolded = shown.includes('<details class="netd">');
     shown = html;
-    const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
-    const focus = held?.['net'] ?? held?.['method'];
-    const act = held?.['act'];
-    const netsOpen =
-      wasFolded && document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
-    const selector = act
-      ? act === 'check'
-        ? '[data-act="check"]'
-        : '.pay'
-      : phoneQuery.matches && held?.['net'] && !netsOpen
-        ? '.netd summary'
-        : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
-    app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
-    const nets = netsOpen ? document.querySelector<HTMLDetailsElement>('.netd') : null;
-    if (nets) nets.open = true;
-    if (selector)
-      (
-        document.querySelector<HTMLElement>(selector) ??
-        (act ? document.querySelector<HTMLElement>('[data-act]') : null)
-      )?.focus();
+    redrawKeepingFocus(app, html, { wasFolded, network, phone: phoneQuery.matches });
+    speak();
     fillEta();
   };
 
-  const refusal = (): { tx?: unknown; at?: unknown; error?: unknown } | undefined => {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem(refusedKey) ?? 'null');
-      return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-
-  const refusedAt = refusal()?.at;
-  if (
-    localStorage.getItem(refusedKey) !== null &&
-    (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)
-  )
-    localStorage.removeItem(refusedKey);
+  dropOldRefusal(refusedKey);
 
   const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string =>
     error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry);
 
   const adopt = (): boolean => {
-    const refused = refusal();
+    const refused = refusal(refusedKey);
     if (sent && refused?.tx === sent.tx) {
       sent = undefined;
       lost = undefined;
@@ -201,7 +188,7 @@ function start(customerId: string, amount: string): void {
         wallet = { done: 0, busy: paymentOpen, paying: paymentOpen, connected: false, missing: false };
       }
       network = onDisk.network;
-      session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+      session = { ...current(), network, sent };
       if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
       render();
     }
@@ -217,7 +204,7 @@ function start(customerId: string, amount: string): void {
     const had = sent !== undefined;
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
-    const base = session ?? { openedAt: Date.now(), held: 0n, base: 0n };
+    const base = current();
     session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
     if (next || had) saveSession(localStorage, key, session);
     else save();
@@ -235,7 +222,7 @@ function start(customerId: string, amount: string): void {
     const nonce = await walletNonce(provider, hash);
     if (nonce === undefined || sent?.tx !== hash || sent.nonce !== undefined) return;
     sent = { ...sent, nonce };
-    session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+    session = { ...current(), sent };
     save();
   };
 
@@ -257,18 +244,23 @@ function start(customerId: string, amount: string): void {
   const payUnits = (): bigint =>
     progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested;
 
+  const sentNow = (): Sent | undefined => sent;
+
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
     adopt();
     if (sent && (progress.stage === 'sent' || progress.stage === 'underpaid') && !sent.confirmed) {
-      const report = await reads.source(sent, Date.now() / 1000);
-      const judged = judgeSent(sent, report, Date.now());
-      if (judged.lost)
-        remember(undefined, report.state === 'failed' || report.state === 'dropped' ? 'failed' : 'unfound');
-      else {
-        sent = judged.sent;
-        session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-        save();
+      const asked = sent;
+      const report = await reads.source(asked, Date.now() / 1000);
+      if (sentNow()?.tx === asked.tx) {
+        const judged = judgeSent(sent, report, Date.now());
+        if (judged.lost)
+          remember(undefined, report.state === 'failed' || report.state === 'dropped' ? 'failed' : 'unfound');
+        else {
+          sent = judged.sent;
+          session = { ...current(), sent };
+          save();
+        }
       }
     }
     const want: Want = {
@@ -277,19 +269,25 @@ function start(customerId: string, amount: string): void {
       customerId: BigInt(customerId),
       network: session?.network ?? sent?.network ?? network,
       ...(sent && { burn: sent.units }),
+      open: invoicesOf(config, customerId),
     };
+    const askedTx = sent?.tx;
+    const startedOn = networkChanges;
     const polled = await pollOnce(reads, want, session, Date.now());
-    if (polled?.progress) {
-      unreadable.delete(want.network);
-      checkedAt.set(want.network, Date.now());
-    } else unreadable.add(want.network);
-    if (polled) {
-      session = { ...polled.session, sent };
-      save();
-      if (polled.progress) progress = polled.progress;
+    if (startedOn === networkChanges) {
+      if (polled?.progress) {
+        unreadable.delete(want.network);
+        checkedAt.set(want.network, Date.now());
+      } else unreadable.add(want.network);
+      if (polled) {
+        session = { ...polled.session, sent };
+        save();
+        if (polled.progress && sentNow()?.tx === askedTx) progress = polled.progress;
+      }
     }
     if (wallet.account && wallet.balance !== undefined && wallet.balance < payUnits()) void loadBalance(wallet.account);
     render();
+    window.clearTimeout(timer);
     if (progress.stage !== 'credited' && progress.stage !== 'overpaid')
       timer = window.setTimeout(() => void poll(), POLL_MS);
   };
@@ -438,18 +436,6 @@ function start(customerId: string, amount: string): void {
     }
   };
 
-  const answerWithin = <T>(request: Promise<T>): Promise<T> => {
-    let timeout: number | undefined;
-    const silence = new Promise<never>((_, reject) => {
-      timeout = window.setTimeout(() => {
-        reject(new Error('Your wallet did not answer'));
-      }, STUCK_MS);
-    });
-    return Promise.race([request, silence]).finally(() => {
-      window.clearTimeout(timeout);
-    });
-  };
-
   const loadBalance = async (account: string): Promise<void> => {
     const asked = network;
     const balance = await walletBalance(asked, account).catch(() => undefined);
@@ -517,7 +503,7 @@ function start(customerId: string, amount: string): void {
           missing: false,
           account,
           ...(contract && {
-            warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.`,
+            warning: `${account} is a contract wallet. A refund would go back to it and may be stuck. Pay from an ordinary wallet if you can.`,
           }),
         };
         void loadBalance(account);
@@ -543,21 +529,11 @@ function start(customerId: string, amount: string): void {
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
+    session = session && { ...session, network };
+    save();
     loadFee();
     void poll();
     render();
-  };
-
-  const copy = (button: HTMLElement): void => {
-    const label = button.querySelector('span');
-    void navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(() => {
-      if (!label) return;
-      const before = label.textContent;
-      label.textContent = 'Copied';
-      window.setTimeout(() => {
-        label.textContent = before;
-      }, COPIED_MS);
-    });
   };
 
   const checkNow = async (button: HTMLElement): Promise<void> => {
@@ -577,7 +553,6 @@ function start(customerId: string, amount: string): void {
     const picked = target?.closest<HTMLElement>('[data-method]');
     const control = target?.closest<HTMLElement>('[data-act]');
     const act = control?.dataset['act'];
-    const copying = target?.closest<HTMLElement>('[data-copy]');
     if (net) select(net as NetworkId);
     else if (picked) {
       event.preventDefault();
@@ -591,18 +566,34 @@ function start(customerId: string, amount: string): void {
     } else if (act === 'anyway') {
       anyway = true;
       render();
+    } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
+      const base = session?.base ?? 0n;
+      saveSession(localStorage, key, {
+        ledger: session?.ledger,
+        openedAt: Date.now(),
+        held: base,
+        base,
+        ...(session?.baseNetwork && { baseNetwork: session.baseNetwork }),
+        ...(session?.bases && { bases: session.bases }),
+        network,
+        ...(sent && !sourceMatches(progress, sent.at - CLOCK_MARGIN_MS) && { sent }),
+        after: progress.at,
+      });
+      location.reload();
     } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();
     else if (act === 'pay') {
       const short = wallet.balance !== undefined && wallet.balance < payUnits();
       if (!short) void (network === 'stellar' ? payStellar() : payEvm());
-    } else if (copying) copy(copying);
+    }
   });
   app.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
+    if (wallet.paying) return;
     method = method === 'scan' ? 'wallet' : 'scan';
     render();
+    document.querySelector<HTMLElement>(`[role="tab"][data-method="${method}"]`)?.focus();
   });
   window.addEventListener('storage', (event) => {
     if (event.key === key || event.key === refusedKey) adopt();
@@ -612,16 +603,27 @@ function start(customerId: string, amount: string): void {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
   const checkPaid = async (): Promise<void> => {
-    if (sent || !invoiced({ config, customerId, amount })) return;
+    if (!checking) return;
     const read = await import('./pay-paid.ts');
-    alreadyPaid = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested);
+    const bill = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested, invoice);
+    if (bill === undefined) return;
+    invoice = bill.reference;
+    if (bill.date !== undefined) alreadyPaid = bill;
+    render();
+  };
+
+  const checked = (): void => {
+    checking = false;
     render();
   };
 
   loadFee();
   render();
   void poll();
-  void checkPaid().catch(() => undefined);
+  window.setTimeout(checked, CHECK_WAIT_MS);
+  void checkPaid()
+    .catch(() => undefined)
+    .finally(checked);
 }
 
 document.addEventListener('click', (event) => {
@@ -638,5 +640,5 @@ if (problem === undefined && link.customerId && link.amount) start(link.customer
 else
   app.innerHTML =
     `${ICONS}<div class="co inv">` +
-    (link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml()) +
+    (link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem)) +
     `</div>`;

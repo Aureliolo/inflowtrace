@@ -71,6 +71,8 @@ export type IconName =
 
 export const icon = (name: IconName): string => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
+export const spinIcon = icon('refresh').replace('class="ic"', 'class="ic spin"');
+
 export const ICONS = SPRITE;
 
 export const LOGO = '<img class="logo" src="./favicon.svg" alt="" width="28" height="28">';

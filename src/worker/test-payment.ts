@@ -1,9 +1,16 @@
 import { formatUnits, type Hex } from 'viem';
 import { USDC_DECIMALS } from '../burn/chains.ts';
 import { grossUp } from '../burn/fee.ts';
+import { U64_MAX } from '../cctp.ts';
 import { planBurn } from '../burn/plan.ts';
 import type { WebConfig } from '../web/config.ts';
-import { MAX_OPEN_STRAYS, SANDBOX_FULL, TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from '../web/sandbox-model.ts';
+import {
+  MAX_OPEN_STRAYS,
+  SANDBOX_FULL,
+  TEST_AMOUNT_UNITS,
+  TEST_INVOICE_UNITS,
+  TEST_LARGE_UNITS,
+} from '../web/sandbox-model.ts';
 import {
   DAY_BLOCKS,
   DAY_LIMIT,
@@ -18,6 +25,7 @@ import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import {
   guarded,
   burnWasSent,
+  noteOnce,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
   VISITOR_DAILY,
@@ -25,6 +33,7 @@ import {
   type Visitors,
 } from './send-lock.ts';
 import { TEST_PATH } from './routes.ts';
+import { errorName } from '../result.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.paradisia.ch';
 export const ALLOWED_ORIGINS = [ALLOWED_ORIGIN, 'https://inflowtrace.pages.dev'];
@@ -32,7 +41,6 @@ export const ALLOWED_ORIGINS = [ALLOWED_ORIGIN, 'https://inflowtrace.pages.dev']
 const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
-const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
 
 export interface TestPayment {
@@ -54,6 +62,7 @@ export interface TestPaymentConfig {
 
 export interface Availability {
   customerId: string;
+  left: number;
   refused?: { status: number; error: string; retryAfter?: number };
 }
 
@@ -125,10 +134,15 @@ export async function readCapped(request: Request, max = MAX_BODY): Promise<stri
   return text + decoder.decode();
 }
 
-async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'big'> {
+interface Asked {
+  customerId?: bigint;
+  large: boolean;
+}
+
+async function readAsked(request: Request): Promise<Asked | 'bad' | 'big'> {
   const text = await readCapped(request);
   if (text === undefined) return 'big';
-  if (text === '') return undefined;
+  if (text === '') return { large: false };
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -136,12 +150,16 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
     return 'bad';
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return 'bad';
-  const keys = Object.keys(body);
-  if (keys.length === 0) return undefined;
-  const id = (body as Record<string, unknown>)['customerId'];
+  const { large, ...rest } = body as Record<string, unknown>;
+  if (large !== undefined && large !== true) return 'bad';
+  const keys = Object.keys(rest);
+  if (keys.length === 0) return { large: large === true };
+  const id = rest['customerId'];
   if (keys.length !== 1 || keys[0] !== 'customerId') return 'bad';
-  if (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0) return BigInt(id);
-  if (typeof id === 'string' && DECIMAL.test(id) && BigInt(id) <= MAX_U64) return BigInt(id);
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
+    return { customerId: BigInt(id), large: large === true };
+  if (typeof id === 'string' && DECIMAL.test(id) && BigInt(id) <= U64_MAX)
+    return { customerId: BigInt(id), large: large === true };
   return 'bad';
 }
 
@@ -153,7 +171,7 @@ export async function handleTestPayment(
   try {
     return await route(request, makeDeps, config);
   } catch (error) {
-    console.error(`Test payment request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    console.error(`Test payment request failed: ${errorName(error, 'unknown error')}.`);
     return nothingSent('The test payment service hit an error before it sent anything. Try again later.');
   }
 }
@@ -161,7 +179,7 @@ export async function handleTestPayment(
 const nextStray = (visits: number): bigint => STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
 
 const spent = (): Response =>
-  refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, {
+  refuse(429, `Each internet connection can send ${String(VISITOR_DAILY)} test payments a day.`, {
     'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)),
   });
 
@@ -198,6 +216,7 @@ async function availability(
   }
   const body: Availability = {
     customerId: String(nextStray(visits)),
+    left: Math.max(0, VISITOR_DAILY - visits),
     ...(refusal && {
       refused: { status: refusal.status, ...((await refusal.json()) as { error: string; retryAfter?: number }) },
     }),
@@ -217,18 +236,22 @@ async function route(
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (request.method === 'GET') return availability(makeDeps, config, visitor);
   if (request.method !== 'POST') return refuse(405, 'Use GET or POST.', { allow: 'GET, POST, OPTIONS' });
-  const parsed = await readId(request);
+  const parsed = await readAsked(request);
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
-  if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
+  if (parsed === 'bad')
+    return refuse(
+      400,
+      'Send {} or {"customerId": <whole number below 2^64>}, with "large": true for 2.00 USDC, and nothing else.',
+    );
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const visits = await gate.visits(visitor);
   if (visits >= VISITOR_DAILY) return spent();
-  const customerId = parsed ?? nextStray(visits);
+  const customerId = parsed.customerId ?? nextStray(visits);
   const cached = remembered(!issued.includes(customerId));
   if (cached) return cached;
   const deps = build(makeDeps);
   if (deps instanceof Response) return deps;
-  const work = attempt(deps, receiver, issued, customerId, gate, visitor);
+  const work = attempt(deps, receiver, issued, { customerId, large: parsed.large }, gate, visitor);
   keepAlive?.(work);
   return work;
 }
@@ -237,14 +260,14 @@ async function attempt(
   deps: TestPaymentDeps,
   receiver: string,
   issued: readonly bigint[],
-  customerId: bigint,
+  asked: Required<Asked>,
   gate: SendGate & Visitors,
   visitor: string,
 ): Promise<Response> {
   try {
-    return await send(deps, receiver, issued, customerId, gate, visitor);
+    return await send(deps, receiver, issued, asked, gate, visitor);
   } catch (error) {
-    console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    console.error(`Test payment failed: ${errorName(error, 'unknown error')}.`);
     if (burnWasSent(error)) return refuse(502, 'The test payment may still be sending.');
     return nothingSent('The test payment could not be sent, so nothing was sent. Try again later.');
   }
@@ -272,7 +295,10 @@ async function sharedRefusal(deps: TestPaymentDeps): Promise<Response | undefine
       wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n),
     );
   if (newest !== undefined && newest + GAP_BLOCKS > head)
-    return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
+    return limit(
+      'All visitors share one test payment every 10 minutes, and one was just sent.',
+      wait(newest + GAP_BLOCKS),
+    );
   if ((await deps.balance()) < MIN_BALANCE)
     return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
   return undefined;
@@ -286,13 +312,14 @@ async function send(
   deps: TestPaymentDeps,
   receiver: string,
   issued: readonly bigint[],
-  customerId: bigint,
+  { customerId, large }: Required<Asked>,
   gate: SendGate & Visitors,
   visitor: string,
 ): Promise<Response> {
   const refused = (await sharedRefusal(deps)) ?? (issued.includes(customerId) ? undefined : await fullRefusal(deps));
   if (refused) return refused;
-  const units = customerId === STRAY_IDS[0] ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS;
+  const usual = customerId === STRAY_IDS[0] ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS;
+  const units = large ? TEST_LARGE_UNITS : usual;
   const { amount, maxFee } = grossUp(units, await deps.feeBps());
   const plan = planBurn({
     chain: 'ethereum-sepolia',
@@ -303,15 +330,16 @@ async function send(
     maxFee,
   });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
+  const count = noteOnce(gate, visitor);
   let txHash: Hex;
   try {
-    txHash = await guarded(gate, () => deps.send(plan.call), true);
+    txHash = await guarded(gate, () => deps.send(plan.call, count), true);
   } catch (error) {
     if (error instanceof SendBusy) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
-    if (burnWasSent(error)) await gate.note(visitor).catch(() => undefined);
+    if (burnWasSent(error)) await count();
     throw error;
   }
-  await gate.note(visitor).catch(() => undefined);
+  await count();
   clearUntil = 0;
   const body: TestPayment = {
     txHash,
@@ -323,5 +351,11 @@ async function send(
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  return liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS), RECEIPT_TIMEOUT_MS);
+  const lookups = { first: '', max: DAY_LIMIT };
+  const strays = liveStrays(config, env, {
+    budget: STRAY_SCAN_BUDGET,
+    recentLedgers: STRAY_SCAN_LEDGERS,
+    lookups,
+  });
+  return liveRefill(env, strays, RECEIPT_TIMEOUT_MS);
 }

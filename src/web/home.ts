@@ -1,5 +1,5 @@
 import { CHAINS } from '../burn/chains.ts';
-import { amountHtml, escapeHtml } from '../demo/page.ts';
+import { amountHtml, escapeHtml } from '../desk/html.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
@@ -25,7 +25,7 @@ const HOUR = 3600;
 const DAY = 86_400;
 const UNIT = 10_000_000;
 const FRESH_WITHIN = DAY;
-const CLEARS = `Usually clears in ${String(DELAYED_AFTER / 60)} min.`;
+const CLEARS = `Most take under ${String(DELAYED_AFTER / 60)} min. Check yours in Find a deposit.`;
 const SOURCE = 'https://github.com/Aureliolo/inflowtrace';
 
 export interface Mine {
@@ -108,7 +108,7 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     previousTips,
     begun: starts.filter((from) => from < end).length,
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days, to this time`,
-    change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
+    change: previous > 0n ? Math.round((Number(total - previous) * 100) / Number(previous)) : undefined,
   };
 }
 
@@ -122,7 +122,7 @@ export interface Unmatched {
 
 const settledTime = (row: PaymentRow): number | undefined => {
   if (row.creditTx !== undefined) return row.creditAt;
-  if (row.status === 'Refunded') return row.outAt;
+  if (row.status === 'Refunded' || row.status === 'Released') return row.outAt;
   // Only a payout leaves a stray 'Received', and its time is on the audit alone.
   return row.status === 'Received' ? row.audit?.settledAt : undefined;
 };
@@ -302,7 +302,7 @@ function inflowPanel(
     `</div></div>
 <div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c${updating ? '' : ' key'}">` +
     `${updating ? '&nbsp;' : arrivals}</div>` +
-    `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
+    `<div class="kpi-c">Paid and unmatched arrivals. Transfers with no payment record and payouts are not counted.</div></div>` +
     `<div class="t"><div class="kpi-h${updating ? '' : ' key was'}">${updating ? '&nbsp;' : previousLabel}</div>` +
     `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
     unmatchedHtml(unmatchedFigures(all, now, period), updating) +
@@ -324,7 +324,7 @@ function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlyMap<string, num
       (row) =>
         `<tr${landing(fresh.get(row.stellarTx ?? ''))}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
         `</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>` +
-        `${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
+        `${statusBadge(row)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
     )
     .join('');
   return (
@@ -366,11 +366,22 @@ function delayedBanner(rows: readonly PaymentRow[], now: number): string {
         ? `${usdc(sum)} in ${String(waiting.length)} payments is waiting.`
         : `${usdc(sum)}${only.customerId === undefined ? '' : ` for ${only.customer}`} is waiting.`;
     return [
-      `<div class="res warn fault" role="status">${icon('alert')}<span><b>` +
+      `<div class="res warn fault">${icon('alert')}<span><b>` +
         `${chainLabel(domain)} delayed ${ageText(now - Math.min(...waiting.map((row) => row.time)))}.</b> ${CLEARS} ` +
         `${text}</span></div>`,
     ];
   }).join('');
+}
+
+export function delayedNews(): (rows: readonly PaymentRow[], failed?: readonly SourceChain[]) => string | undefined {
+  let heard: readonly SourceChain[] = [];
+  return (rows, failed = []) => {
+    const late = DOMAINS.filter((domain) => rows.some((row) => row.status === 'Delayed' && row.domain === domain));
+    const fresh = late.filter((domain) => !heard.includes(domain));
+    heard = [...late, ...heard.filter((domain) => failed.includes(domain) && !late.includes(domain))];
+    if (late.length === 0) return '';
+    return fresh.length === 0 ? undefined : fresh.map((domain) => `${chainLabel(domain)} delayed.`).join(' ');
+  };
 }
 
 export function updatedText(now: number): string {
@@ -384,7 +395,7 @@ const skeletonPanel = (name: string, body: string): string =>
 
 export function homeLoadingHtml(): string {
   const strip =
-    `<div class="strip" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
+    `<div class="strip" role="group" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
     `${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}</section><section class="cell">` +
     `<div class="kpi-h">In transit</div>${bone('45%', 28, 6)}${bone('70%', 14, 12)}</section></div>`;
   const lines = [100, 80, 60, 90].map((width) => bone(`${String(width)}%`, 14, 12)).join('');
@@ -395,12 +406,14 @@ export function homeLoadingHtml(): string {
   );
 }
 
-const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
+const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined, unread: boolean): string => {
   if (balances === undefined) return '<div class="kpi-c recon"></div>';
   const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
   if (books === chain) return `<div class="kpi-c recon">Matches the balance held on Stellar.</div>`;
   const gap = books - chain;
-  return `<div class="kpi-c recon bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
+  if (unread)
+    return `<div class="kpi-c recon">This page can no longer read some older payments. Stellar holds ${usdc(gap < 0n ? -gap : gap)} ${gap < 0n ? 'more' : 'less'} than it shows.</div>`;
+  return `<div class="kpi-c recon bad">Our records show ${usdc(books)}, Stellar holds ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
 
 export function introHtml(sandboxed: boolean): string {
@@ -410,7 +423,9 @@ export function introHtml(sandboxed: boolean): string {
   return (
     `<section class="panel intro" aria-label="What Inflowtrace does"><div>` +
     `<h2>A customer typed 443 instead of 43. Whose money is it?</h2>` +
-    `<p class="muted">Inflowtrace suggests a credit only on strong evidence. ` +
+    `<p class="muted">It happens with real money too: a payment to an exchange with one digit too many in its customer number ` +
+    `<a href="https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28" target="_blank" rel="noreferrer noopener">came back 35 hours later</a>. ` +
+    `Inflowtrace suggests a credit only on strong evidence. ` +
     `Unmatched money in the main treasury waits for a person’s approval. The figures belong to a demo business.</p></div>` +
     `<div class="acts">${open}<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
     `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a></div></section>`
@@ -486,18 +501,33 @@ function tryItHtml(done: readonly TryStep[]): string {
   );
 }
 
-export function homeHtml(
-  rows: readonly PaymentRow[],
-  transit: Transit | undefined,
-  now: number,
-  period: Period,
+interface HomeInput {
+  rows: readonly PaymentRow[];
+  transit: Transit | undefined;
+  now: number;
+  period: Period;
+  offline?: boolean;
+  chain?: readonly ChainBalance[] | undefined;
+  saved?: number | undefined;
+  guide?: readonly TryStep[] | undefined;
+  mine?: Mine | undefined;
+  fresh?: ReadonlyMap<string, number>;
+  unread?: boolean | undefined;
+}
+
+export function homeHtml({
+  rows,
+  transit,
+  now,
+  period,
   offline = false,
-  chain?: readonly ChainBalance[],
-  saved?: number,
-  guide?: readonly TryStep[],
-  mine?: Mine,
-  fresh: ReadonlyMap<string, number> = new Map(),
-): string {
+  chain,
+  saved,
+  guide,
+  mine,
+  fresh = new Map(),
+  unread = false,
+}: HomeInput): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;
@@ -537,13 +567,13 @@ export function homeHtml(
       (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
       `</div><div class="kpi-c">${caption}</div>${asOf}</section>`;
   const strip =
-    `<div class="strip${updating ? ' stale' : ''}" aria-label="Treasury summary">` +
+    `<div class="strip${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
     `<section class="cell" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
     (updating
       ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
-      : reconHtml(t.balance, offline ? undefined : chain)) +
+      : reconHtml(t.balance, offline ? undefined : chain, unread)) +
     `</section>${moving}</div>`;
   const health = offline
     ? ''

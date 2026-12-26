@@ -1,7 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import type { CliResult } from '../result.ts';
-
-const U64_MAX = 2n ** 64n - 1n;
+import { U64_MAX } from '../cctp.ts';
+import { messageOf, type CliResult } from '../result.ts';
 
 export function customerOf(text: string | undefined): bigint {
   if (text === undefined) throw new Error('The customer id is missing.');
@@ -44,5 +43,5 @@ export function parse<const T extends ParseArgsConfig>(config: T): ReturnType<ty
 
 export const usageError = (error: unknown, usage: string): CliResult => ({
   code: 2,
-  out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${usage}`,
+  out: `${messageOf(error)}\nUsage: ${usage}`,
 });

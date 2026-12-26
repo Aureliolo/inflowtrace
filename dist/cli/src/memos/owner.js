@@ -7,22 +7,25 @@ export const ANSWERS = {
     unknown: 'unknown sender',
     unnamed: 'no owner named',
 };
-export function remember({ transactions, memos }, { memo, hash }) {
-    if (memo === null)
+export function remember({ transactions, memos, bare }, { memo, hash }) {
+    if (memo === null) {
+        bare.add(hash);
         return;
+    }
     transactions.add(hash);
     memos.add(memo);
 }
 export function historyOf(payments = []) {
-    const history = { transactions: new Set(), memos: new Set() };
+    const history = { transactions: new Set(), memos: new Set(), bare: new Set() };
     for (const payment of payments)
         remember(history, payment);
     return history;
 }
-export function ownerOf({ transactions, memos }, historyCutOffAt) {
+export function ownerOf({ transactions, memos, bare }, historyCutOffAt) {
     const counts = {
         earlier: transactions.size,
         memos: memos.size,
+        withoutMemo: bare.size,
         ...(historyCutOffAt !== undefined && { historyCutOffAt }),
     };
     const [first, second] = memos;
@@ -35,21 +38,23 @@ export function ownerOf({ transactions, memos }, historyCutOffAt) {
 }
 const escapeUnit = (unit) => `${BACKSLASH}u${unit.toString(16).padStart(4, '0')}`;
 export const printable = (text) => text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (found) => Array.from({ length: found.length }, (_, i) => escapeUnit(found.charCodeAt(i))).join(''));
-export function evidence({ answer, owner = '', earlier, memos, historyCutOffAt }) {
+export function evidence({ answer, owner = '', earlier, memos, withoutMemo = 0, historyCutOffAt }) {
+    const without = withoutMemo === 0 ? '' : `${String(withoutMemo)} without one`;
+    const and = without === '' ? '' : `, and ${without}`;
     const cut = historyCutOffAt === undefined
         ? ''
         : ` The sender's history was cut off: its payments were read back to ${historyCutOffAt} only.`;
     if (answer === 'unknown' || answer === 'unnamed') {
         const why = answer === 'unknown'
-            ? 'No earlier deposit from this sender was seen.'
+            ? `No earlier deposit with a memo from this sender was seen${without === '' ? '' : `, only ${without}`}.`
             : 'This account gets a new memo for almost every deposit, so an earlier one names nobody.';
         return `${why}${cut} Refunding or asking the sender is a decision for a person.`;
     }
     if (answer === 'shared')
-        return (`Earlier deposits from this sender used ${String(memos)} memos, so no owner is named.${cut} ` +
+        return (`Earlier deposits from this sender used ${String(memos)} memos${withoutMemo === 0 ? '' : ` (${String(withoutMemo)} more had none)`}, so no owner is named.${cut} ` +
             'A refund goes back to an account that pays for several customers, so ask first.');
     const seen = earlier === 1
-        ? '1 earlier deposit from this sender, with'
-        : `${String(earlier)} earlier deposits from this sender, all with`;
-    return `${seen} memo ${printable(JSON.stringify(owner))}.${cut}${answer === 'possible' ? ' A person confirms.' : ''}`;
+        ? '1 earlier deposit with a memo from this sender, with'
+        : `${String(earlier)} earlier deposits with a memo from this sender, all with`;
+    return `${seen} memo ${printable(JSON.stringify(owner))}${and}.${cut}${answer === 'possible' ? ' A person confirms.' : ''}`;
 }

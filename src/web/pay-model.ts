@@ -1,16 +1,20 @@
 import { formatUnits, parseUnits, type Address } from 'viem';
-import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
+import { CHAINS, USDC_ASSET, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
+import { U64_MAX } from '../cctp.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, exactIfRounded, formatRounded } from '../recovery/format.ts';
-import { closes, covers, unrecorded } from '../recovery/rank.ts';
+import { closes, covers, exactInvoice, unrecorded } from '../recovery/rank.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
+import type { Invoice } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
+import { grouped } from './shared.ts';
+import { DELAYED_AFTER } from './transit.ts';
 
 export interface PaymentInput {
   chain: string;
@@ -20,12 +24,11 @@ export interface PaymentInput {
 
 export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[] };
 
-const U64_MAX = 2n ** 64n - 1n;
-
 export interface PayLink {
   customerId?: string;
   amount?: string;
   returnUrl?: string;
+  invoice?: string;
 }
 
 const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefined => {
@@ -45,15 +48,38 @@ export function parsePayLink(search: string, pageHost: string): PayLink {
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
   const returnUrl = returnUrlOf(params.get('return')?.trim(), pageHost);
-  return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
+  const invoice = params.get('invoice')?.trim();
+  return {
+    ...(customerId && { customerId }),
+    ...(amount && { amount }),
+    ...(returnUrl && { returnUrl }),
+    ...(invoice && { invoice }),
+  };
+}
+
+export function withInvoiceAmount(link: PayLink, config: WebConfig): PayLink {
+  const { customerId = '' } = link;
+  if (link.amount !== undefined || !WHOLE_ID.test(customerId)) return link;
+  const invoice = invoicesOf(config, customerId).find((i) => i.reference === link.invoice);
+  return invoice ? { ...link, amount: fromStellarUnits(invoice.amount) } : link;
 }
 
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 const MAX_USDC = 10_000_000n;
+const REFERENCE_SHOWN = 40;
+
+export const invoicesOf = ({ customers }: WebConfig, customerId: string): readonly Invoice[] =>
+  customers.find((c) => c.id === BigInt(customerId))?.openInvoices ?? [];
+
+export function billed(config: WebConfig, customerId: string, units: bigint, reference?: string): Invoice[] {
+  const owed = invoicesOf(config, customerId).filter((i) => i.amount === units);
+  const named = owed.find((i) => i.reference === reference);
+  return named ? [named] : owed.filter((i) => !i.recurring);
+}
 
 export function linkProblem(
-  { customerId, amount }: PayLink,
+  { customerId, amount, invoice }: PayLink,
   config: WebConfig,
   subject = 'The amount in the link',
 ): string | undefined {
@@ -62,6 +88,10 @@ export function linkProblem(
   if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return 'The customer ID in the link is too long.';
   if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)))
     return 'No customer has the ID in the link.';
+  const named = invoice === undefined ? [] : invoicesOf(config, customerId).filter((i) => i.reference === invoice);
+  const asked = invoice ?? '';
+  const reference = asked.length > REFERENCE_SHOWN ? `${asked.slice(0, REFERENCE_SHOWN)}…` : asked;
+  if (invoice !== undefined && named.length === 0) return `This customer has no invoice ${reference}.`;
   if (amount === undefined) return 'The link has no amount.';
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
   if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
@@ -71,6 +101,9 @@ export function linkProblem(
     return `${subject} is above the ${MAX_USDC.toLocaleString('en-US')} USDC limit.`;
   if (toStellarUnits(amount) < config.treasury.minAmount)
     return `${subject} is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
+  const [first] = named;
+  if (first && !named.some((i) => i.amount === toStellarUnits(amount)))
+    return `This link asks ${exactText(toStellarUnits(amount))} USDC, but invoice ${reference} is ${exactText(first.amount)} USDC. Ask ${MERCHANT_NAME} for a new link.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
   return plans.some((plan) => plan.ok) ? undefined : 'No network can take this payment.';
 }
@@ -80,9 +113,9 @@ export interface AmountView {
   valid: boolean;
 }
 
-const grouped = (text: string): string => {
+const twoDecimals = (text: string): string => {
   const [whole = '0', fraction = ''] = text.split('.');
-  return `${BigInt(whole).toLocaleString('en-US')}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
+  return `${grouped(String(BigInt(whole)))}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
 };
 
 export function amountView(raw: string): AmountView {
@@ -90,10 +123,10 @@ export function amountView(raw: string): AmountView {
   if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0))
     return { text: 'Amount must be above zero', valid: false };
   if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
-  return { text: grouped(text), valid: true };
+  return { text: twoDecimals(text), valid: true };
 }
 
-export const exactText = (units: bigint): string => grouped(fromStellarUnits(units));
+export const exactText = (units: bigint): string => twoDecimals(fromStellarUnits(units));
 
 export const customerLabel = (raw: string): string => {
   const id = raw.trim();
@@ -124,11 +157,11 @@ const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain)
 
 export type NetworkId = ChainName | 'stellar';
 
+export const LEDGER_LAG_SECONDS = 30;
+
 export const NETWORKS: readonly NetworkId[] = [...(Object.keys(CHAINS) as ChainName[]), 'stellar'];
 
 export const networkLabel = (network: NetworkId): string => (network === 'stellar' ? 'Stellar' : chainLabel(network));
-
-const USDC_DECIMALS = 6;
 
 export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * BURN_TO_STELLAR;
 
@@ -178,8 +211,6 @@ export function scanTarget(
   };
 }
 
-const DELAYED_AFTER_MS = 15 * 60_000;
-
 export interface Arrival {
   amount: bigint;
   fee?: bigint;
@@ -198,10 +229,10 @@ export interface Observed {
 }
 
 export type Progress =
-  | { stage: 'waiting'; earlier?: bigint }
+  | { stage: 'waiting'; earlier?: bigint; elsewhere?: Invoice }
   | { stage: 'sent'; sent: bigint }
   | { stage: 'received' | 'delayed'; received: bigint }
-  | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true }
+  | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true; elsewhere?: Invoice }
   | {
       stage: 'credited' | 'overpaid';
       received: bigint;
@@ -214,6 +245,8 @@ export type Progress =
     };
 
 const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
+
+const sendable = (units: bigint): bigint => ((units + BURN_TO_STELLAR - 1n) / BURN_TO_STELLAR) * BURN_TO_STELLAR;
 
 export function follow(requested: bigint, minimum: bigint, seen: Observed): Progress {
   const credited = seen.arrivals.filter((a) => a.amount >= minimum);
@@ -229,11 +262,11 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
       return {
         stage: 'underpaid',
         received: paid,
-        remaining: requested - paid - fee,
+        remaining: sendable(requested - paid - fee),
         ...(covers({ amount: paid + (seen.burn ?? 0n), fee }, requested, margin) && { sent: true as const }),
       };
     return {
-      stage: received > requested ? 'overpaid' : 'credited',
+      stage: received - requested >= BURN_TO_STELLAR ? 'overpaid' : 'credited',
       received,
       credited: paid,
       at: last.at,
@@ -251,12 +284,12 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
     return {
       stage: 'underpaid',
       received,
-      remaining: requested - received,
+      remaining: sendable(requested - received),
       ...(seen.held > 0n && together >= requested && { sent: true as const }),
     };
   }
   return {
-    stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received',
+    stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER * 1000 ? 'delayed' : 'received',
     received,
   };
 }
@@ -269,7 +302,9 @@ export interface Session {
   held: bigint;
   base: bigint;
   baseNetwork?: NetworkId;
+  bases?: Partial<Record<NetworkId, bigint>>;
   sent?: Sent | undefined;
+  after?: number;
 }
 
 export interface Sent {
@@ -325,8 +360,8 @@ export const SESSION_TTL_MS = 60 * 60_000;
 
 export const SESSION_PREFIX = 'inflowtrace-pay:';
 
-export const sessionKey = (treasury: string, customerId: string, amount: string): string =>
-  `${SESSION_PREFIX}${treasury}:${customerId}:${amount}`;
+export const sessionKey = (treasury: string, customerId: string, amount: string, invoice?: string): string =>
+  `${SESSION_PREFIX}${treasury}:${customerId}:${amount}${invoice ? `:${invoice}` : ''}`;
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {
@@ -338,6 +373,8 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       held?: unknown;
       base?: unknown;
       baseNetwork?: unknown;
+      bases?: unknown;
+      after?: unknown;
       sent?: {
         tx?: unknown;
         network?: unknown;
@@ -390,7 +427,16 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }),
       ...(isNetwork(raw.network) && { network: raw.network }),
       ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }),
+      ...(typeof raw.bases === 'object' &&
+        raw.bases !== null && {
+          bases: Object.fromEntries(
+            Object.entries(raw.bases as Record<string, unknown>).flatMap(([network, units]): [NetworkId, bigint][] =>
+              isNetwork(network) && typeof units === 'string' && digits.test(units) ? [[network, BigInt(units)]] : [],
+            ),
+          ),
+        }),
       ...(sent && { sent }),
+      ...(typeof raw.after === 'number' && { after: raw.after }),
     };
   } catch {
     return undefined;
@@ -404,6 +450,9 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
       ...session,
       held: session.held.toString(),
       base: session.base.toString(),
+      ...(session.bases && {
+        bases: Object.fromEntries(Object.entries(session.bases).map(([network, units]) => [network, units.toString()])),
+      }),
       ...(session.sent && { sent: { ...session.sent, units: session.sent.units.toString() } }),
     }),
   );
@@ -435,8 +484,36 @@ export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine
 
 export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId): bigint => {
   const least = network === 'stellar' || minimum > MIN_SWEEP * BURN_TO_STELLAR ? minimum : MIN_SWEEP * BURN_TO_STELLAR;
-  return remaining > least ? remaining : least;
+  return sendable(remaining > least ? remaining : least);
 };
+
+export function ofThisLink(
+  arrivals: readonly Arrival[],
+  requested: bigint,
+  minimum: bigint,
+  network: NetworkId,
+  open: readonly Invoice[],
+  { pending = 0n, burn }: { pending?: bigint; burn?: bigint } = {},
+): { mine: Arrival[]; elsewhere: Invoice | undefined; held: (units: bigint) => bigint } {
+  const other = (paid: Pick<Arrival, 'amount' | 'fee'>, also: readonly bigint[]): Invoice | undefined => {
+    const asked = [requested, ...also].some((u) => paid.amount === u || paid.amount + (paid.fee ?? 0n) === u);
+    return asked ? undefined : exactInvoice(open, paid);
+  };
+  const rest = (have: bigint): bigint[] =>
+    have > 0n && have < requested ? [restToPay(requested - have, minimum, network)] : [];
+  const own = burn === undefined ? [] : [burn];
+  const sure = arrivals.filter((a) => !other(a, own));
+  const also = [
+    ...own,
+    ...rest(total(sure.map((a) => a.amount + (a.fee ?? 0n)))),
+    ...rest(other({ amount: pending }, own) ? 0n : pending),
+  ];
+  return {
+    mine: arrivals.filter((a) => !other(a, also)),
+    elsewhere: arrivals.map((a) => other(a, also)).findLast(Boolean),
+    held: (units) => (units > 0n && !other({ amount: units }, also) ? units : 0n),
+  };
+}
 
 export interface Headline {
   tone: 'ok' | 'warn' | 'info';
@@ -493,12 +570,12 @@ export function headline(
             tone: 'info',
             icon: 'clock',
             title: 'Payment sent',
-            sub: `${partText(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
+            sub: `${partText(progress.received)} of ${partText(requested)} USDC has arrived so far. The rest is on its way.`,
           }
         : {
             tone: 'warn',
             icon: 'alert',
-            title: `${partText(progress.received)} of ${formatRounded(requested)} USDC arrived`,
+            title: `${partText(progress.received)} of ${partText(requested)} USDC arrived`,
             sub: `Pay ${partText(progress.remaining)} USDC more.`,
           };
     case 'delayed':
@@ -596,7 +673,7 @@ export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sen
 
 const NO_TRUSTLINE = 'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.';
 
-const TOO_LITTLE_USDC = 'Your wallet holds too little USDC for this payment.';
+const TOO_LITTLE_USDC = 'Your wallet has too little USDC. Add some, then press Pay.';
 
 const RETRY = 'The payment did not go through. Press Pay to try again.';
 
@@ -605,7 +682,7 @@ export function refusalAdvice(code: string | undefined): string {
     case 'txInsufficientBalance':
     case 'txNoAccount':
     case 'opNoAccount':
-      return 'Your wallet needs a little XLM to pay the network fee.';
+      return "Your wallet needs a little XLM, Stellar's own coin, for the network fee. Add some, then press Pay.";
     default:
       return RETRY;
   }

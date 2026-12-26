@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
+import { SETTLED_BADGES } from './badges.ts';
 import { checkable, decisionCard, defaultPick, type DecisionView } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';
 import type { Simulation } from './simulate.ts';
@@ -41,6 +42,13 @@ describe('the card on Unmatched', () => {
     expect(button(view)).not.toContain('aria-disabled="true"');
   });
 
+  it('says it is looking for a wallet as soon as the press is made', () => {
+    expect(unmatchedView(strong, { ...facts, wallet: undefined, looking: true }).wallet).toEqual({
+      kind: 'none',
+      looking: true,
+    });
+  });
+
   it('hands the card the reason of a failed approval and whether another one is running', () => {
     expect(unmatchedView(strong, { ...facts, failure: 'No.', busy: true })).toMatchObject({
       failure: 'No.',
@@ -53,8 +61,25 @@ describe('the card on Unmatched', () => {
     expect(checkable(view, defaultPick(view))).toBe(false);
     expect(button(view)).toContain('aria-disabled="true"');
     expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain(
-      'The treasury that holds this deposit accepts only the key GOTHER.',
+      'This deposit needs the account GOTHER. Switch to it in Varial, then press the wallet button at the top.',
     );
+  });
+
+  it.each([
+    ['release', 'Released'],
+    ['payout', 'Paid out'],
+  ] as const)('badges the card of a %s with its own word', (kind, label) => {
+    const done = stray({}, { kind, txHash: 'b'.repeat(64) });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    const html = decisionCard(unmatchedView(done, { ...facts, progress }), {}, NOW);
+    expect(html).toContain(SETTLED_BADGES[label]);
+    expect(html).not.toContain(SETTLED_BADGES.Refunded);
+  });
+
+  it('says who a release was credited to', () => {
+    const done = stray({}, { kind: 'release', txHash: 'b'.repeat(64), customerId: '43' });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    expect(progress?.said).toContain(', credited to ');
   });
 
   it('runs no check for a visitor with no wallet', () => {
@@ -83,7 +108,7 @@ describe('the card on Unmatched', () => {
         settleCredit: (...[domain, nonce, customer, onSigned]) => {
           sent.push([domain, nonce, customer]);
           onSigned?.('c'.repeat(64), NOW);
-          return Promise.resolve('c'.repeat(64));
+          return Promise.resolve({ hash: 'c'.repeat(64), settled: true });
         },
       }),
       (hash) => hashes.push(hash),
@@ -108,6 +133,14 @@ describe('the card on Unmatched', () => {
     expect(arrived?.arrival?.hash).toBe('0xfeed');
   });
 
+  it('names no approver for the release of a credited deposit', () => {
+    const who = { customers: config.customers, approvers: [] };
+    const release = { kind: 'release', txHash: 'd'.repeat(64), customerId: '43', approver: 'GB' } as const;
+    expect(progressOf(stray({}, release), undefined, undefined, who)).toHaveProperty('by');
+    const credited = stray({}, { ...release, creditTx: 'c'.repeat(64) });
+    expect(progressOf(credited, undefined, undefined, who)).not.toHaveProperty('by');
+  });
+
   it('keeps a second approval off when no answer comes after sending', async () => {
     const { outcome } = await approveChoice(
       { kind: 'refund' },
@@ -126,5 +159,20 @@ describe('the card on Unmatched', () => {
     const view = unmatchedView(strong, { ...facts, approval: 'unanswered' });
     expect(checkable(view, 'refund')).toBe(false);
     expect(button(view)).toContain('aria-disabled="true"');
+  });
+});
+
+describe('a split approval file', () => {
+  it('says on the card that the approvers disagree', () => {
+    const view = unmatchedView({ ...strong, disagreement: 'The approvers disagree.' }, facts);
+    expect(decisionCard(view, {}, NOW)).toContain('The approvers disagree.');
+  });
+
+  it('drops that once the deposit is settled', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'ab'.repeat(32) });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    const view = unmatchedView({ ...done, disagreement: 'The approvers disagree.' }, { ...facts, progress });
+    expect(view.progress).toBeDefined();
+    expect(view).not.toHaveProperty('disagreement');
   });
 });

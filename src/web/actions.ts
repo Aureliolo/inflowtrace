@@ -1,8 +1,9 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
-import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { escapeHtml, type StrayItem } from '../desk/html.ts';
 import { refundRefusal } from '../recovery/decide.ts';
-import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
-import { plainSettleError, type Settler } from '../refund/stellar.ts';
+import { FailedError, PlainError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
+import { RECORDED, plainSettleError, refusalCode, type Settler } from '../refund/stellar.ts';
+import { messageOf } from '../result.ts';
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -40,9 +41,19 @@ interface Signed {
   url: string;
 }
 
+type FailureKind = 'recorded' | 'disabled' | 'refused' | 'unanswered' | 'failed';
+
 export type Outcome =
   | ({ ok: true } & Signed)
-  | { ok: false; message: string; signed?: Signed; code?: string; refused?: true; unanswered?: true };
+  | {
+      ok: false;
+      kind: FailureKind;
+      message: string;
+      plain?: true;
+      signed?: Signed;
+      code?: string;
+      unanswered?: true;
+    };
 
 export const SENT_HOLD_SECONDS = VALID_SECONDS + 30;
 
@@ -67,7 +78,7 @@ export async function perform(
   sending?: (hash: string) => void,
 ): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
-  if (arrival === undefined) return { ok: false, message: 'The deposit has no arrival on chain.' };
+  if (arrival === undefined) return { ok: false, kind: 'failed', message: 'The deposit has no arrival on chain.' };
   const signedOf = (hash: string): Signed => ({ hash, url: STELLAR_EXPLORER + hash });
   let signed: Signed | undefined;
   const onSigned = (hash: string): void => {
@@ -75,18 +86,24 @@ export async function perform(
     sending?.(hash);
   };
   try {
-    const hash =
+    const { hash, settled } =
       action.kind === 'refund'
         ? await settler.settleRefund(arrival.sourceDomain, arrival.nonce, onSigned)
         : await settler.settleCredit(arrival.sourceDomain, arrival.nonce, action.customerId, onSigned);
+    if (!settled) return { ok: false, kind: 'recorded', message: RECORDED, signed: signedOf(hash) };
     return { ok: true, ...signedOf(hash) };
   } catch (error) {
+    const raw = messageOf(error);
+    const message = plainSettleError(error);
+    const unanswered = signed !== undefined && !(error instanceof RejectedError || error instanceof FailedError);
+    const unsent = refusalCode(raw) === '1' ? 'disabled' : 'failed';
     return {
       ok: false,
-      message: plainSettleError(error),
+      kind: error instanceof RejectedError ? 'refused' : unanswered ? 'unanswered' : unsent,
+      message,
+      ...((error instanceof PlainError || message !== raw) && { plain: true }),
       ...(signed && { signed }),
-      ...(signed && !(error instanceof RejectedError || error instanceof FailedError) && { unanswered: true }),
-      ...(error instanceof RejectedError && { refused: true }),
+      ...(unanswered && { unanswered }),
       ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }),
     };
   }

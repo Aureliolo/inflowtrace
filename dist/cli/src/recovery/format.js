@@ -1,6 +1,7 @@
 import { CHAINS } from "../burn/chains.js";
 import { UNIT, formatUsdc } from "./usdc.js";
 export { formatUsdc };
+export const BOM = '\u{FEFF}';
 export const formatExact = (units) => `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 export const exactIfRounded = (units, shown) => Number(formatExact(units)) === Number(shown) ? undefined : formatExact(units);
 export function formatRounded(units) {
@@ -29,6 +30,3 @@ export function chainLabel(domain) {
     return Object.values(CHAINS).find((chain) => chain.domain === domain)?.label ?? String(domain);
 }
 export const joinList = (items) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
-export function formatAmount(units) {
-    return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
-}

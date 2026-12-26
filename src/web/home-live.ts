@@ -13,13 +13,17 @@ export interface Reread {
   hidden: boolean;
   view: string;
   live: boolean;
+  card: boolean;
   dialog: boolean;
   reading: boolean;
   idleMs: number;
 }
 
-export const rereadDue = ({ hidden, view, live, dialog, reading, idleMs }: Reread): boolean =>
-  !hidden && (view === 'home' || view === 'payments') && live && !dialog && !reading && idleMs < IDLE_MS;
+export const rereadDue = ({ hidden, view, live, card, dialog, reading, idleMs }: Reread): boolean =>
+  !hidden &&
+  !dialog &&
+  idleMs < IDLE_MS &&
+  (view === 'sandbox' ? !card : ['home', 'payments'].includes(view) && live && !reading);
 
 export function idleClock(target: EventTarget, now: () => number = Date.now): () => number {
   let at = now();

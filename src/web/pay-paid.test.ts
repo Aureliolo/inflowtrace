@@ -16,16 +16,23 @@ const payment = {
   chain: { network: 'testnet' as const, ledger: 50, eventId: 'e' },
 };
 
+const both = {
+  ...config,
+  customers: config.customers.map((c) =>
+    c.id === 43n ? { ...c, openInvoices: ['INV-1', 'INV-2'].map((reference) => ({ reference, amount: billed })) } : c,
+  ),
+};
+
 describe('a pay link for an invoice', () => {
   it('says which invoice is paid and when', async () => {
-    expect(await alreadyPaid(rpc, config, 43n, billed, [payment])).toEqual({
+    expect(await alreadyPaid(rpc, config, 43n, billed, undefined, [payment])).toEqual({
       reference: 'INV-4301',
       date: expect.stringContaining('Dec') as unknown,
     });
   });
 
-  it('says nothing while the invoice is open', async () => {
-    expect(await alreadyPaid(rpc, config, 43n, billed, [])).toBeUndefined();
+  it('names an open invoice without a date of payment', async () => {
+    expect(await alreadyPaid(rpc, config, 43n, billed, undefined, [])).toEqual({ reference: 'INV-4301' });
   });
 
   it.each([
@@ -33,12 +40,26 @@ describe('a pay link for an invoice', () => {
     ['a recurring charge', 13_500_000n],
   ])('reads nothing for %s', async (_, units) => {
     const fetchFn = vi.fn(rpc);
-    expect(await alreadyPaid(fetchFn, config, 43n, units, [payment])).toBeUndefined();
+    expect(await alreadyPaid(fetchFn, config, 43n, units, undefined, [payment])).toBeUndefined();
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('speaks of the invoice the link names when two share an amount', async () => {
+    expect(await alreadyPaid(rpc, both, 43n, billed, 'INV-1', [payment])).toMatchObject({ reference: 'INV-1' });
+    expect(await alreadyPaid(rpc, both, 43n, billed, 'INV-2', [payment])).toEqual({ reference: 'INV-2' });
+  });
+
+  it('takes the due invoice over a paid one of the same amount when the link names none', async () => {
+    expect(await alreadyPaid(rpc, both, 43n, billed, undefined, [payment])).toEqual({ reference: 'INV-2' });
+    const twice = [payment, { ...payment, txHash: 'c'.repeat(64), ledgerTime: payment.ledgerTime + 60 }];
+    expect(await alreadyPaid(rpc, both, 43n, billed, undefined, twice)).toMatchObject({
+      reference: 'INV-2',
+      date: expect.stringContaining('Dec') as unknown,
+    });
   });
 
   it('says nothing when the read fails', async () => {
     const down: RpcFetch = () => Promise.reject(new Error('down'));
-    expect(await alreadyPaid(down, config, 43n, billed, [payment])).toBeUndefined();
+    expect(await alreadyPaid(down, config, 43n, billed, undefined, [payment])).toBeUndefined();
   });
 });

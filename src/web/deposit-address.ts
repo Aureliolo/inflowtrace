@@ -4,13 +4,15 @@ import {
   erc20Abi,
   getAbiItem,
   isAddressEqual,
+  parseAbiItem,
   parseEventLogs,
+  zeroAddress,
   type Address,
   type Hex,
   type Log,
   type Transport,
 } from 'viem';
-import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { CHAINS, STELLAR_DOMAIN, type ChainName } from '../burn/chains.ts';
 import type { Deployments } from '../deploy/record.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
@@ -19,6 +21,10 @@ import { depositAddressOf } from './pay-model.ts';
 import { sourceTransports } from './transit.ts';
 
 const SWEEP_WINDOWS = 10;
+
+export const MESSAGE_RECEIVED = parseAbiItem(
+  'event MessageReceived(address indexed caller, uint32 sourceDomain, bytes32 indexed nonce, bytes32 sender, uint32 indexed finalityThresholdExecuted, bytes messageBody)',
+);
 
 interface Spot {
   block: bigint;
@@ -80,7 +86,8 @@ export async function openSource(
 
 function depositAddresses({ deployments, customers }: WebConfig, chain: ChainName): Address[] {
   const { history = [], sandbox, ...current } = deployments;
-  return [current, ...history, ...(sandbox ? [sandbox] : [])].flatMap((record: Deployments) =>
+  const test = sandbox ? [sandbox, ...(sandbox.history ?? [])] : [];
+  return [current, ...history, ...test].flatMap((record: Deployments) =>
     (record.customerIds ?? customers.map((c) => String(c.id))).flatMap(
       (id) => depositAddressOf(record, chain, BigInt(id)) ?? [],
     ),
@@ -96,7 +103,7 @@ export interface Payment extends Spot {
   more: boolean;
 }
 
-type Other = 'foreign' | 'no-usdc';
+type Other = 'foreign' | 'no-usdc' | 'minted';
 
 function usdcTransfers(config: WebConfig, chain: ChainName, logs: Log[]) {
   const { usdc } = CHAINS[chain];
@@ -123,16 +130,25 @@ function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceT
   if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
   const { all, ours } = usdcTransfers(config, chain, source.logs);
   const [paid, ...rest] = ours;
-  if (!paid) return all.length === 0 ? 'no-usdc' : 'foreign';
+  if (!paid) {
+    if (all.length === 0) return 'no-usdc';
+    return all.every((l) => isAddressEqual(l.args.from, zeroAddress)) ? 'minted' : 'foreign';
+  }
   const { to, value } = paid.args;
   return { chain, tx, to, amount: value, block: source.block, index: paid.logIndex, source, more: rest.length > 0 };
+}
+
+function fromStellar(chain: ChainName, logs: Log[]): Hex | undefined {
+  return parseEventLogs({ abi: [MESSAGE_RECEIVED], logs }).find(
+    (l) => isAddressEqual(l.address, CHAINS[chain].messageTransmitter) && l.args.sourceDomain === STELLAR_DOMAIN,
+  )?.args.nonce;
 }
 
 export async function findPayment(
   open: OpenSource,
   config: WebConfig,
   tx: Hex,
-): Promise<Payment | { chain: ChainName; tx: Hex; other: Other } | undefined> {
+): Promise<Payment | { chain: ChainName; tx: Hex; other: Other; nonce?: Hex | undefined } | undefined> {
   const reads = await Promise.allSettled(
     (Object.keys(CHAINS) as ChainName[]).map(async (chain) => ({ chain, source: await open(chain, tx) })),
   );
@@ -140,7 +156,8 @@ export async function findPayment(
     if (read.status !== 'fulfilled' || !read.value.source) continue;
     const { chain, source } = read.value;
     const paid = paymentIn(config, chain, tx, source);
-    return typeof paid === 'string' ? { chain, tx, other: paid } : paid;
+    if (typeof paid !== 'string') return paid;
+    return { chain, tx, other: paid, ...(paid === 'minted' && { nonce: fromStellar(chain, source.logs) }) };
   }
   const failed = reads.find((read) => read.status === 'rejected');
   if (failed) throw failed.reason;
@@ -152,8 +169,9 @@ export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean
 export async function findSweep({ chain, source, to, amount, block, index }: Payment): Promise<Sweep> {
   const { logRange } = CHAINS[chain];
   const head = await source.head();
+  const windows = chain === 'avalanche-fuji' ? 50 : SWEEP_WINDOWS;
   let from = block;
-  for (let window = 0; window < SWEEP_WINDOWS && from <= head; window += 1) {
+  for (let window = 0; window < windows && from <= head; window += 1) {
     const end = from + logRange - 1n < head ? from + logRange - 1n : head;
     const out = (await source.sent(to, from, end)).find((l) => l.block > block || l.index > index);
     if (out) return { kind: 'swept', tx: out.tx };

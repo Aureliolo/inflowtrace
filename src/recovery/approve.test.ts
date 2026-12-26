@@ -1,7 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { APPROVE_USAGE, runApprove } from './approve-cli.ts';
-import { formatAmount } from './format.ts';
+import { formatExact } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
 import { alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
@@ -29,7 +29,7 @@ function desk(deposits: unknown[]) {
     runApprove(['decisions.json', '--approvers', 'approvers.json', ...args], {
       read: (p) => {
         const text = files.get(p);
-        if (text === undefined) throw new Error('missing');
+        if (text === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
         return text;
       },
       write: (p, text) => {
@@ -129,6 +129,19 @@ describe('approve', () => {
     expect(records().map((r) => r.kind)).toEqual(['credit', 'refund']);
   });
 
+  it('takes a second approver without --replace and keeps both approvals', () => {
+    const { approve, records, files } = desk(refundCase);
+    const second = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 6));
+    const both = [approver, second].map((key, i) => ({ name: `Approver ${String(i)}`, publicKey: key.publicKey() }));
+    files.set('approvers.json', json({ approvers: both }));
+    approve(['--tx', 'tx1', '--decision', 'refund']);
+    const r = approve(['--tx', 'tx1', '--decision', 'refund'], { STELLAR_APPROVER_SECRET: second.secret() });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain('Replaced');
+    expect(r.out).toContain(`${approver.publicKey()} also has an approval for this deposit: a refund to`);
+    expect(records().map((d) => d.decidedBy)).toEqual([approver.publicKey(), second.publicKey()]);
+  });
+
   it('stops on an approvals file it cannot read instead of overwriting it', () => {
     const { approve, files } = desk(refundCase);
     files.set('approvals.json', 'not json');
@@ -202,9 +215,26 @@ describe('approve', () => {
     const { approve } = desk(refundCase);
     const out = approve(['--tx', 'tx1']).out;
     expect(out).toContain(`refund to ${deposit({}).sender}`);
-    expect(out).toContain(formatAmount(deposit({}).amount));
+    expect(out).toContain(formatExact(deposit({}).amount));
     expect(out).toContain(deposit({}).asset);
     expect(approve(['--tx', 'tx1', '--decision', 'credit:258', '--replace']).out).toContain('credit to customer 258');
+  });
+
+  it('writes nothing over an approvals file it cannot read', () => {
+    const { files } = desk(refundCase);
+    const write = vi.fn();
+    const r = runApprove(['decisions.json', '--approvers', 'approvers.json', '--tx', 'tx1'], {
+      read: (p) => {
+        if (p === 'approvals.json') throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+        return files.get(p) ?? '';
+      },
+      write,
+      env: { STELLAR_APPROVER_SECRET: approver.secret() },
+      now: () => NOW,
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain('permission denied');
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown --decision', () => {
@@ -280,7 +310,9 @@ describe('recover with approvals', () => {
   });
 
   it('lets one signed record approve only one of several deposits in the same transaction', () => {
-    const twin = (id: string) => deposit({ txHash: 'tx1', chain: { network: 'testnet', ledger: 1, eventId: id } });
+    const cctp = { sourceDomain: 0, nonce: '0x01', sender: evmSender };
+    const twin = (id: string) =>
+      deposit({ txHash: 'tx1', chain: { network: 'testnet', ledger: 1, eventId: id, cctp } });
     const { approve, files } = desk([twin('1')]);
     approve(['--tx', 'tx1']);
     const both = [twin('1'), twin('2')];
@@ -294,5 +326,110 @@ describe('recover with approvals', () => {
     );
     expect(r.out.match(/Approved decision/g)).toHaveLength(1);
     expect(r.out).toContain('1 valid approvals written');
+  });
+});
+
+describe('approve beside a second approver and odd files', () => {
+  const second = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 6));
+  const asSecond = { STELLAR_APPROVER_SECRET: second.secret() };
+  const listed = [approver, second].map((key, i) => ({ name: `Approver ${String(i)}`, publicKey: key.publicKey() }));
+  const split = () => {
+    const all = desk(refundCase);
+    all.files.set('approvers.json', json({ approvers: listed }));
+    all.approve(['--tx', 'tx1', '--decision', 'refund']);
+    const out = all.approve(['--tx', 'tx1', '--decision', 'credit:258'], asSecond).out;
+    return { ...all, out };
+  };
+  const flags = ['--approvals', 'approvals.json', '--approvers', 'approvers.json'];
+
+  it('says on the page, the text and the JSON that the approvers disagree, and counts neither choice', () => {
+    const { recover, files, out } = split();
+    const said = `The approvers disagree: ${second.publicKey()} chose credit to customer 258, ${approver.publicKey()} chose a refund to ${deposit({}).sender}. The refund and credit commands refuse until they agree.`;
+    expect(out).toContain(said);
+    const r = recover([...flags, '--html', 'p.html', '--decisions', 's.json', '--csv', 'v.csv']);
+    for (const shown of [r.out, files.get('p.html'), files.get('s.json')]) expect(shown).toContain(said);
+    expect(r.out).not.toContain('Approved decision');
+    expect(r.out).not.toContain('Not approved yet');
+    expect(r.out).toContain('0 valid approvals written');
+  });
+
+  it('keeps showing the listed approvers when a newer record is by an unlisted signer', () => {
+    const { approve, recover, files } = desk(refundCase);
+    files.set('approvers.json', json({ approvers: listed }));
+    approve(['--tx', 'tx1'], asSecond);
+    files.set('approvers.json', approversFile);
+    approve(['--tx', 'tx1']);
+    files.set('approvers.json', json({ approvers: [listed[1]] }));
+    const r = recover([...flags, '--csv', 'v.csv']);
+    expect(stateOf(r)).toBe('approved');
+    expect(r.out).toContain('1 valid approvals written');
+  });
+
+  it('gives the next command, and names the approvers file as a placeholder', () => {
+    const { approve, recover } = desk(refundCase);
+    expect(approve(['--tx', 'tx1']).out).toContain(
+      'Next: inflowtrace refund approvals.json --tx tx1 --approvers approvers.json --deposits <scan.json>',
+    );
+    expect(recover(['--decisions', 's.json']).out).toContain('--tx <hash> --approvers <file>');
+  });
+
+  it('reports an approver listed twice once', () => {
+    const { approve, files } = desk(refundCase);
+    files.set('approvers.json', json({ approvers: [...listed, listed[0]] }));
+    approve(['--tx', 'tx1']);
+    const r = approve(['--tx', 'tx1'], asSecond);
+    expect(r.out.split('also has an approval')).toHaveLength(2);
+  });
+
+  it('refuses before it signs when the deposit carries no CCTP message, and names payout', () => {
+    const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
+    const { approve, files } = desk([{ ...deposit({ txHash: 'tx1' }), chain }]);
+    for (const choice of ['refund', 'credit:258']) {
+      const r = approve(['--tx', 'tx1', '--decision', choice]);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('inflowtrace payout --deposit tx1');
+    }
+    expect(files.has('approvals.json')).toBe(false);
+    expect(approve(['--tx', 'tx1', '--decision', 'hold']).code).toBe(0);
+  });
+
+  it.each([
+    ['approvals.json', '', 'The file is empty.'],
+    ['approvals.json', '{"approvals": [', 'not valid JSON'],
+    ['approvals.json', '\u{FFFD}\u{FFFD}{\0', 'not UTF-8 text'],
+    ['approvals.json', approversFile, 'it has no approvals list'],
+    ['approvers.json', '{"approvals": []}', 'it has no approvers list'],
+    ['decisions.json', '{"approvals": []}', 'it has no strays list'],
+  ])('names %s and what is wrong with it', (name, content, wrong) => {
+    const { approve, files } = desk(refundCase);
+    files.set(name, content);
+    const r = approve(['--tx', 'tx1']);
+    expect(r.code).toBe(2);
+    expect(r.out.split('\n')[0]).toContain(`${name}: `);
+    expect(r.out.split('\n')[0]).toContain(wrong);
+  });
+
+  it('reads, checks and writes the approvals file inside the lock', () => {
+    const { files } = desk(refundCase);
+    const seen: string[] = [];
+    const r = runApprove(['decisions.json', '--approvers', 'approvers.json', '--tx', 'tx1'], {
+      read: (path) => {
+        seen.push(path);
+        return files.get(path) ?? '{"approvals": []}';
+      },
+      write: (path) => {
+        seen.push(`write ${path}`);
+      },
+      lock: (path, run) => {
+        seen.push(`lock ${path}`);
+        const done = run();
+        seen.push('unlock');
+        return done;
+      },
+      env: { STELLAR_APPROVER_SECRET: approver.secret() },
+      now: () => NOW,
+    });
+    expect(r.code).toBe(0);
+    expect(seen.slice(2)).toEqual(['lock approvals.json', 'approvals.json', 'write approvals.json', 'unlock']);
   });
 });

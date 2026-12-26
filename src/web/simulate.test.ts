@@ -48,7 +48,7 @@ describe('trySettlement', () => {
 
   it('puts the contract refusal in words', async () => {
     const result = await run({ kind: 'refund' }, fake({ error: 'HostError: Error(Contract, #3)', events: [] }).server);
-    expect(result).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
+    expect(result).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.', code: '3' });
   });
 
   it('reports a network fault as no result, not as a refusal', async () => {

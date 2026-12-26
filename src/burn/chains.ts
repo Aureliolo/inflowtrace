@@ -1,10 +1,10 @@
 import type { Hex } from 'viem';
 import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
-import { TESTNET_USDC } from '../cctp.ts';
+import { STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 
-export const STELLAR_DOMAIN = 27;
+export { STELLAR_DECIMALS, STELLAR_DOMAIN };
 
-export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+export const USDC_ASSET = `USDC:${STELLAR_USDC_ISSUER.testnet}`;
 export const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 export const STELLAR_CONTRACT_EXPLORER = 'https://stellar.expert/explorer/testnet/contract/';
 
@@ -19,7 +19,7 @@ export const CHAINS = {
     explorer: 'https://sepolia.etherscan.io/tx/',
     explorerName: 'Etherscan',
     rpc: 'https://ethereum-sepolia-rpc.publicnode.com',
-
+    backup: 'https://sepolia.gateway.tenderly.co',
     logRange: 1000n,
     recentBlocks: 50n,
   },
@@ -73,7 +73,9 @@ export const CHAINS = {
     explorer: 'https://testnet.snowtrace.io/tx/',
     explorerName: 'Snowtrace',
     rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
-    logRange: 10_000n,
+    // viem's default Fuji RPC refuses eth_getLogs over 100 blocks.
+    defaultLogRange: 100n,
+    logRange: 2_000n,
     recentBlocks: 900n,
   },
 } as const satisfies Record<
@@ -88,6 +90,8 @@ export const CHAINS = {
     explorer: string;
     explorerName: string;
     rpc: string;
+    backup?: string;
+    defaultLogRange?: bigint;
     logRange: bigint;
     recentBlocks: bigint;
   }
@@ -100,7 +104,6 @@ export function chainOfDomain(domain: unknown): ChainName | undefined {
 }
 
 export const USDC_DECIMALS = 6;
-export const STELLAR_DECIMALS = 7;
 
 export const toCctpAmount = (stellarAmount: bigint): bigint =>
   stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);

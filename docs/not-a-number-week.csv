@@ -1,0 +1,13 @@
+time_utc,exchange,asset,amount,sent_from,transaction,memo
+2026-12-16T17:22:51Z,Binance,XLM,1.368081,other,https://stellar.expert/explorer/public/tx/7b815c68466faa774bd6b64595c15bcdea96929f86317843f24790e2fcafe22e,B6FXSAYUF7E4SG7S6TCLITLZSS52
+2026-12-16T17:55:26Z,Binance,XLM,1.487884,other,https://stellar.expert/explorer/public/tx/3e8ce2cc20e35f7cb8386dbfbc648ab24f44f477717237e76da8f8affffc74db,QNRTGSP6KMZF7PINPJV22SFJUUC4
+2026-12-17T07:37:03Z,Coinbase,XLM,25,other,https://stellar.expert/explorer/public/tx/da38dd6cd5d40eace71ba5434496893ea25531633f1fcbbea319a0f865c671bf,Kontrollüberweisung
+2026-12-17T23:16:22Z,Kraken,XLM,6563.71259,other,https://stellar.expert/explorer/public/tx/bcb0020aa120b4d910378708d25e33477681913ccf34fe5883375df8c80c3e5f,(personal text)
+2026-12-18T00:59:22Z,Kraken,XLM,2,other,https://stellar.expert/explorer/public/tx/3293d70a82caabd035f1a863c54901b6d3e5b725aa00c6309a9cc6b1d598e12f,jt xlm
+2026-12-18T15:34:37Z,Coinbase,XLM,5.9770417,other,https://stellar.expert/explorer/public/tx/1264ab67add407f6af88a83dcbf13bdac7a06e9cb6e016cf928f93693b235f23,xlm memo
+2026-12-19T16:16:37Z,SideShift,USDC,2665.4109598,other,https://stellar.expert/explorer/public/tx/3257f684476fc0324c6ad7f352cd25a32ed67a12b1c3afe8f3cdf2f25f8e3842,j
+2026-12-19T21:59:35Z,Binance,XLM,500,other,https://stellar.expert/explorer/public/tx/0c61fe2e473b1f783c1febbbf7cb73e97ca8b2204c7198ec671187753046e1cf,Rueckgabe
+2026-12-20T16:29:23Z,Coinbase,XLM,245,other,https://stellar.expert/explorer/public/tx/5d28f37b260d86e3dd044f9e3bd6d219c8342948b5c0b179747efdc3bb588188,xlm
+2026-12-22T13:29:54Z,Bitpanda,XLM,100,other,https://stellar.expert/explorer/public/tx/68134242a8f5c151c321a9e28a447e0ef76d25355f09b19e893790d2961e63e6,minimiminimi
+2026-12-22T21:52:52Z,Kraken,XLM,449.4897,other,https://stellar.expert/explorer/public/tx/a87ea9e0083970800d76adda754161c102e277f2c0a266c7b9a8bdcef82aebaf,kraken
+2026-12-22T23:30:55Z,ChangeHero,XLM,22000,other,https://stellar.expert/explorer/public/tx/efbebce4b1bce7426e8d7d6727d7579f6571b4cf258f3b30613b1aa2708c0818,trust

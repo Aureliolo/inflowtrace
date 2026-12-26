@@ -1,10 +1,10 @@
+import { U64_MAX } from "../cctp.js";
 // Circle's hook format: 24 zero bytes, u32 BE version 0, u32 BE length L, L bytes of strkey, then the payload.
 const HEADER = 32;
 const MAGIC = 24;
 const ID_BYTES = 8;
-const MAX_U64 = (1n << 64n) - 1n;
 function assertU64(id) {
-    if (id < 0n || id > MAX_U64)
+    if (id < 0n || id > U64_MAX)
         throw new RangeError('customerId must fit in an unsigned 64-bit integer');
 }
 export function buildCustomerHook(id) {
@@ -49,10 +49,24 @@ export function parseHookData(data) {
         return { ok: false, reason: 'payload is not an 8-byte customer id' };
     let recipient;
     try {
-        recipient = new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER, end));
+        recipient = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data.subarray(HEADER, end));
     }
     catch {
         return { ok: false, reason: 'recipient is not valid UTF-8' };
     }
     return { ok: true, hook: rest === 0 ? { recipient } : { recipient, customerId: view.getBigUint64(end) } };
+}
+// The forwarder reads neither the first 24 bytes nor what follows the recipient. An 8-byte id there is ours.
+export function parseForwarderHook(data) {
+    if (data.length < HEADER)
+        return { parsed: parseHookData(data), padding: false, extra: false };
+    const read = new Uint8Array(data);
+    read.fill(0, 0, MAGIC);
+    const end = HEADER + new DataView(read.buffer).getUint32(MAGIC + 4);
+    const extra = end < read.length && read.length - end !== ID_BYTES;
+    return {
+        parsed: parseHookData(extra ? read.subarray(0, end) : read),
+        padding: data.subarray(0, MAGIC).some((b) => b !== 0),
+        extra,
+    };
 }

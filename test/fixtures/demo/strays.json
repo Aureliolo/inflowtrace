@@ -211,6 +211,31 @@
     }
   },
   {
+    "txHash": "6666666666666666666666666666666666666666666666666666666666666666",
+    "ledgerTime": 1797322500,
+    "sourceChain": 6,
+    "sender": "0x8888888888888888888888888888888888888888",
+    "amount": "20000000",
+    "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "destination": "CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X",
+    "memo": null,
+    "hookCustomerId": null,
+    "decisions": [
+      {
+        "approver": {
+          "kind": "stellar",
+          "id": "GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3"
+        },
+        "choice": {
+          "kind": "credit",
+          "customerId": "43"
+        },
+        "ledger": 6285800,
+        "at": 1797452600
+      }
+    ]
+  },
+  {
     "txHash": "2222222222222222222222222222222222222222222222222222222222222222",
     "ledgerTime": 1797322400,
     "sourceChain": "stellar",

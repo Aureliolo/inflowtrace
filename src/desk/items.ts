@@ -1,18 +1,19 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS, STELLAR_DOMAIN, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
-import { newestApproval } from '../recovery/approve.ts';
+import { standingApproval } from '../recovery/approve.ts';
 import { depositAddress, type DepositFactory } from '../deposit/address.ts';
 import { contractOf, displayAddress, isValidSender, sameAddress } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
-import { chainLabel, formatAmount, hash6, short } from '../recovery/format.ts';
+import { chainLabel, formatExact, hash6, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
 import {
   SETTLED_DONE,
   type Customer,
   type Deposit,
   type Exception,
+  type RecordedDecision,
   type Settled,
   type Treasury,
 } from '../recovery/types.ts';
@@ -133,7 +134,6 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const { explorer, domain } = CHAINS[chain];
   return [
     ...stellar('Refund sent back by the treasury', refund.settleTx),
-    ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
     ...stellar('Refund burn on Stellar', refund.burnTx),
     ...(refund.receiveTx === undefined
       ? []
@@ -162,6 +162,7 @@ export interface StoryInput {
   refunds?: readonly RefundRecord[];
   deployments?: readonly DeploymentRef[];
   depositFactories?: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[];
+  issued?: (deposit: Deposit) => readonly string[];
 }
 
 export interface DeploymentRef {
@@ -194,9 +195,11 @@ export type DeskItem =
       status: 'stray';
       exception: Exception;
       candidates: readonly Candidate[];
+      senders?: number;
       choice: Choice;
       verdict: string;
       approval: Approval | null;
+      disagreement?: string;
       state: DeskState;
       viaDepositAddress: boolean;
     });
@@ -216,6 +219,43 @@ export function viaDepositAddress(
   );
 }
 
+function checkedApproval(
+  decision: Decision,
+  d: Deposit,
+  reason: Exception['reason'],
+  approvers: readonly Approver[],
+  verdictOf: (c: Choice, refundTo: string) => string,
+): Approval {
+  const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
+  const matches =
+    decision.amount === d.amount &&
+    decision.asset === d.asset &&
+    decision.sourceChain === d.sourceChain &&
+    decision.reason === reason &&
+    decision.refundTo === (decision.kind === 'refund' ? d.sender : null);
+  const approved = choiceOf(decision);
+  return {
+    by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
+    at: decision.decidedAt,
+    signature: !listed ? 'unlisted' : matches && verify(decision, listed.publicKey) ? 'valid' : 'mismatch',
+    decision,
+    choice: approved,
+    verdict: verdictOf(approved, decision.refundTo ?? d.sender),
+  };
+}
+
+function deskState(d: Deposit, approval: Approval | null, refunds: readonly RefundRecord[]): DeskState {
+  const settledOnChain = d.chain?.settled !== undefined;
+  const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
+  return done
+    ? settledOnChain || approval?.signature === 'valid'
+      ? 'done'
+      : 'alert'
+    : approval?.signature === 'valid'
+      ? 'approved'
+      : 'suggested';
+}
+
 export function deskItems({
   deposits,
   records,
@@ -226,6 +266,7 @@ export function deskItems({
   refunds = [],
   deployments = [],
   depositFactories = [],
+  issued,
 }: StoryInput): DeskItem[] {
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
@@ -269,8 +310,9 @@ export function deskItems({
       ? { ...item.exception, explanation: `${item.exception.explanation} ${DEPOSIT_ADDRESS_STRAY}` }
       : item.exception;
     const suggested = suggest(e, candidates);
+    const unissued = suggested.kind === 'credit' && issued?.(d).includes(String(suggested.customerId)) === false;
     const choice: Choice =
-      suggested.kind === 'refund' && (fromDepositAddress || !isValidSender(d.sourceChain, d.sender))
+      unissued || (suggested.kind === 'refund' && (fromDepositAddress || !isValidSender(d.sourceChain, d.sender)))
         ? { kind: 'review' }
         : suggested;
     const verdictOf = (c: Choice, refundTo: string = d.sender): string =>
@@ -281,45 +323,26 @@ export function deskItems({
           : c.kind === 'hold'
             ? 'hold, not credited'
             : 'needs review, nothing is credited yet';
-    const decision = newestApproval(approvals, d.txHash);
+    const standing = standingApproval(approvals, approvers, d.txHash);
+    const decision = standing.damaged ?? standing.decision;
     const taken = decision !== undefined && claimed.has(decision);
     if (decision && !taken) claimed.add(decision);
-    let approval: Approval | null = null;
-    if (decision && !taken) {
-      const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
-      const matches =
-        decision.amount === d.amount &&
-        decision.asset === d.asset &&
-        decision.sourceChain === d.sourceChain &&
-        decision.reason === e.reason &&
-        decision.refundTo === (decision.kind === 'refund' ? d.sender : null);
-      const approved = choiceOf(decision);
-      approval = {
-        by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
-        at: decision.decidedAt,
-        signature: !listed ? 'unlisted' : matches && verify(decision, listed.publicKey) ? 'valid' : 'mismatch',
-        decision,
-        choice: approved,
-        verdict: verdictOf(approved, decision.refundTo ?? d.sender),
-      };
-    }
-    const settledOnChain = d.chain?.settled !== undefined;
-    const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
-    const state: DeskState = done
-      ? settledOnChain || approval?.signature === 'valid'
-        ? 'done'
-        : 'alert'
-      : approval?.signature === 'valid'
-        ? 'approved'
-        : 'suggested';
+    const disagreement = taken ? undefined : standing.disagreement;
+    const approval =
+      decision && !taken && disagreement === undefined
+        ? checkedApproval(decision, d, e.reason, approvers, verdictOf)
+        : null;
+    const state = deskState(d, approval, refunds);
     return {
       ...base,
       status: 'stray',
       exception: e,
       candidates,
+      ...(item.senders !== undefined && { senders: item.senders }),
       choice,
       verdict: verdictOf(choice),
       approval,
+      ...(disagreement !== undefined && { disagreement }),
       state,
       viaDepositAddress: fromDepositAddress,
     };
@@ -380,11 +403,34 @@ function settledLine(settled: Settled): string {
   const tx = hash6(settled.txHash);
   const lines = {
     refund: `Refunded on chain: the treasury sent it back to the payer in ${tx}.`,
-    credit: `Credited on chain to customer ${customer} in ${tx}.`,
+    credit: `Matched by hand to customer ${customer} and settled on chain in ${tx}.`,
     release: `Credited to customer ${customer} and released on chain in ${tx}.`,
     payout: `Paid out on chain by an approver, since no arrival record held it, in ${tx}.`,
   };
   return `  ${lines[settled.kind]}`;
+}
+
+const WAITING = 'Waiting for a second approver.';
+
+function recordedLine({ approver, choice, at }: RecordedDecision): string {
+  const who = `${approver.kind === 'pq' ? 'Post-quantum key' : 'Stellar address'} ${short(approver.id)}`;
+  const what =
+    choice.kind === 'credit'
+      ? `a credit to customer ${choice.customerId}`
+      : choice.kind === 'refund'
+        ? 'a refund to the payer'
+        : `a payout of ${formatExact(choice.amount)} USDC to ${short(choice.to)}`;
+  const when = at === undefined ? '' : ` on ${new Date(at * 1000).toISOString().slice(0, 10)}`;
+  return `${who} chose ${what}${when}.`;
+}
+
+export function approvalLines({ deposit, state, disagreement }: DeskItem & { status: 'stray' }): string[] {
+  if (deposit.chain?.settled || state === 'done' || state === 'alert') return [];
+  return [
+    ...(disagreement === undefined ? [] : [disagreement]),
+    ...(deposit.approvalsUnread ? ['Approvals could not be read.'] : []),
+    ...(deposit.decisions ? [WAITING, ...deposit.decisions.map(recordedLine)] : []),
+  ];
 }
 
 export function decidedDifferently(item: DeskItem & { status: 'stray' }): string | null {
@@ -403,13 +449,15 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
   const settled = d.chain?.settled;
+  const waiting = approvalLines(item);
   return [
-    `UNMATCHED ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+    `UNMATCHED ${item.sender} sent ${formatExact(d.amount)} USDC.`,
     ...recordLines(item),
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
     ...(decidedDifferently(item) === null ? [] : [`  ${decidedDifferently(item) ?? ''}`]),
+    ...waiting.map((line) => `  ${line}`),
     ...(settled
       ? [settledLine(settled)]
       : approval?.signature === 'valid'
@@ -421,14 +469,16 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
           ? [
               `  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`,
             ]
-          : ['  Not approved yet.']),
+          : waiting.length
+            ? []
+            : ['  Not approved yet.']),
     ...(item.state === 'done' ? [`  ${doneLine(settled)}`] : []),
     ...(item.state === 'alert' ? ['  WARNING: the refund has run without a valid approval.'] : []),
   ];
 }
 
 export const ownLines = (item: DeskItem & { status: 'own' }): string[] => [
-  `OWN   ${item.sender} sent ${formatAmount(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
+  `OWN   ${item.sender} sent ${formatExact(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
   ...recordLines(item),
 ];
 
@@ -447,7 +497,15 @@ export function historyNote(items: readonly DeskItem[]): string {
 
 export function tell(input: StoryInput): string {
   const order = (i: DeskItem): number =>
-    i.status === 'stray' ? (i.deposit.chain ? 0 : 1) : i.status === 'paid' ? 2 : 3;
+    i.status === 'stray'
+      ? i.deposit.chain
+        ? decidedDifferently(i) === null
+          ? 0
+          : 1
+        : 2
+      : i.status === 'paid'
+        ? 3
+        : 4;
   const items = deskItems(input).map((item) => ({
     ...item,
     links: item.links.filter((l) => !SCANNED_LABELS.has(l.label)),
@@ -459,7 +517,7 @@ export function tell(input: StoryInput): string {
       const d = item.deposit;
       if (item.status === 'own') return ownLines(item);
       return [
-        `PAID  ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+        `PAID  ${item.sender} sent ${formatExact(d.amount)} USDC.`,
         `  It reached ${item.customer} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,
         ...recordLines(item),
       ];

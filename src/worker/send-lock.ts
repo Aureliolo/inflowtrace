@@ -5,6 +5,8 @@ export const RECEIPT_TIMEOUT_MS = 120_000;
 export const VISITOR_DAILY = 2;
 const SEND_GAP_MS = 60_000;
 const DAY_MS = 86_400_000;
+export const QUIET_MS = 600_000;
+export const QUIET_CAP_MS = 1_200_000;
 const PER_DAY = 1000;
 const LOCK_NAME = 'test-payment';
 export const APPROVER_LOCK = 'test-mode-approver';
@@ -22,6 +24,11 @@ export interface SendGate {
 export interface Visitors {
   visits: (visitor: string) => Promise<number>;
   note: (visitor: string) => Promise<void>;
+}
+
+export interface Approvals {
+  approved: () => Promise<void>;
+  justApproved: () => Promise<boolean>;
 }
 
 interface RefundLog {
@@ -51,7 +58,25 @@ export interface HookLog {
   mark: (ids: string[]) => Promise<void>;
 }
 
-export type Gate = SendGate & Visitors & RefundLog & PendingLog;
+export type Gate = SendGate & Visitors & Approvals & RefundLog & PendingLog;
+
+type GatePath =
+  | 'claim'
+  | 'release'
+  | 'visits'
+  | 'note'
+  | 'approved'
+  | 'just-approved'
+  | 'find'
+  | 'save'
+  | 'pending'
+  | 'remember'
+  | 'pending-all'
+  | 'remember-all'
+  | 'deliveries'
+  | 'sent'
+  | 'keep'
+  | 'mark';
 
 export const KEEP_DELIVERIES = 10;
 // A Durable Object value holds 2 MB at most, and one id for one endpoint is under 250 bytes.
@@ -59,6 +84,11 @@ export const KEEP_SENT = 6000;
 
 export class SendBusy extends Error {
   override name = 'SendBusy';
+}
+
+export function noteOnce(visitors: Visitors, key: string): () => Promise<void> {
+  let noted: Promise<void> | undefined;
+  return () => (noted ??= visitors.note(key).catch(() => undefined));
 }
 
 export const burnWasSent = (error: unknown): boolean => error instanceof BurnSentError;
@@ -87,7 +117,7 @@ export async function guarded<T>(
   }
 }
 
-export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, HookLog {
+export class SendLock implements SendGate, Visitors, Approvals, RefundLog, PendingLog, HookLog {
   private readonly storage: LockStorage;
   private readonly now: () => number;
 
@@ -126,6 +156,20 @@ export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, Hook
       `visitor:${visitor}`,
       Math.floor(this.now() / DAY_MS) * PER_DAY + Math.min((await this.visits(visitor)) + 1, PER_DAY - 1),
     );
+  }
+
+  async approved(): Promise<void> {
+    const now = this.now();
+    const last = await this.storage.get('approvedAt');
+    if (typeof last !== 'number' || now - last >= QUIET_MS) await this.storage.put('approvalsFrom', now);
+    await this.storage.put('approvedAt', now);
+  }
+
+  async justApproved(): Promise<boolean> {
+    const now = this.now();
+    const last = await this.storage.get('approvedAt');
+    const from = await this.storage.get('approvalsFrom');
+    return typeof last === 'number' && now - last < QUIET_MS && typeof from === 'number' && now - from < QUIET_CAP_MS;
   }
 
   async find(burnTx: string): Promise<string | undefined> {
@@ -195,32 +239,36 @@ export class SendGateObject {
 
   async fetch(request: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
+    const path = pathname.slice(1) as GatePath | '';
     const key = searchParams.get('key') ?? '';
     const run = <T>(work: () => Promise<T>): Promise<Response> =>
       this.state.blockConcurrencyWhile(work).then((value) => Response.json(value ?? null));
     const owner = searchParams.get('owner') ?? undefined;
-    if (pathname === '/claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0', owner));
-    if (pathname === '/visits') return this.lock.visits(key).then((value) => Response.json(value));
-    if (pathname === '/note') return run(() => this.lock.note(key));
-    if (pathname === '/find') return this.lock.find(key).then((value) => Response.json(value ?? null));
-    if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
-    if (pathname === '/pending') return this.lock.pending(key).then((value) => Response.json(value ?? null));
-    if (pathname === '/remember')
-      return request.json().then((list) => run(() => this.lock.remember(key, list as string)));
-    if (pathname === '/pending-all')
+    if (path === 'claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0', owner));
+    if (path === 'visits') return this.lock.visits(key).then((value) => Response.json(value));
+    if (path === 'note') return run(() => this.lock.note(key));
+    if (path === 'approved') return run(() => this.lock.approved());
+    if (path === 'just-approved') return this.lock.justApproved().then((value) => Response.json(value));
+    if (path === 'find') return this.lock.find(key).then((value) => Response.json(value ?? null));
+    if (path === 'save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
+    if (path === 'pending') return this.lock.pending(key).then((value) => Response.json(value ?? null));
+    if (path === 'remember') return request.json().then((list) => run(() => this.lock.remember(key, list as string)));
+    if (path === 'pending-all')
       return request
         .json()
         .then((keys) => this.lock.pendingAll(keys as string[]).then((found) => Response.json(found)));
-    if (pathname === '/remember-all')
+    if (path === 'remember-all')
       return request.json().then((entries) => run(() => this.lock.rememberAll(entries as [string, string][])));
-    if (pathname === '/deliveries') return this.lock.deliveries().then((value) => Response.json(value));
-    if (pathname === '/sent') return this.lock.sent().then((value) => Response.json(value));
-    if (pathname === '/keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
-    if (pathname === '/mark') return request.json().then((ids) => run(() => this.lock.mark(ids as string[])));
-    return run(async () => {
-      await this.lock.release(searchParams.get('sent') === '1', owner, Number(searchParams.get('hold') ?? 0));
-      return true;
-    });
+    if (path === 'deliveries') return this.lock.deliveries().then((value) => Response.json(value));
+    if (path === 'sent') return this.lock.sent().then((value) => Response.json(value));
+    if (path === 'keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
+    if (path === 'mark') return request.json().then((ids) => run(() => this.lock.mark(ids as string[])));
+    if (path === 'release')
+      return run(async () => {
+        await this.lock.release(searchParams.get('sent') === '1', owner, Number(searchParams.get('hold') ?? 0));
+        return true;
+      });
+    return new Response('Not found.', { status: 404 });
   }
 }
 
@@ -231,7 +279,7 @@ export interface GateNamespace {
 
 const caller =
   (namespace: GateNamespace, name = LOCK_NAME) =>
-  async (path: string, params: Record<string, string> = {}, body?: unknown): Promise<unknown> => {
+  async (path: GatePath, params: Record<string, string> = {}, body?: unknown): Promise<unknown> => {
     const stub = namespace.get(namespace.idFromName(name));
     return (
       await stub.fetch(`https://gate/${path}?${new URLSearchParams(params).toString()}`, {
@@ -267,6 +315,10 @@ export function namespaceGate(namespace: GateNamespace, name?: string): Gate {
     note: async (visitor) => {
       await call('note', { key: visitor });
     },
+    approved: async () => {
+      await call('approved');
+    },
+    justApproved: async () => (await call('just-approved')) === true,
     find: async (burnTx) => {
       const found = await call('find', { key: burnTx });
       return typeof found === 'string' ? found : undefined;
