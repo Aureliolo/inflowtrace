@@ -479,12 +479,13 @@ describe('following the money', () => {
 });
 
 describe('invalid link', () => {
-  it('says the link does not work and who to ask, with nothing to press', () => {
+  it('says the link does not work and who to ask, with one way on', () => {
     const html = invalidHtml();
     expect(html).toContain('<h2>This payment link does not work</h2>');
     expect(html).toContain('Ask ' + MERCHANT_NAME + ' for a new one.');
     expect(html).not.toContain('Pay from');
-    expect(html).not.toContain('class="btn');
+    expect(html).toContain('<a class="btn" href="pay.html">Go to the checkout</a>');
+    expect(count(html, '<a ')).toBe(1);
     expect(html).not.toContain('class="backb"');
     expect(html).not.toContain('Get test USDC');
     expect(html).not.toMatch(/href="(https?:|mailto:)/);
@@ -1203,5 +1204,11 @@ describe('a refused link', () => {
 
   it('does not ask for a new link twice', () => {
     expect(count(invalidHtml(`Wrong amount. Ask ${MERCHANT_NAME} for a new link.`), 'for a new')).toBe(1);
+  });
+});
+
+describe('a page with no payment to make', () => {
+  it.each([demoHtml(), invalidHtml()])('uses the two parts of the pay page', (html) => {
+    expect(html).toMatch(/^<section class="left"[^]*class="bn"[^]*<h1[^]*<main class="right"[^]*class="stat"/);
   });
 });

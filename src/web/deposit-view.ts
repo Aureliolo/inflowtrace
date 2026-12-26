@@ -7,22 +7,27 @@ import { formatUsdc, joinList } from '../recovery/format.ts';
 import { attestationUrl } from '../relayer/attestation.ts';
 import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
 import { icon, type IconName } from './icons.ts';
-import { FOOT, brand, footer } from './pay-view.ts';
+import { FOOT, split } from './pay-view.ts';
 import { isStellarHash, isTxHash, shortId } from './shared.ts';
 
 const refused = (tx: string): boolean => tx !== '' && !isTxHash(tx) && !isStellarHash(tx);
 
-export const pageHtml = (tx: string): string =>
-  `<div class="co inv"><main class="right"><div class="rin">${brand('')}` +
-  `<div class="sh"><h1>Find a deposit</h1></div><p class="muted">Paid and cannot see the money? Look it up here.</p>` +
+const findHtml = (tx: string): string =>
   `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Transaction hash</label>` +
   `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}"${tx === '' ? '' : ' autofocus'} ` +
   `required placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint"${refused(tx) ? ' aria-invalid="true"' : ''}>` +
   (refused(tx) ? badHashHtml : '') +
   `<p class="hint" id="tx-hint">0x and 64 hex digits from the network you paid on, or the hash of its arrival on Stellar.</p></div>` +
   `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +
-  `<p class="hint"><a href="deposit.html?tx=${EXAMPLE_TX}">Try an example</a></p>` +
-  `<div id="result"></div></div></main>${footer(FOOT)}</div>`;
+  `<p class="hint"><a href="deposit.html?tx=${EXAMPLE_TX}">Try an example</a></p>`;
+
+const beforeSearch = (): string =>
+  `<div class="stat"><p class="muted">The payment's status shows here, then each step it has taken.</p><ol class="steps">` +
+  ['Sent', 'Signed by Circle', 'Received on Stellar'].map((label) => step('', label)).join('') +
+  '</ol></div>';
+
+export const pageHtml = (tx: string): string =>
+  `<div class="co">${split('Find a deposit', findHtml(tx), 'Result', `<div id="result">${beforeSearch()}</div>`, FOOT)}</div>`;
 
 export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Looking for the payment.</p>';
 
@@ -290,6 +295,13 @@ function details(found: Found): string {
   const paidInto = paidIntoOf(found);
   const unread = transfer && !transfer.complete;
   const steps = stepsHtml(found);
+  const links =
+    source +
+    (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
+    (state.kind === 'refunded' && state.refund
+      ? row('Refund transaction', txLink(state.refund.url.slice(0, -state.refund.tx.length), state.refund.tx))
+      : '') +
+    (state.kind === 'paid-out' ? row('Payout transaction', txLink(STELLAR_EXPLORER, state.tx)) : '');
   return (
     steps +
     '<dl class="ot">' +
@@ -301,15 +313,8 @@ function details(found: Found): string {
       ? row(payment ? 'Moved on' : 'Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime)))
       : '') +
     (paidInto ? row('Paid into', paidInto.kind === 'test' ? 'Test mode treasury' : 'Main treasury') : '') +
-    source +
-    (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
-    (state.kind === 'refunded' && state.refund
-      ? row('Refund transaction', txLink(state.refund.url.slice(0, -state.refund.tx.length), state.refund.tx))
-      : '') +
-    (state.kind === 'paid-out'
-      ? (paid === undefined || paid === amount ? '' : row('Paid out amount', `${formatUsdc(paid)} USDC`)) +
-        row('Payout transaction', txLink(STELLAR_EXPLORER, state.tx))
-      : '') +
+    (paid === undefined || paid === amount ? '' : row('Paid out amount', `${formatUsdc(paid)} USDC`)) +
+    (steps === '' ? links : '') +
     '</dl>'
   );
 }

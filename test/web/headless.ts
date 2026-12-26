@@ -1338,15 +1338,15 @@ const refusedPayLinks = async (run: Run): Promise<void> => {
     await refused.locator('.co.inv').waitFor();
     if (
       !(await refused.locator('#app').getByText('This payment link does not work').isVisible()) ||
-      (await refused.locator('.left, [data-net], .big').count())
+      (await refused.locator('[data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
     if (!(await refused.locator('.stat .muted').innerText()).endsWith('Ask Northwind Supply for a new one.'))
       problems.push('pay: the link ' + bad + ' does not say who to ask.');
-    const card = await refused.locator('.co.inv .rin').boundingBox();
-    const wide = refused.viewportSize()?.width ?? 0;
-    if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24)
-      problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
+    const side = await refused.locator('.co .left').boundingBox();
+    const card = await refused.locator('.co .right').boundingBox();
+    if (!side || !card || card.x < side.x + side.width)
+      problems.push('pay: the link ' + bad + ' is not in two parts on a wide screen.');
   }
 };
 

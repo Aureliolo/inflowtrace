@@ -20,8 +20,21 @@ it('has a 404 page that links back to the desk and the pay page from any path de
 it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
   const missing = merchantName.transformIndexHtml(read('./404.html'));
   expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
-  expect(missing).toContain('<span class="badge tm">Testnet</span>');
+  expect(missing).toMatch(/<span class="badge tm"><svg [^>]*><path d="[^"]+"\/><\/svg>Testnet<\/span>/);
   expect(missing).toContain('src="./favicon.svg"');
+});
+
+it('draws the 404 page in two parts, with the flask of the other pages', () => {
+  const missing = read('./404.html');
+  expect(missing).toMatch(
+    /<section class="left"[^]*<h1[^>]*>Page not found<\/h1>[^]*<main class="right">[^]*Go to the desk/,
+  );
+  const flask = /id="i-flask"[^>]*>' \+\s*'<path d="([^"]+)"/.exec(read('./icons.ts'))?.[1];
+  expect(missing).toContain(`<path d="${flask ?? 'none'}"/></svg>Testnet`);
+});
+
+it('names Inflowtrace on the 404 page', () => {
+  expect(read('./404.html')).toContain('<p class="muted">Inflowtrace has nothing at this address.</p>');
 });
 
 it('links an icon that exists in the public folder from every page', () => {
