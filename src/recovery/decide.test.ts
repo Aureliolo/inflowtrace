@@ -107,7 +107,7 @@ describe('exportDecisions', () => {
     const refund = { ...decide(exception, { kind: 'refund' }, { ...context, decidedBy: 'a "b"' }), signature: 'SIG2=' };
     expect(exportDecisions([credit, refund])).toBe(
       [
-        'txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature',
+        '\u{FEFF}txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature',
         `"tx,1",credit,258,,Base Sepolia,${asset},100.00,NO_MEMO,258,ops@example.org,2026-12-01T10:00:00.000Z,SIG=`,
         `"tx,1",refund,,${evmSender},Base Sepolia,${asset},100.00,NO_MEMO,258,"a ""b""",2026-12-01T10:00:00.000Z,SIG2=`,
         '',
@@ -153,7 +153,7 @@ describe('exportDecisions', () => {
   });
   it('writes only the header for no decisions', () => {
     expect(exportDecisions([])).toBe(
-      'txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature\n',
+      '\u{FEFF}txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature\n',
     );
   });
 });

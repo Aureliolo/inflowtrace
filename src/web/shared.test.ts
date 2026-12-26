@@ -1,11 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, focusHeading, initCopy, initMenus, redraw, rpcFetch, untilDrawn } from './shared.ts';
+import {
+  copyHtml,
+  csvText,
+  debounce,
+  focusHeading,
+  initCopy,
+  initMenus,
+  redraw,
+  rpcFetch,
+  untilDrawn,
+} from './shared.ts';
 import { FakeElement } from './testing.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('csvText', () => {
+  it('starts with a byte order mark, so that a spreadsheet reads umlauts', () => {
+    expect([...new TextEncoder().encode(csvText(['Name'], [['Zürich']]))].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
+  });
 });
 
 describe('rpcFetch', () => {
