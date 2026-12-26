@@ -87,5 +87,26 @@
       "domain": "kucoin.com",
       "tags": ["exchange", "memo-required"]
     }
+  },
+  "scam": {
+    "address": "GDZZPUCFCLGKF5C3LPGSKKOVQSLZHPBCQLOLLMLQUEH4MFDKKV7K3OPR",
+    "account": {
+      "sequence": "159493881119899650",
+      "data": {},
+      "balances": [
+        {
+          "balance": "1.9999801",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "asset_type": "native"
+        }
+      ]
+    },
+    "listing": {
+      "address": "GDZZPUCFCLGKF5C3LPGSKKOVQSLZHPBCQLOLLMLQUEH4MFDKKV7K3OPR",
+      "name": "SCAM",
+      "domain": "hiddenstellar.org",
+      "tags": ["malicious"]
+    }
   }
 }
