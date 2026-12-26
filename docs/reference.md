@@ -305,7 +305,7 @@ A sender looks shared when its last 200 payments show two or more memos used at 
 
 ## Find a deposit
 
-`/deposit.html` takes the source transaction hash of a payment, or the Stellar hash of an arrival that is already in the books. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps. For a transfer through Circle that has arrived on Stellar it lists the burn, Circle's signature, the arrival and what followed, with the times the chains record.
+`/deposit.html` takes the source transaction hash of a payment, or the Stellar hash of an arrival that is already in the books. It also takes a link to either on a testnet explorer and reads only the hash. A transaction that received a refund on a source network is answered with the deposit it sent back, where that can be found. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps. For a transfer through Circle that has arrived on Stellar it lists the burn, Circle's signature, the arrival and what followed, with the times the chains record.
 
 The browser reads each source chain from publicnode and falls back to viem's default public address, with Tenderly between the two for Ethereum Sepolia.
 
