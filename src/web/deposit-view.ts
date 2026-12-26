@@ -28,7 +28,7 @@ export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true
 
 export const readingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Reading the payment.</p>';
 
-export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 64 hex digits, with 0x in front on a source network.</span></div>`;
+export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 64 hex digits, with 0x in front if you did not pay on Stellar.</span></div>`;
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info';
 
@@ -91,23 +91,28 @@ function headline(state: State): [Tone, IconName, string, string] {
             'Waiting at the deposit address',
             `It moves on once the address holds at least ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC.`,
           ]
-        : ['info', 'clock', 'Received at the deposit address', 'It has not been swept yet.'];
+        : ['info', 'clock', 'Received at the deposit address', 'It has not moved on to Stellar yet.'];
     case 'received':
       return [
         'info',
         'info',
         'Received at the deposit address',
-        'This page cannot tell whether it has been swept. Ask the business.',
+        'This page cannot tell whether it has moved on. Ask the business.',
       ];
     case 'stellar-unknown':
       return [
         'info',
         'info',
         'No arrival with this Stellar hash',
-        `For Stellar, this lookup finds only arrivals already in the books. Otherwise it takes source transactions, written with 0x in front, on ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
+        `A Stellar hash works only once the payment has arrived. Or paste the hash from the network you paid on, with 0x in front: ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
       ];
     case 'swept':
-      return ['info', 'clock', 'Swept, on its way to Stellar', 'The sweep is made and has not arrived yet.'];
+      return [
+        'info',
+        'clock',
+        'Moved on, on its way to Stellar',
+        'It has left the deposit address and not arrived yet.',
+      ];
     case 'confirming':
       return ['info', 'clock', 'Confirming on the source network', 'The payment is seen and not yet final.'];
     case 'on-the-way':
@@ -214,9 +219,9 @@ export function stepsHtml(found: Found): string {
     `<div class="steps-of"><h3>Circle's transfer, step by step</h3><ol class="steps">` +
     step(
       'done',
-      `Burned on ${label}`,
+      `Sent from ${label}`,
       ...(burn === undefined
-        ? [burnAt === 'reading' ? stamp(burnAt) : 'Burn transaction not known.']
+        ? [burnAt === 'reading' ? stamp(burnAt) : 'Sending transaction not known.']
         : [stamp(burnAt), txLink(explorer, burn)]),
     ) +
     step('done', 'Signed by Circle', 'Circle publishes no time for this step.', answer) +
@@ -243,7 +248,7 @@ function details(found: Found): string {
   const chain = from && CHAINS[from];
   const source =
     chain && burn !== undefined
-      ? row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, burn))
+      ? row(payment ? 'Onward transaction' : 'Source transaction', txLink(chain.explorer, burn))
       : '';
   const network = row('Source network', chain?.label ?? 'Stellar');
   if (state.kind === 'elsewhere' || state.kind === 'forwarded') return `<dl class="ot">${network}${source}</dl>`;
@@ -256,11 +261,13 @@ function details(found: Found): string {
   return (
     steps +
     '<dl class="ot">' +
-    (amount === undefined ? '' : row(payment ? 'Swept amount' : 'Amount', `${formatUsdc(amount)} USDC`)) +
+    (amount === undefined ? '' : row(payment ? 'Amount moved on' : 'Amount', `${formatUsdc(amount)} USDC`)) +
     network +
     own +
     row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
-    (steps === '' ? row(payment ? 'Swept' : 'Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime))) : '') +
+    (steps === ''
+      ? row(payment ? 'Moved on' : 'Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime)))
+      : '') +
     (paidInto ? row('Paid into', paidInto.kind === 'test' ? 'Test mode treasury' : 'Main treasury') : '') +
     source +
     (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
@@ -286,7 +293,7 @@ function claimHtml({ payer }: Found): string {
     return `<p class="muted">We could not check the paying wallet. Contact the business, or try again.</p>${again('Try again')}`;
   return (
     '<form class="find" id="claim"><h3>This is my payment</h3>' +
-    '<p class="muted">Sign a text message with the wallet that paid. No transaction, no gas, nothing sent to a server.</p>' +
+    '<p class="muted">Sign a text message with the wallet that paid. No transaction, no fee, nothing sent to a server.</p>' +
     '<div class="fld"><label for="customer">Your customer ID</label>' +
     '<input class="mono" id="customer" required inputmode="numeric" pattern="0|[1-9][0-9]{0,19}" autocomplete="off"></div>' +
     '<button class="btn primary" type="submit">Connect wallet and sign</button>' +

@@ -42,7 +42,7 @@ export const EXAMPLE_ID = 443n;
 
 export const SANDBOX_FULL =
   'Test mode already holds five open unmatched deposits, so it cannot take a payment to an unknown customer. ' +
-  'Settle one of them first, or pay a listed customer.';
+  'Settle one of them first, or clear the customer ID to pay a real one.';
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
@@ -53,7 +53,7 @@ export const emptyHtml = (): string =>
   `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
 
 export const SANDBOX_DISABLED =
-  'The Test mode key was disabled or ran out of test XLM. It is off until the operator restores it.';
+  'Test mode cannot send or settle anything right now. The other pages still work. Please try again later.';
 
 const DISABLED_KEY =
   /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
@@ -365,7 +365,7 @@ export function arrivedHtml(
     .filter(({ item, tx }) => item?.status !== 'stray' || (isOpenCard(item) && pinned.get(tx) !== 'settled'));
   const lineOf = ({ payment, item }: (typeof arrived)[number]): string =>
     item?.status === 'stray'
-      ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.`
+      ? `Unmatched: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.`
       : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`;
   const listed = arrived.filter(({ tx }) => tx !== open);
   const held = listed.some(({ item }) => item?.status === 'stray');
@@ -417,7 +417,7 @@ export const pendingHtml = (payment: PendingPayment, now: number, customers: rea
     `${escapeHtml(shortId(txHash))}</a>`;
   const lands =
     outcome === 'paid'
-      ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.`
+      ? `It will be credited to ${escapeHtml(customerName(BigInt(customerId), customers))}.`
       : 'It lands in Test mode unmatched.';
   return (
     `<div class="det pending" data-pending="${escapeHtml(txHash)}" tabindex="-1"><div class="det-h"><div><div class="amt">` +
@@ -676,8 +676,8 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
     return [`Arrival on ${name}`, `Arrival could not be read just now. The refund was sent.${recipient}`];
   if (answer?.kind === 'foreign')
     return [
-      'Refund receive',
-      'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.',
+      'Refund arrival',
+      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
     ];
   if (answer?.kind === 'received')
     return [
@@ -691,7 +691,7 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
     return [
       `Arrival on ${name}`,
       leg.checked === true
-        ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
+        ? `Later than the usual 5 minutes. We retry every minute, so check back shortly. ` +
           `The Stellar transaction shows the refund was sent.${recipient}`
         : 'Checking arrival',
     ];

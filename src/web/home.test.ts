@@ -484,7 +484,7 @@ describe('home page', () => {
     expect(html).toContain('1 payment from other networks, 1 delayed');
     expect(html).toContain('<b>Ethereum Sepolia delayed 1 h 9 min.</b>');
     expect(html).not.toContain('<div class="res warn fault" role="status">');
-    expect(html).toContain('Usually clears in 30 min.');
+    expect(html).toContain('Most take under 30 min. Check yours in Find a deposit.');
     expect(html).toContain('>6.50');
     expect(html).toContain('for Customer 7 is waiting.');
   });
@@ -590,7 +590,7 @@ describe('home page', () => {
     const off = homeHtml({ rows, transit: undefined, now: NOW, period: '7d', offline: false, chain: on(8_500_000n) });
     expect(off).not.toContain('Matches the balance');
     expect(off).toContain(
-      'Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.',
+      'Our records show <span title="1.00">1.00</span> USDC, Stellar holds <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.',
     );
     expect(
       homeHtml({
@@ -766,7 +766,9 @@ describe('home page', () => {
   it('states the problem and the answer first, with one main action and quiet links', () => {
     const html = introHtml(true);
     expect(html).toContain('typed 443 instead of 43');
-    expect(html).toContain('one memo digit too many');
+    expect(html).toContain(
+      'It happens with real money too: a payment to an exchange with one digit too many in its customer number',
+    );
     expect(html).toContain('/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28"');
     expect(html).toContain('came back 35 hours later</a>.');
     expect(html).toContain('suggests a credit only on strong evidence.');

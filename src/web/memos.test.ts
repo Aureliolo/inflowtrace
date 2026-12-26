@@ -278,7 +278,7 @@ describe('checking an account again', () => {
     await shows('Done. 0 deposits read');
     answer.status = 429;
     submit();
-    await shows('Horizon is busy.');
+    await shows("Stellar's server is busy.");
     click('memoExample', EXAMPLES[0][1]);
     expect(byId('memo-status').textContent).toContain('Done. 0 deposits read');
   });
@@ -306,10 +306,10 @@ describe('checking an account again', () => {
     await shows('Done. 1 deposit read');
     answer.status = 429;
     submit();
-    await shows('Horizon is busy.');
+    await shows("Stellar's server is busy.");
     expect(byId('memo-status').textContent).toContain('Showing the result read at');
     expect(byId('memo-body').innerHTML).not.toContain('role="alert"');
-    expect(byId('memo-said').textContent).toBe(`Horizon is busy. ${byId('memo-status').textContent}`);
+    expect(byId('memo-said').textContent).toBe(`Stellar's server is busy. ${byId('memo-status').textContent}`);
     expect(byId('memo-body').innerHTML).toContain('Not checked');
   });
 
@@ -320,14 +320,14 @@ describe('checking an account again', () => {
     await shows('Done. 0 deposits read');
     answer.status = 429;
     submit();
-    await shows('Horizon is busy.');
+    await shows("Stellar's server is busy.");
     expect(byId('memo-body').innerHTML).toContain('No XLM or USDC deposits');
     answer.status = 200;
     const before = answer.asked;
     click('memoRetry');
     await vi.waitFor(async () => {
       await vi.advanceTimersByTimeAsync(5000);
-      expect(byId('memo-body').innerHTML).not.toContain('Horizon is busy.');
+      expect(byId('memo-body').innerHTML).not.toContain("Stellar's server is busy.");
     });
     expect(answer.asked).toBeGreaterThan(before);
   });

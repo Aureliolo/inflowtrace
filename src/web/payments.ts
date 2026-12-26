@@ -190,7 +190,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
   const owner = who(settled.customerId ?? namedId(deposit), customers);
   const id = owner.customerId === undefined ? '' : ` to customer ID ${String(owner.customerId)}`;
-  const why = `Matched by hand${id} after review.`;
+  const why = `Credited${id} after review.`;
   if (settled.kind === 'credit') {
     return [
       {
@@ -373,7 +373,7 @@ export const dayOf = (time: number): string =>
   new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 export const asOfHtml = (time: number | undefined): string =>
   time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`;
-const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
+const IN_TRANSIT_UNKNOWN = 'Could not read payments in transit. Reload to try again.';
 
 interface Movement {
   row: PaymentRow;

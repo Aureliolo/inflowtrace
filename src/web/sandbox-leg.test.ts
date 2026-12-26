@@ -92,7 +92,7 @@ describe('the refund legs on a settled sandbox card', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1801);
     expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('Arriving on Ethereum Sepolia');
     expect(html).toContain(
-      'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ' +
+      'Later than the usual 5 minutes. We retry every minute, so check back shortly. ' +
         'The Stellar transaction shows the refund was sent.',
     );
     expect(html).not.toContain('>Delayed</span>');
@@ -148,7 +148,9 @@ describe('the refund legs on a settled sandbox card', () => {
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });
-    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain('The relayer did not complete it');
+    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain(
+      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
+    );
     expect(legWaiting({ ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toBe(false);
   });
 });

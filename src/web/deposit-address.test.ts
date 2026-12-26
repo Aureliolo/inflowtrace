@@ -75,18 +75,23 @@ describe('a plain transfer', () => {
     const html = await shown(reads(on(swept())));
     expect(html).toContain('Arrived on Stellar');
     expect(html).toContain('was swept');
+    expect(html).toContain('Sent from Ethereum Sepolia');
+    expect(html).toContain('Onward transaction');
+    expect(html).toContain('Amount moved on');
     expect(html).toContain('Your amount</dt><dd>2.00 USDC');
     expect(html).toContain(`sepolia.etherscan.io/tx/${SWEEP}`);
     expect(html).not.toContain('customer ID 43');
   });
 
   it('says swept while Circle does not know the sweep yet', async () => {
-    expect(await shown(reads(on(swept()), false))).toContain('Swept, on its way to Stellar');
+    const html = await shown(reads(on(swept()), false));
+    expect(html).toContain('Moved on, on its way to Stellar');
+    expect(html).toContain('It has left the deposit address and not arrived yet.');
   });
 
   it('says received and not swept yet', async () => {
     const html = await shown(reads(on(source())));
-    expect(html).toContain('It has not been swept yet.');
+    expect(html).toContain('It has not moved on to Stellar yet.');
     expect(html).toContain('Check again');
     expect(html).not.toContain(ADDRESS);
   });
@@ -97,19 +102,19 @@ describe('a plain transfer', () => {
 
   it('does not take an earlier send out of the address for the sweep', async () => {
     const earlier = source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 100n, index: 1 }]) });
-    expect(await shown(reads(on(earlier)))).toContain('It has not been swept yet.');
+    expect(await shown(reads(on(earlier)))).toContain('It has not moved on to Stellar yet.');
   });
 
   it('does not guess when the reads do not reach the head', async () => {
     const sent = vi.fn(() => Promise.resolve([]));
     const html = await shown(reads(on(source({ head: () => Promise.resolve(1_000_000n), sent }))));
-    expect(html).toContain('cannot tell whether it has been swept');
+    expect(html).toContain('cannot tell whether it has moved on');
     expect(sent).toHaveBeenCalledTimes(10);
   });
 
   it('does not guess when the address holds less and no sweep is found', async () => {
     const html = await shown(reads(on(source({ balance: () => Promise.resolve(0n) }))));
-    expect(html).toContain('cannot tell whether it has been swept');
+    expect(html).toContain('cannot tell whether it has moved on');
   });
 
   it('says so when a transaction moved no USDC', async () => {

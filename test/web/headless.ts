@@ -434,7 +434,9 @@ try {
   await desk.evaluate(() => {
     document
       .getElementById('wallet-status')
-      ?.replaceChildren(`The Varial account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`);
+      ?.replaceChildren(
+        `The Varial account ${'GB6RFYBG'.repeat(7)} is not a listed approver. You can look but not approve.`,
+      );
   });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
@@ -956,7 +958,7 @@ try {
   await desk.evaluate(() => {
     document
       .getElementById('wallet-status')
-      ?.replaceChildren('Varial (formerly Freighter) was not found in this browser. This desk only reads.');
+      ?.replaceChildren('Varial (formerly Freighter) was not found in this browser. You can look but not approve.');
   });
   const after = await Promise.all([box('.top .search'), box('.top'), box('#wallet-status')]);
   if (
@@ -1135,7 +1137,7 @@ try {
     .catch(() => {
       problems.push('desk: a read that fails after a live load shows no offline notice.');
     });
-  if (!(await slow.locator('#payments-body .recon').textContent())?.includes('In transit unknown'))
+  if (!(await slow.locator('#payments-body .recon').textContent())?.includes('Could not read payments in transit'))
     problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if (
     (await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 ||

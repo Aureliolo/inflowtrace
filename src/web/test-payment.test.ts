@@ -92,8 +92,8 @@ describe('testPaymentHint', () => {
   it('names a bad ID or an unknown customer, and nothing for a listed one', () => {
     expect(testPaymentHint(888n, true)).toBe(NO_SUCH_CUSTOMER);
     expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
-    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Lands paid for Alice Ltd.');
-    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it uses customer ID 7 and lands paid.');
+    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Credited to Alice Ltd.');
+    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it uses customer ID 7 and is credited.');
   });
 });
 
@@ -109,7 +109,7 @@ describe('the test payment answer', () => {
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
     expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
     expect(html).toContain('arrives in about 2 minutes, at least 1.00 USDC');
-    expect(html).toContain('lands paid for customer 7');
+    expect(html).toContain('will be credited to customer 7');
   });
 
   it('sends no id when none is named and says it lands as a stray', async () => {
@@ -185,6 +185,7 @@ describe('the test payment answer', () => {
     expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(
       `<span class="bad">${SANDBOX_FULL}</span>`,
     );
+    expect(SANDBOX_FULL).toContain('Settle one of them first, or clear the customer ID to pay a real one.');
   });
 
   it('defaults to a customer the sandbox never issued, so the payment lands unmatched', () => {
