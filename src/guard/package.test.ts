@@ -10,6 +10,12 @@ const scratch = join(dist, 'package-test');
 const doc = readFileSync(join(root, 'docs', 'guard.md'), 'utf8');
 const blocks = [...doc.matchAll(/```(?:ts|js)\n([\s\S]*?)```/gu)].map(([, code = '']) => code);
 const [example = '', lookup = '', burn = '', attest = ''] = blocks;
+const withdrawal =
+  /## Check a withdrawal[\s\S]*?```js\n([\s\S]*?)```/u.exec(
+    readFileSync(join(root, 'docs', 'reference.md'), 'utf8'),
+  )?.[1] ?? '';
+const recorded = join(root, 'test', 'fixtures', 'withdrawal', 'mainnet.json');
+const kraken = 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM';
 const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
 const muxed = encodeMuxedAccountToAddress(encodeMuxedAccount(account, '43'));
 
@@ -68,7 +74,7 @@ function run(source: string, ...args: string[]): string {
   return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8' }).trim();
 }
 
-describe('the guard as a package', () => {
+describe('the guard and the memo checks as a package', () => {
   beforeAll(() => {
     mkdirSync(scratch, { recursive: true });
   });
@@ -190,7 +196,29 @@ console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' +
     expect(bare.filter((name) => name.startsWith('viem'))).toEqual([]);
   });
 
-  it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {
+  it('runs the withdrawal example of docs/reference.md against recorded answers', () => {
+    expect(withdrawal).toContain("from 'inflowtrace/memos'");
+    const stub = `
+import { readFileSync } from 'node:fs';
+const { kraken } = JSON.parse(readFileSync(${JSON.stringify(recorded)}, 'utf8'));
+globalThis.fetch = async (url) => Response.json(String(url).includes('stellar.expert') ? kraken.listing : kraken.account);
+`;
+    expect(run(stub + withdrawal, kraken, '7')).toBe('send');
+    expect(run(stub + withdrawal, kraken).split('\n')).toEqual([expect.stringMatching(/^MEMO_REQUIRED /u), 'hold']);
+  });
+
+  it('checks a refund when imported as inflowtrace/memos, and refuses bad input before any read', () => {
+    const source = `
+import { checkSendBack } from 'inflowtrace/memos';
+globalThis.fetch = async () => new Response('{}', { status: 404 });
+const found = await checkSendBack({ account: process.argv[2], hash: 'ab'.repeat(32) }, { network: 'testnet' });
+const bad = await checkSendBack({ account: 'G', hash: 'ab' }).catch((error) => error.name);
+console.log(found.code, bad);
+`;
+    expect(run(source, account)).toBe('unread TypeError');
+  });
+
+  it('exposes only the guard and memos subpaths, so the CLI and web app stay out of reach', () => {
     const source = "import('inflowtrace/guard').then(() => import('inflowtrace')).catch((e) => console.log(e.code));";
     expect(run(source)).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
   });

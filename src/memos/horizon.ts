@@ -16,6 +16,23 @@ export interface HorizonIo {
   say: (line: string) => void;
 }
 
+export interface NetIo {
+  fetch?: GetFetch;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface Listing {
+  name: string;
+  tags?: string[];
+}
+
+const NET_WAITS_MS = [1000, 3000];
+const TIMEOUT_MS = 10_000;
+
+export const limit = <T extends object>(init: T): T => ({ ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+
+export const netFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+
 export const NETWORKS = {
   public: {
     url: 'https://horizon.stellar.org',
@@ -208,6 +225,34 @@ export function horizon(
     records(`/transactions/${hash}/payments?limit=${String(PAGE)}&join=transactions`);
 
   return { cursorAt, deposits, account, recent, paymentsIn };
+}
+
+export function netLedger(network: Network, { fetch: fetchFn = netFetch, sleep }: NetIo = {}) {
+  const io: HorizonIo = {
+    fetch: (url, init) => fetchFn(url, limit(init)),
+    now: () => new Date(),
+    sleep: sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    say: () => undefined,
+  };
+  return { io, ledger: horizon(network, io, { waitsMs: NET_WAITS_MS }) };
+}
+
+export async function listingOf(fetch: GetFetch, directory: string, id: string): Promise<Listing | undefined> {
+  const response = await fetch(directory + id, { method: 'GET', headers: {} });
+  if (response.status === 404) return undefined;
+  const body = response.ok ? ((await response.json()) as Listing | null) : null;
+  if (body === null) throw new Error('StellarExpert did not answer.');
+  return body;
+}
+
+export const asksForMemo = ({ data }: AccountRecord): boolean => data['config.memo_required'] === btoa('1');
+
+export function usdcLine({ balances }: AccountRecord, network: Network) {
+  const line = balances.find((b) => b.asset_code === 'USDC' && b.asset_issuer === network.usdcIssuer);
+  if (line === undefined) return undefined;
+  const units = (value = ''): bigint => parseUnits(value, STELLAR_DECIMALS);
+  const room = units(line.limit) - units(line.balance) - units(line.buying_liabilities);
+  return { authorized: line.is_authorized === true, room };
 }
 
 interface ReadOptions {
