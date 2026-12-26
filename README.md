@@ -72,7 +72,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 
 ## What it does
 
-- **Guard.** Circle's CCTP burns USDC on one chain and mints it on another. The guard checks that burn before anything is sent. It refuses a recipient, or a `destinationCaller` (the one address allowed to finish the transfer), that would strand the mint. It also refuses bad hook data, an ID not on your list, a wrong domain, amount or fee and, on testnet, a wrong token. With `--live` it also refuses an account that is missing or cannot take the USDC. Use it from the command line or [in your own sender](docs/guard.md).
+- **Guard.** Circle's CCTP burns USDC on one chain and mints it on another. The guard checks that burn before anything is sent. It refuses a recipient, or a `destinationCaller` (the one address allowed to finish the transfer), that would strand the mint. It also refuses bad hook data, an ID not on your list, a wrong domain, amount or fee and, on testnet, a wrong token. With `--live` it also refuses an account that is missing or cannot take the USDC.
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed contract address (CAP-84), the W address. Each customer ID also has [an address on each of the five EVM testnets](docs/reference.md#deposit-addresses-on-the-evm-testnets) that takes a plain transfer.
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
@@ -85,6 +85,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 1. **See what is missing, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>` lists the deposits with no memo.
 2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. The guard checks that number against your list before any money moves. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
 3. **Settle on chain, on testnet for now.** From a clone, [these steps](docs/reference.md#your-own-pair) deploy your own treasury and receiver. [Webhooks](docs/webhooks.md) tell your system about each event.
+4. **Check a withdrawal before you send it.** `memos --before-sending <address>` refuses a missing memo or trustline, on mainnet today. [Or call it from your code](docs/reference.md#check-a-withdrawal).
 
 ## How to run and test
 
@@ -103,11 +104,11 @@ rustup toolchain install stable --profile minimal --component rustfmt --componen
 cargo install cargo-shear
 ```
 
-Every command: [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check: [docs/deployment.md](docs/deployment.md).
+Every command: [docs/reference.md](docs/reference.md). Testnet ids and recorded cases: [docs/deployment.md](docs/deployment.md).
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. Run separately, `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. `npm run check:web` loads the pages in a headless browser with an axe-core audit.
 
 A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
 
@@ -181,7 +182,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 - There is no mainnet deployment. Only Missing memos, `memos` and `guard check --live` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP. For a missing memo at another account, such as the 114, at most it names a likely owner and checks a refund.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck.
-- The hosted relayer reads the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and 2 to 5 hours on the other three. Per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
+- The hosted relayer reads the last 150 blocks of Ethereum Sepolia, the last 9,000 blocks of Base Sepolia and 2 to 5 hours on the other three. Per chain it takes only the 10 newest burns of at least 1 USDC. Any other burn needs `inflowtrace relay` ([commands](docs/reference.md#commands)).
 - The main treasury's admin cannot settle an unmatched deposit with its own key, but it can list approvers who can. Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
 
 ## How AI was used
