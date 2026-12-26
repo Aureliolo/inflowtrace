@@ -323,21 +323,17 @@ describe('redraw', () => {
     expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
   });
 
-  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', (name) => {
+  const keepsItsControl = (name: string): void => {
     const at = (value: string): string => `<button type="button" ${name}="${value}"></button>`;
     draw(at('old'));
     by(name, 'old')?.focus();
     draw(at('new') + at('old'));
     expect(page.activeElement?.getAttribute(name)).toBe('old');
-  });
+  };
 
-  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', (name) => {
-    const at = (tx: string): string => `<button type="button" ${name}="${tx}"></button>`;
-    draw(at('old'));
-    by(name, 'old')?.focus();
-    draw(at('new') + at('old'));
-    expect(page.activeElement?.getAttribute(name)).toBe('old');
-  });
+  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', keepsItsControl);
+
+  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', keepsItsControl);
 
   it('puts the focus on the next heading, and keeps it there over a redraw', () => {
     const html = '<section aria-label="Inflow"><h2></h2></section>';

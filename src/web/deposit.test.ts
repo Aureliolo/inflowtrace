@@ -98,6 +98,12 @@ const scanned = (...deposits: Deposit[]): void => {
   settledOnChain(new Map(), ...deposits);
 };
 
+function scannedWithBurn(paid: Deposit): void {
+  const { chain } = paid;
+  if (!chain?.cctp) throw new Error('no CCTP record');
+  scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });
+}
+
 function settledOnChain(settlements: ScanResult['settlements'], ...deposits: Deposit[]): void {
   vi.mocked(scan).mockResolvedValue({
     deposits: deposits as ScannedDeposit[],
@@ -643,9 +649,7 @@ describe("Circle's transfer, step by step", () => {
 
   it('shows a Stellar hash result before it reads the source network', async () => {
     const paid = deposit(43n);
-    const { chain } = paid;
-    if (!chain?.cctp) throw new Error('no CCTP record');
-    scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });
+    scannedWithBurn(paid);
     const sourceTime = vi.fn<Reads['sourceTime']>(() => Promise.resolve(BURNED));
     const found = await lookUp({ ...clocked(), sourceTime }, config, paid.txHash, []);
     expect(sourceTime).not.toHaveBeenCalled();
@@ -669,9 +673,7 @@ describe("Circle's transfer, step by step", () => {
     const paid = deposit(43n);
     scanned(paid);
     expect(await steps(clocked(), [], paid.txHash)).toContain('Sending transaction not known.');
-    const { chain } = paid;
-    if (!chain?.cctp) throw new Error('no CCTP record');
-    scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });
+    scannedWithBurn(paid);
     expect(times(await steps(clocked(), [], paid.txHash))).toEqual([BURNED, ARRIVED].map(at));
   });
 
