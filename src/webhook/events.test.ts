@@ -107,6 +107,8 @@ describe('the events of a desk', () => {
         secondApprovalNeeded: 'true',
       },
     });
+    const values = events.flatMap((e) => Object.values(e.data));
+    expect(values.every((value) => typeof value === 'string')).toBe(true);
     const again = eventsOf([{ ...item, deposit: { ...item.deposit, decisions: [{ ...decision, ledger: 2 }] } }]);
     expect(again[1]?.id).not.toBe(events[1]?.id);
   });

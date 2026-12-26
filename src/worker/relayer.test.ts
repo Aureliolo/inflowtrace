@@ -1172,7 +1172,23 @@ describe('the webhook routes and step', () => {
     log.mockRestore();
   });
 
-  it('skips delivery when no sandbox is recorded', async () => {
+  it('delivers the main pair events without a sandbox once endpoints are set', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const events = vi.fn(() => Promise.resolve([]));
+    await runScheduled(
+      { ...withGate(), WEBHOOK_URLS: 'https://hooks.example/a' },
+      0,
+      main(),
+      () => Promise.resolve(),
+      () => fakeRefill({}),
+      noExpiry,
+      () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
+    );
+    expect(events).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('skips delivery when neither a sandbox nor an endpoint is there', async () => {
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(
       withGate(),

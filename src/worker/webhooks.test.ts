@@ -542,6 +542,13 @@ describe('the live webhook step and the main treasury', () => {
     expect(sent).toEqual(['https://hooks.example/a']);
   });
 
+  it('has only the operator endpoints when no sandbox is recorded', () => {
+    const deployments = { ...config.deployments };
+    delete deployments.sandbox;
+    const live = liveWebhooks(operator, namespace(), strays, { ...config, deployments }, rpc);
+    expect(live.targets.map((t) => t.key)).toEqual(['https://hooks.example/a']);
+  });
+
   it('adds the source transaction to a Test mode deposit', async () => {
     const gates = namespace();
     const burnTx = `0x${'b'.repeat(64)}`;
