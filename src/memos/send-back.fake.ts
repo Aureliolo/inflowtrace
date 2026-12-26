@@ -16,6 +16,7 @@ export interface Sent {
   muxed?: string;
   asset?: 'USDC';
   tx?: string;
+  type?: 'invoke_host_function' | 'account_merge';
 }
 
 export const DEPOSIT: Sent = { tx: HASH };
@@ -30,12 +31,13 @@ export interface World {
   sent: Sent[];
   accounts: Partial<Record<string, AccountRecord>>;
   directory: { status: number; body: object | null };
+  pooledListing?: { status: number; body: object };
   failing: { part: string; status: number } | undefined;
 }
 
 function operation(sent: Sent, index: number): Operation {
-  const { from = SENDER, to = POOL, amount = '5.0000000', day = 20, memo, memoType, muxed, asset, tx } = sent;
-  return {
+  const { from = SENDER, to = POOL, amount = '5.0000000', day = 20, memo, memoType, muxed, asset, tx, type } = sent;
+  const made: Operation = {
     paging_token: String((BigInt(day) << 32n) + BigInt(index)),
     type: 'payment',
     transaction_successful: true,
@@ -53,6 +55,10 @@ function operation(sent: Sent, index: number): Operation {
       ...(memo !== undefined && { memo }),
     },
   };
+  if (type === undefined) return made;
+  const { paging_token, transaction_successful, created_at, transaction_hash, transaction } = made;
+  const moved = type === 'account_merge' ? { account: from, into: to } : { asset_balance_changes: [{ to }] };
+  return { paging_token, type, transaction_successful, created_at, transaction_hash, transaction, ...moved };
 }
 
 export const answer = (body: unknown, status = 200) =>
@@ -87,7 +93,10 @@ export function fakeWorld(changes: Partial<World> = {}) {
       return answer({}, world.failing.status);
     }
     const { hostname, pathname, searchParams } = new URL(url);
-    if (hostname === 'api.stellar.expert') return answer(world.directory.body, world.directory.status);
+    if (hostname === 'api.stellar.expert') {
+      const listed = (pathname.endsWith(POOL) ? world.pooledListing : undefined) ?? world.directory;
+      return answer(listed.body, listed.status);
+    }
     const [, root, id = '', part] = pathname.split('/');
     const ops = world.sent.map(operation);
     if (root === 'transactions') return found(ops.filter((op) => op.transaction_hash === id));

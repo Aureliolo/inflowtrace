@@ -23,9 +23,13 @@ export function readSender(ledger: Ledger, account: string, deposit: Payment): P
 }
 
 export function unlessNewMemos(found: Owner, { transactions: { size }, memos: distinct }: History): Owner {
+  if (size < ENOUGH_DEPOSITS || (size - distinct.size) * 10 >= size) return found;
+  return overBar(found);
+}
+
+export function overBar(found: Owner): Owner {
   const { answer, earlier, memos, historyCutOffAt } = found;
   if (answer !== 'possible' || earlier >= STEADY_FROM) return found;
-  if (size < ENOUGH_DEPOSITS || (size - distinct.size) * 10 >= size) return found;
   return { answer: 'unnamed', earlier, memos, ...(historyCutOffAt !== undefined && { historyCutOffAt }) };
 }
 
