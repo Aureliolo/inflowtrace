@@ -96,6 +96,8 @@ describe('DepositFactory', () => {
     await usdc.write.mint([address, MIN_AMOUNT - 1n]);
     await assert.rejects(sweep(9n), /BelowMinimum/);
     assert.equal(await client.getCode({ address }), undefined);
+    await usdc.write.mint([address, 1n]);
+    assert.equal((await sweep(9n))[0]?.amount, MIN_AMOUNT);
   });
 
   it('refuses a fee limit above the cap and accepts the cap', async () => {
@@ -127,6 +129,14 @@ describe('DepositFactory', () => {
         10n,
         MIN_AMOUNT,
       ]),
+      /ZeroSetting/,
+    );
+    await assert.rejects(
+      viem.deployContract('DepositFactory', [usdc.address, zeroAddress, STELLAR_DOMAIN, RECEIVER, 10n, MIN_AMOUNT]),
+      /ZeroSetting/,
+    );
+    await assert.rejects(
+      viem.deployContract('DepositFactory', [usdc.address, messenger.address, STELLAR_DOMAIN, RECEIVER, 10n, 0n]),
       /ZeroSetting/,
     );
   });
