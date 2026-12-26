@@ -230,7 +230,22 @@ export function mergeDeposits(recorded: readonly Deposit[], live: readonly Depos
   return [...recorded.filter((d) => !seen.has(keyOf(d))), ...live];
 }
 
-const parsed = (json: string): unknown => JSON.parse(json.replace(/^\u{FEFF}/u, ''));
+export function parsed(json: string): unknown {
+  const body = json.replace(/^\u{FEFF}/u, '');
+  if (body.startsWith('\u{FFFD}') || body.includes('\0'))
+    throw new Error('The file is not UTF-8 text, perhaps UTF-16. Save it again as UTF-8.');
+  if (body.trim() === '') throw new Error('The file is empty.');
+  try {
+    return JSON.parse(body);
+  } catch (error) {
+    throw new Error('The file is not valid JSON. It may be cut short or damaged.', { cause: error });
+  }
+}
+
+export function readAs<T>(read: (path: string) => string, path: string, parse: (source: string) => T): T {
+  const source = read(path);
+  return named(path, () => parse(source));
+}
 
 export function parseDeposits(json: string): Deposit[] {
   return list(parsed(json), 'The deposits file').map(deposit);

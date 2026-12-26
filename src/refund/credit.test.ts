@@ -28,6 +28,7 @@ describe('inflowtrace credit', () => {
     const result = await run();
     expect(result.code).toBe(0);
     expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(result.out).toContain('The second approver signs the same choice with inflowtrace approve');
     expect(result.out).toContain('c'.repeat(64));
     expect(result.out).not.toContain('Credited');
   });

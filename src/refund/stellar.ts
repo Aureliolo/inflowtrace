@@ -20,8 +20,10 @@ export const sentOf = ({ hash, value }: { hash: string; value: unknown }): Sent 
 
 export const RECORDED = 'Approval recorded. A second approver must make the same choice.';
 
-export const recordedText = (label: string, hash: string): string =>
-  `${RECORDED}\n  ${label}: ${hash} ${STELLAR_EXPLORER}${hash}`;
+export const SECOND_SIGNS = 'signs the same choice with inflowtrace approve, then runs this same command';
+
+export const recordedText = (label: string, hash: string, next: string): string =>
+  `${RECORDED}\n  The second approver ${next} with their own STELLAR_SECRET_KEY.\n  ${label}: ${hash} ${STELLAR_EXPLORER}${hash}`;
 
 export interface Settler {
   settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<Sent>;

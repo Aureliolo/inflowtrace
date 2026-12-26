@@ -4,7 +4,7 @@ import { formatExact } from '../recovery/format.ts';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import type { CliResult } from '../result.ts';
 import { openApproved } from './refund.ts';
-import { plainSettleError, recordedText, sentLine, type Settler } from './stellar.ts';
+import { plainSettleError, SECOND_SIGNS, recordedText, sentLine, type Settler } from './stellar.ts';
 
 export const CREDIT_USAGE =
   'inflowtrace credit <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--deployments <file>]';
@@ -34,7 +34,7 @@ export async function runCredit(args: string[], read: (path: string) => string, 
       .settleCredit(arrival.sourceDomain, arrival.nonce, customerId, (h) => {
         signed = h;
       });
-    if (!settled) return { code: 0, out: recordedText('Settle transaction', hash) };
+    if (!settled) return { code: 0, out: recordedText('Settle transaction', hash, SECOND_SIGNS) };
     return {
       code: 0,
       out: `Credited ${formatExact(decision.amount)} USDC of deposit ${decision.txHash} to customer ${String(customerId)} on chain.\n  Settle transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,

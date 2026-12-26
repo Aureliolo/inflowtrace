@@ -18,6 +18,14 @@ export const watchRpcName = (chain: ChainName): string => `EVM_RPC_URL_${chain.t
 export const watchRpc = (env: Record<string, string | undefined>, chain: ChainName): string =>
   setting(env, watchRpcName(chain)) ?? CHAINS[chain].rpc;
 
+function signerOf(secret: string): Keypair {
+  try {
+    return Keypair.fromSecret(secret);
+  } catch (error) {
+    throw new Error('STELLAR_SECRET_KEY is not a Stellar secret key (S...).', { cause: error });
+  }
+}
+
 export function stellarAccess(
   env: Record<string, string | undefined>,
   secret: () => string,
@@ -25,7 +33,7 @@ export function stellarAccess(
   let signer: Keypair | undefined;
   return () => ({
     server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
-    signer: (signer ??= Keypair.fromSecret(secret())),
+    signer: (signer ??= signerOf(secret())),
     networkPassphrase: Networks.TESTNET,
   });
 }
