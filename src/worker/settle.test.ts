@@ -24,10 +24,11 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const clock = { now: Date.UTC(2026, 11, 20) };
   const lock = new SendLock(memoryStorage(), () => clock.now);
   const visitors = new SendLock(memoryStorage(), () => clock.now);
+  const allow = vi.fn<SettleConfig['allow']>(() => Promise.resolve(over.allowed ?? true));
   const config: SettleConfig = {
     treasury: TREASURY,
     issued: ['7', '43'],
-    allow: () => Promise.resolve(over.allowed ?? true),
+    allow,
     lock,
     visitors,
   };
@@ -41,7 +42,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
       { strays, reread, settler },
       config,
     );
-  return { ask, strays, reread, settler, settleRefund, settleCredit, clock, lock, visitors, config };
+  return { ask, strays, reread, settler, settleRefund, settleCredit, clock, lock, visitors, config, allow };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
@@ -263,6 +264,12 @@ describe('the settle route', () => {
     answer?.();
     expect((await slow).status).toBe(429);
     expect(run.settleRefund).toHaveBeenCalledTimes(8);
+  });
+
+  it('limits each visitor on their own address', async () => {
+    const run = setup();
+    await run.ask(refund, { 'cf-connecting-ip': '203.0.113.9' });
+    expect(run.allow).toHaveBeenCalledWith('203.0.113.9');
   });
 
   it('keeps the settlement alive if the visitor leaves', async () => {
