@@ -58,16 +58,16 @@ describe('receiveOnEvm', () => {
 
   it('throws when the receive reverts', async () => {
     await expect(
-      receiveOnEvm('base-sepolia', '0x01', '0x02', {
+      receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
         env: { EVM_PRIVATE_KEY: KEY },
         transport: fakeChain('0x0').transport,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('reverted');
   });
 
   it('says the receive may have been sent when its receipt cannot be read', async () => {
     await expect(
-      receiveOnEvm('base-sepolia', '0x01', '0x02', {
+      receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
         env: { EVM_PRIVATE_KEY: KEY },
         transport: fakeChain('0x1', false).transport,
       }),
@@ -78,7 +78,7 @@ describe('receiveOnEvm', () => {
     ['eth_sendRawTransaction', true],
     ['eth_estimateGas', false],
   ])('says the receive may have been sent only when the send itself fails (%s)', async (method, maybe) => {
-    const failed = await receiveOnEvm('base-sepolia', '0x01', '0x02', {
+    const failed = await receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
       env: { EVM_PRIVATE_KEY: KEY },
       transport: fakeChain('0x1', true, method).transport,
     }).catch((error: unknown) => error);
