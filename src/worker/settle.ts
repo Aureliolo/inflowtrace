@@ -188,6 +188,8 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
   const work = sendCounted(config, visitor, count, async () => {
     const now = await deps.reread(item);
+    if (now.deposit.approvalsUnread)
+      return refuse(503, 'The approvals could not be read, so nothing was signed. Try again later.');
     if (!mayChoose(now, settler.approver, action))
       return refuse(
         409,

@@ -138,6 +138,16 @@ describe('the settle route', () => {
     expect(await run.visitors.visits('settle:unknown')).toBe(0);
   });
 
+  it('refuses when the approvals cannot be read again, and signs and counts nothing', async () => {
+    const run = setup();
+    run.reread.mockResolvedValueOnce({ ...open, deposit: { ...open.deposit, approvalsUnread: true } });
+    const response = await run.ask(refund);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('Try again later') as string });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+    expect(await run.visitors.visits('settle:unknown')).toBe(0);
+  });
+
   it.each([
     ['the choice another approver holds, when the two differ', holding(['ann', '7'], ['ben'])],
     ['the choice of another approver', holding(['ben'])],
