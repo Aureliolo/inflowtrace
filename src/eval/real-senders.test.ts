@@ -24,5 +24,5 @@ describe('steady sender measurement on real deposits', () => {
       { right: 807, wrong: 2 },
       { right: 305, wrong: 1 },
     ]);
-  }, 60_000);
+  });
 });
