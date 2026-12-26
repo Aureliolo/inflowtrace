@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { detailId, paymentRows } from './payments.ts';
 import { mountSearch, opensSearch, stepOption, suggestHtml, suggestions, type Page } from './search-suggest.ts';
 import { FakeElement, config, stray } from './testing.ts';
@@ -153,10 +153,6 @@ describe('the search box', () => {
     const key = (name: string) => box.fire('keydown', { key: name });
     return { box, list, page, picks, search, setSearching, submit, show, type, key };
   }
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   it('chooses an answer with the arrows and Enter, and empties the filters in place for a payment', () => {
     const { box, list, picks, show, type, key } = mounted();

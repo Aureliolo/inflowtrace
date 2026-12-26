@@ -1,11 +1,11 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Account, Keypair, rpc, type Transaction } from '@stellar/stellar-sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { SANDBOX_DISABLED } from '../web/sandbox-model.ts';
 import { stray } from '../web/testing.ts';
-import { FailedError, RejectedError } from '../relayer/stellar.ts';
+import { FailedError, PlainError, RejectedError } from '../relayer/stellar.ts';
 import { SendLock } from './send-lock.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
 import { memoryStorage } from './testing.ts';
@@ -24,10 +24,11 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const clock = { now: Date.UTC(2026, 11, 20) };
   const lock = new SendLock(memoryStorage(), () => clock.now);
   const visitors = new SendLock(memoryStorage(), () => clock.now);
+  const allow = vi.fn<SettleConfig['allow']>(() => Promise.resolve(over.allowed ?? true));
   const config: SettleConfig = {
     treasury: TREASURY,
     issued: ['7', '43'],
-    allow: () => Promise.resolve(over.allowed ?? true),
+    allow,
     lock,
     visitors,
   };
@@ -41,7 +42,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
       { strays, reread, settler },
       config,
     );
-  return { ask, strays, reread, settler, settleRefund, settleCredit, clock, lock, visitors, config };
+  return { ask, strays, reread, settler, settleRefund, settleCredit, clock, lock, visitors, config, allow };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
@@ -265,6 +266,12 @@ describe('the settle route', () => {
     expect(run.settleRefund).toHaveBeenCalledTimes(8);
   });
 
+  it('limits each visitor on their own address', async () => {
+    const run = setup();
+    await run.ask(refund, { 'cf-connecting-ip': '203.0.113.9' });
+    expect(run.allow).toHaveBeenCalledWith('203.0.113.9');
+  });
+
   it('keeps the settlement alive if the visitor leaves', async () => {
     const run = setup();
     const keepAlive = vi.fn<(work: Promise<unknown>) => void>();
@@ -336,15 +343,27 @@ describe('the settle route', () => {
   it.each([
     [
       'an unknown error',
-      'fetch failed at https://rpc.example/key',
+      new Error('fetch failed at https://rpc.example/key'),
+      'failed',
       'The Stellar network gave an error. Try again later.',
     ],
-    ['a known refusal', 'Error(Contract, #3)', 'The treasury refused: the arrival was already settled.'],
-    ['a disabled key', 'Account not found: GABC', SANDBOX_DISABLED],
-  ])('answers %s in a fixed sentence', async (_name, raw, message) => {
+    [
+      'a known refusal',
+      new Error('Error(Contract, #3)'),
+      'failed',
+      'The treasury refused: the arrival was already settled.',
+    ],
+    ['a disabled key', new Error('Account not found: GABC'), 'disabled', SANDBOX_DISABLED],
+    [
+      'a sentence of our own',
+      new PlainError('The network fee is too high right now. Nothing was sent.'),
+      'failed',
+      'The network fee is too high right now. Nothing was sent.',
+    ],
+  ])('answers %s in a fixed sentence', async (_name, thrown, kind, message) => {
     const run = setup();
-    run.settleRefund.mockRejectedValueOnce(new Error(raw));
-    expect(await (await run.ask(refund)).json()).toMatchObject({ ok: false, message });
+    run.settleRefund.mockRejectedValueOnce(thrown);
+    expect(await (await run.ask(refund)).json()).toEqual({ ok: false, kind, message });
   });
 
   it.each([
@@ -362,10 +381,6 @@ describe('the settle route', () => {
 });
 
 describe('the live settler', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   const approver = Keypair.random();
   const seed = '07'.repeat(32);
   const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');

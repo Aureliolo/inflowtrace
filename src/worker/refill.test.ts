@@ -55,7 +55,6 @@ describe('the live refill RPC', () => {
       sharedStrays(() => Promise.resolve([])),
     );
     await live.balance().catch(() => undefined);
-    vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
   });
 });
@@ -85,7 +84,6 @@ describe('the live refill log query', () => {
         sharedStrays(() => Promise.resolve([])),
       ),
     );
-    vi.unstubAllGlobals();
     const topics = [
       toEventSelector('DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)'),
       null,
@@ -128,7 +126,6 @@ describe('the live refill approval', () => {
       { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` },
       sharedStrays(() => Promise.resolve([])),
     ).send(plan.call);
-    vi.unstubAllGlobals();
     const approve = decodeFunctionData({
       abi: parseAbi(['function approve(address spender, uint256 amount)']),
       data: parseTransaction(sent[0] ?? '0x').data ?? '0x',

@@ -129,6 +129,16 @@ const signedBy = (tx: Transaction | FeeBumpTransaction): boolean =>
   tx.signatures.length === 1 && signer.verify(tx.hash(), tx.signatures[0]?.signature ?? Buffer.alloc(0));
 
 describe('a transaction the network took', () => {
+  it('reports the hash before it sends', async () => {
+    const { server, sent } = testnet(100n);
+    const sentWhenReported: number[] = [];
+    await call(server, signer, () => {
+      sentWhenReported.push(sent.length);
+    });
+    expect(sentWhenReported).toEqual([0]);
+    expect(sent).toHaveLength(1);
+  });
+
   it.each([
     ['PENDING', ['accepted', 'poll']],
     ['ERROR', []],
