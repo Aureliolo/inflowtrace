@@ -254,8 +254,11 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const bookedId = item.status === 'paid' ? item.customerId : creditedId;
   const booked = bookedId === undefined ? undefined : who(bookedId, customers);
   const approval = item.status === 'stray' ? item.approval : null;
-  const signer = settled && approval && approvalMatches(settled, approval) ? approval.decision.decidedBy : undefined;
   // A release after a credit carries the credit's approver, who did not approve the release.
+  const signer =
+    settled && settled.kind !== 'release' && approval && approvalMatches(settled, approval)
+      ? approval.decision.decidedBy
+      : undefined;
   const creditTx = settled?.creditTx;
   const approvedBy = creditTx === undefined ? (settled?.approver ?? signer) : signer;
   return {

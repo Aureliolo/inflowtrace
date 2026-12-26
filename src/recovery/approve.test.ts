@@ -344,7 +344,7 @@ describe('approve beside a second approver and odd files', () => {
 
   it('says on the page, the text and the JSON that the approvers disagree, and counts neither choice', () => {
     const { recover, files, out } = split();
-    const said = `The approvers disagree: ${second.publicKey()} chose credit to customer 258, ${approver.publicKey()} chose a refund to ${deposit({}).sender}. Nothing settles until they agree.`;
+    const said = `The approvers disagree: ${second.publicKey()} chose credit to customer 258, ${approver.publicKey()} chose a refund to ${deposit({}).sender}. The refund and credit commands refuse until they agree.`;
     expect(out).toContain(said);
     const r = recover([...flags, '--html', 'p.html', '--decisions', 's.json', '--csv', 'v.csv']);
     for (const shown of [r.out, files.get('p.html'), files.get('s.json')]) expect(shown).toContain(said);

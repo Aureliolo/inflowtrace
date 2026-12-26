@@ -390,7 +390,8 @@ export function approvalOf(
       short: shortId(settled.approver),
       at: settled.at === undefined ? UNKNOWN : ledgerWhen(settled.at),
     };
-  return item.approval?.signature === 'valid' && (settled === undefined || approvalMatches(settled, item.approval))
+  return item.approval?.signature === 'valid' &&
+    (settled === undefined || (settled.kind !== 'release' && approvalMatches(settled, item.approval)))
     ? {
         by: item.approval.decision.decidedBy,
         ...named(item.approval.decision.decidedBy),
