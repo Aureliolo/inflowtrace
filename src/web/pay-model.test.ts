@@ -917,7 +917,7 @@ describe('a link naming an invoice', () => {
   it('is refused when the customer has no such invoice, with the reference cut short', () => {
     for (const amount of ['1.100022', undefined])
       expect(problem(amount, 'INV-9999')).toBe('This customer has no invoice INV-9999.');
-    expect(problem('2', 'x'.repeat(500))).toBe(`This customer has no invoice ${'x'.repeat(40)}...`);
+    expect(problem('2', 'x'.repeat(500))).toBe(`This customer has no invoice ${'x'.repeat(40)}….`);
   });
 
   it('is refused with both amounts when the amount is not that invoice', () => {

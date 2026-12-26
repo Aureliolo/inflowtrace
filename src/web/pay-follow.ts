@@ -69,26 +69,29 @@ export async function pollOnce(
           held,
           base: held,
           baseNetwork: want.network,
-          ...(previous?.after !== undefined && { after: previous.after }),
         }),
         () => undefined,
       );
   if (!session) return undefined;
-  const peak = session.receivedAt !== undefined && session.held > held ? session.held : held;
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
+  const attributed = attribute(arrivalsOf(deposits ?? [], want.customerId), session.base);
+  const fresh = attributed.mine.filter((a) => a.at > (session.after ?? 0));
+  const above = (units: bigint): bigint => (units > session.base ? units - session.base : 0n);
+  const retained = (units: bigint): bigint =>
+    session.receivedAt !== undefined && session.held > units ? session.held : units;
+  const link = ofThisLink(fresh, want.requested, want.minimum, want.network, want.open ?? [], {
+    pending: above(retained(held)),
+    ...(want.burn !== undefined && { burn: want.burn }),
+  });
+  const elsewhere = above(held) > 0n && link.held(above(held)) === 0n;
+  const peak = retained(elsewhere ? session.base : held);
   const next: Session = { ...session, held: peak };
   if (!deposits) return { session: next };
-  const fresh = arrivalsOf(deposits, want.customerId).filter((a) => a.at > (session.after ?? 0));
-  const { mine, earlier } = attribute(fresh, session.base);
-  const link = ofThisLink(mine, want.requested, want.minimum, want.network, want.open ?? []);
-  const above = (units: bigint): bigint => (units > session.base ? units - session.base : 0n);
-  const inAddress = link.held(above(held));
-  const kept = link.held(above(peak) > link.gone ? above(peak) - link.gone : 0n);
   const followed = follow(want.requested, want.minimum, {
-    held: inAddress > kept ? inAddress : kept,
+    held: above(peak),
     ...(want.burn !== undefined && { burn: want.burn }),
     arrivals: link.mine,
-    earlier,
+    earlier: attributed.earlier,
     ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }),
     now,
   });

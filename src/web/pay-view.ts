@@ -506,7 +506,7 @@ function paidNotice({ reference, date }: AlreadyPaid): string {
 const elsewhereNote = ({ progress: p }: PayView): string =>
   (p.stage === 'waiting' || p.stage === 'underpaid') && p.elsewhere
     ? `<p class="hint" role="status">A payment of ${exactText(p.elsewhere.amount)} USDC arrived for invoice ` +
-      `${escapeHtml(p.elsewhere.reference)}.</p>`
+      `${escapeHtml(p.elsewhere.reference)}. It is not counted here.</p>`
     : '';
 
 function picker(v: PayView, target: ScanTarget): string {

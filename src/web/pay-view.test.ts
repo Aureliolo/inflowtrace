@@ -1186,7 +1186,7 @@ describe('a credited page', () => {
 
 describe('a payment that went to another invoice', () => {
   const elsewhere = { reference: 'INV-4302', amount: 13_500_000n };
-  const line = 'A payment of 1.35 USDC arrived for invoice INV-4302.';
+  const line = 'A payment of 1.35 USDC arrived for invoice INV-4302. It is not counted here.';
 
   it.each<Progress>([
     { stage: 'waiting', elsewhere },

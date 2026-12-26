@@ -28,6 +28,7 @@ import {
   saveSession,
   scanTarget,
   sessionKey,
+  sourceMatches,
   toStellarUnits,
   walletAdvice,
   withInvoiceAmount,
@@ -559,7 +560,16 @@ function start(customerId: string, amount: string): void {
       anyway = true;
       render();
     } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
-      saveSession(localStorage, key, { openedAt: Date.now(), held: 0n, base: 0n, after: progress.at });
+      const base = session?.base ?? 0n;
+      saveSession(localStorage, key, {
+        ledger: session?.ledger,
+        openedAt: Date.now(),
+        held: base,
+        base,
+        ...(session?.baseNetwork && { baseNetwork: session.baseNetwork }),
+        ...(sent && !sourceMatches(progress, sent.at) && { sent }),
+        after: progress.at,
+      });
       location.reload();
     } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();

@@ -1225,7 +1225,7 @@ describe('pay page invoice link', () => {
 });
 
 describe('pay again', () => {
-  it('forgets the stored payment and reloads, keeping the time of the credit', async () => {
+  it('reloads for new deposits only, keeping the ledger to scan from', async () => {
     hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
     const page = await boot();
     const reload = vi.fn();
@@ -1233,7 +1233,21 @@ describe('pay again', () => {
     await page.press({ act: 'again' });
     expect(reload).toHaveBeenCalledOnce();
     const [stored = ''] = [...store.values()];
-    expect(JSON.parse(stored)).toMatchObject({ after: 5, held: '0', base: '0' });
-    expect(JSON.parse(stored)).not.toHaveProperty('ledger');
+    expect(JSON.parse(stored)).toMatchObject({ after: 5, ledger: 100, held: '0', base: '0' });
+  });
+
+  it('keeps a wallet burn that the credit did not come from', async () => {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    const tx = `0x${'ab'.repeat(32)}`;
+    hold.burn?.onStep?.('burn', tx);
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 5, txHash: 't' };
+    await page.wait(60_000);
+    Object.assign(location, { reload: vi.fn() });
+    await page.press({ act: 'again' });
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).toMatchObject({ after: 5, sent: { tx } });
   });
 });
