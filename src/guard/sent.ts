@@ -4,7 +4,8 @@ import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS, type ChainName } from '../burn/c
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import type { BurnPlan, CheckResult, RefusalCode, Route, Warning } from './check.ts';
-import { limit, netFetch, type LiveIo } from './live.ts';
+import { limit, netFetch } from '../memos/horizon.ts';
+import type { LiveIo } from './live.ts';
 
 type Refusal = CheckResult['refusals'][number];
 

@@ -1,0 +1,91 @@
+{
+  "kraken": {
+    "address": "GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM",
+    "account": {
+      "sequence": "2390162185807788",
+      "data": {},
+      "balances": [
+        {
+          "balance": "0.0000000",
+          "limit": "922337203685.4775807",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "last_modified_ledger": 66189643,
+          "is_authorized": true,
+          "is_authorized_to_maintain_liabilities": true,
+          "asset_type": "credit_alphanum4",
+          "asset_code": "USDC",
+          "asset_issuer": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+        },
+        {
+          "balance": "1263.2664158",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "asset_type": "native"
+        }
+      ]
+    },
+    "listing": {
+      "address": "GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM",
+      "name": "Kraken",
+      "domain": "kraken.com",
+      "tags": ["exchange", "memo-required"]
+    }
+  },
+  "binance": {
+    "address": "GAPQZLGAUN6DOCHGVGTIHW3OCCCAZHGXIRLMKH76Z7764CINF4P7LBD4",
+    "account": {
+      "sequence": "280903226369294065",
+      "data": {},
+      "balances": [
+        {
+          "balance": "20780213.9455707",
+          "limit": "922337203685.4775807",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "last_modified_ledger": 66191500,
+          "is_authorized": true,
+          "is_authorized_to_maintain_liabilities": true,
+          "asset_type": "credit_alphanum4",
+          "asset_code": "USDC",
+          "asset_issuer": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+        },
+        {
+          "balance": "63030429.7705005",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "asset_type": "native"
+        }
+      ]
+    },
+    "listing": {
+      "address": "GAPQZLGAUN6DOCHGVGTIHW3OCCCAZHGXIRLMKH76Z7764CINF4P7LBD4",
+      "name": "Binance",
+      "domain": "binance.com",
+      "tags": ["exchange"]
+    }
+  },
+  "kucoin": {
+    "address": "GAJ4BSGJE6UQHZAZ5U5IUOABPDCYPKPS3RFS2NVNGFGFXGVQDLBQJW2P",
+    "account": {
+      "sequence": "136992985543107422",
+      "data": {
+        "config.memo_required": "MQ=="
+      },
+      "balances": [
+        {
+          "balance": "373.0714719",
+          "buying_liabilities": "0.0000000",
+          "selling_liabilities": "0.0000000",
+          "asset_type": "native"
+        }
+      ]
+    },
+    "listing": {
+      "address": "GAJ4BSGJE6UQHZAZ5U5IUOABPDCYPKPS3RFS2NVNGFGFXGVQDLBQJW2P",
+      "name": "KuCoin",
+      "domain": "kucoin.com",
+      "tags": ["exchange", "memo-required"]
+    }
+  }
+}
