@@ -3,7 +3,7 @@ import { grossUp, type FastBurnAmounts } from '../burn/fee.ts';
 import { planBurn } from '../burn/plan.ts';
 import { formatUnits, parseUnits } from 'viem';
 import { messageOf, notStarted, type CliResult } from '../result.ts';
-import { parseCustomers } from '../recovery/load.ts';
+import { named, parseCustomers } from '../recovery/load.ts';
 import { formatExact } from '../recovery/format.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { deliver, type DeliverResult, type ReceiveClient } from '../relayer/deliver.ts';
@@ -45,7 +45,10 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     });
     if (values.amount === undefined) throw new Error('The amount is required.');
     const deployments = live.deployments();
-    const fromFile = (path: string): bigint[] => parseCustomers(readFile(path)).customers.map((c) => c.id);
+    const fromFile = (path: string): bigint[] => {
+      const source = readFile(path);
+      return named(path, () => parseCustomers(source)).customers.map((c) => c.id);
+    };
     const issuedCustomerIds = values['any-customer']
       ? undefined
       : values.customers === undefined

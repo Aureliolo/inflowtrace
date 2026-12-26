@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { filesIn, freshBuild, root } from '../built.ts';
+import { depositAddress } from '../deposit/address.ts';
 
 const dist = join(root, 'dist');
 const scratch = join(dist, 'package-test');
@@ -40,7 +41,7 @@ const results = {
 let approved = false;
 function answer({ id, method, params }) {
   let result = results[method];
-  if (method === 'eth_call') result = '0x' + (approved ? 'f' : '0').padStart(64, '0');
+  if (method === 'eth_call') result = '0x' + (approved ? 'f' : '0').repeat(64);
   if (method === 'eth_sendRawTransaction') {
     approved = true;
     const tx = parseTransaction(params[0]);
@@ -71,7 +72,7 @@ function save(source: string): string {
 }
 
 function run(source: string, ...args: string[]): string {
-  return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8' }).trim();
+  return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
 describe('the guard and the memo checks as a package', () => {
@@ -92,6 +93,35 @@ describe('the guard and the memo checks as a package', () => {
     expect(example).toContain("from 'inflowtrace/guard'");
     expect(run(example)).toBe('DESTINATION_CALLER_NOT_RECEIVER');
   });
+
+  it('builds the bytes of the docs/guard.md example without Buffer', () => {
+    expect(example).not.toContain('Buffer');
+  });
+
+  it('runs the deposit address example of docs/reference.md', () => {
+    const source =
+      /## Deposit addresses on the EVM testnets[\s\S]*?```js\n([\s\S]*?)```/u.exec(
+        readFileSync(join(root, 'docs', 'reference.md'), 'utf8'),
+      )?.[1] ?? '';
+    expect(source).toContain("from 'inflowtrace/deposit'");
+    const record = JSON.parse(readFileSync(join(root, 'data', 'deployments.json'), 'utf8')) as {
+      depositFactory: Parameters<typeof depositAddress>[0];
+    };
+    expect(run(source)).toBe(depositAddress(record.depositFactory, 43n));
+  });
+
+  it('type-checks inflowtrace/deposit for a strict project with no Node types', () => {
+    const code = `import { depositAddress, type DepositNetwork } from 'inflowtrace/deposit';
+const network: DepositNetwork = 'base-sepolia';
+export const address: string = depositAddress(43n, network);
+`;
+    writeFileSync(join(scratch, 'stranger.mts'), code);
+    const compilerOptions = { strict: true, noEmit: true, module: 'nodenext', target: 'es2022', types: [] };
+    const config = { compilerOptions: { ...compilerOptions, skipLibCheck: true }, files: ['stranger.mts'] };
+    writeFileSync(join(scratch, 'tsconfig.json'), JSON.stringify(config));
+    const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+    expect(spawnSync(process.execPath, [tsc, '-p', scratch], { encoding: 'utf8' }).stdout).toBe('');
+  }, 120_000);
 
   it('passes the same plan once destinationCaller is the receiver', () => {
     expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe(
@@ -114,7 +144,8 @@ describe('the guard and the memo checks as a package', () => {
 
   it('stops --send before any transaction for an unknown customer or a missing trustline', () => {
     const refused = (source: string, customer: string): string => {
-      const done = spawnSync(process.execPath, [save(source), account, '1', customer, '--send'], { encoding: 'utf8' });
+      const args = [save(source), account, '1', customer, '--send'];
+      const done = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
       expect(done.status).toBe(1);
       return done.stdout;
     };
@@ -127,7 +158,7 @@ describe('the guard and the memo checks as a package', () => {
   it('signs exactly the approval and the burn docs/guard.md describes', () => {
     const usdc = '0x036cbd53842c5426634e7929541ec2318f3dcf7e';
     const messenger = '0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa';
-    const forwarder = `0x${StrKey.decodeContract('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ').toString('hex')}`;
+    const forwarder = `0x${Buffer.from(StrKey.decodeContract('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ')).toString('hex')}`;
     const hook = `0x${'00'.repeat(28)}00000045${Buffer.from(muxed).toString('hex')}`;
     const sent = run(chain + burn, account, '1', '43', '--send')
       .split('\n')
@@ -218,7 +249,7 @@ console.log(found.code, bad);
     expect(run(source, account)).toBe('unread TypeError');
   });
 
-  it('exposes only the guard and memos subpaths, so the CLI and web app stay out of reach', () => {
+  it('exposes only the guard, memos and deposit subpaths, so the CLI and web app stay out of reach', () => {
     const source = "import('inflowtrace/guard').then(() => import('inflowtrace')).catch((e) => console.log(e.code));";
     expect(run(source)).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
   });

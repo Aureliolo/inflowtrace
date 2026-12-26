@@ -1,4 +1,4 @@
-import { classify, namedId } from './classify.ts';
+import { classify, memoIsId, namedId } from './classify.ts';
 import { exactInvoice, nearInvoice, rankCandidates } from './rank.ts';
 import type { Candidate, NamedDeposit, Paid, PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception, Invoice, Treasury } from './types.ts';
@@ -80,7 +80,8 @@ function namedCustomer(deposit: Deposit, customers: readonly Customer[]): bigint
   const memo = deposit.memo?.value;
   if (id === null && memo === undefined) return undefined;
   const named = customers.find(
-    (c) => c.id === id || String(c.id) === memo || c.openInvoices.some((i) => i.reference === memo),
+    (c) =>
+      c.id === id || (memo !== undefined && memoIsId(memo, c.id)) || c.openInvoices.some((i) => i.reference === memo),
   );
   return named?.id ?? null;
 }
