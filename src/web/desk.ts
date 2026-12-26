@@ -106,6 +106,7 @@ import {
   initExpand,
   initTheme,
   onLatest,
+  detailEntry,
   redraw,
   untilDrawn,
 } from './shared.ts';
@@ -311,7 +312,7 @@ function showLinked(): void {
 
 function addressDeposit(tx: string): void {
   if (!phone.matches) history.replaceState(null, '', depositHash(tx));
-  else history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '', depositHash(tx));
+  else strayEntry.enter(depositHash(tx));
 }
 
 function followSelection(): void {
@@ -319,7 +320,7 @@ function followSelection(): void {
   if (address !== undefined) history.replaceState(history.state, '', address);
 }
 
-const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
+const strayEntry = detailEntry('stray');
 
 const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i.status === 'stray') ?? [];
 
@@ -989,11 +990,11 @@ function backToList(): void {
 }
 window.addEventListener('popstate', () => {
   wanted = undefined;
-  if (!inDetail() && detail) backToList();
+  if (!strayEntry.open() && detail) backToList();
 });
 byId('dc-back').addEventListener('click', () => {
   wanted = undefined;
-  if (inDetail()) history.back();
+  if (strayEntry.open()) history.back();
   else history.replaceState(null, '', '#unmatched');
   backToList();
 });
