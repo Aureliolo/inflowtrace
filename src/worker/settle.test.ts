@@ -297,6 +297,13 @@ describe('the settle route', () => {
     expect(await run.visitors.justApproved()).toBe(true);
   });
 
+  it('answers 200 when the approval cannot be noted', async () => {
+    const run = setup();
+    const note = vi.spyOn(run.visitors, 'approved').mockRejectedValue(new Error('down'));
+    expect((await run.ask(refund)).status).toBe(200);
+    expect(note).toHaveBeenCalled();
+  });
+
   it('notes no approval when nothing was sent', async () => {
     const run = setup();
     run.settleRefund.mockRejectedValueOnce(new Error('no'));
