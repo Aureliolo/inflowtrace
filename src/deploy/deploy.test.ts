@@ -52,7 +52,7 @@ describe('deploy', () => {
     if (sandbox === undefined) throw new Error('The record has no Test mode pair.');
     expect(sandbox.treasury.id).not.toBe(main.treasury.id);
     expect(sandbox.receiver.id).not.toBe(main.receiver.id);
-    expect([main.approver, main.deployer]).not.toContain(sandbox.approver);
+    expect([main.approver, main.deployer]).not.toContain(approverOf(sandbox, sandbox.treasury.id));
   });
 
   it('builds, deploys the treasury, then the receiver pointing at it, and records every id and hash', () => {
