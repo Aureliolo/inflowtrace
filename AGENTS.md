@@ -9,6 +9,34 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 - `docs/`: reference, deployment, market and threat model.
 - `data/`: the JSON the code reads, such as `deployments.json`.
 
+## Source map
+
+- `contracts/evm`: the EVM deposit contract, its factory, mocks and tests.
+- `contracts/receiver`: the Soroban receiver.
+- `contracts/receiver-lib`: the receiver built as a Rust library, for the treasury's tests only.
+- `contracts/treasury`: the Soroban treasury.
+- `src/attack`: the attacks tried against the live Test mode treasury.
+- `src/burn`: source chains, the fast fee, and planning and sending a burn.
+- `src/claim`: a sender's signed claim to a deposit.
+- `src/demo`: the offline replay behind `npm run demo`.
+- `src/deploy`: deploys the contracts and reads the deployment record.
+- `src/deposit`: per-customer EVM deposit addresses and their sweep.
+- `src/desk`: the desk's items and HTML, shared by the CLI and the web app. `src/web/desk.ts` is the browser code that runs the desk page.
+- `src/eval`: scores the ranking of suggested customers.
+- `src/guard`: checks a burn before or after it is sent.
+- `src/live`: the CLI commands that reach the network, and their shared setup.
+- `src/memos`: checks Stellar deposit memos and a withdrawal before it is sent.
+- `src/recovery`: classifies an unmatched deposit, ranks customers and records the choice.
+- `src/refund`: refund, credit, release and receive of a settled deposit.
+- `src/relayer`: the library that fetches an attestation and delivers it to the receiver. `src/worker/relayer.ts` is the Worker's entry, which runs it on a schedule and serves HTTP.
+- `src/scan`: reads deposits and decisions from the chain.
+- `src/ttl`: extends the lifetime of contract state.
+- `src/verify`: checks that the links in the docs and the deployed code match the chain.
+- `src/watch`: watches source chains for burns and delivers them.
+- `src/web`: the web app.
+- `src/webhook`: builds and signs settlement events.
+- `src/worker`: the Cloudflare Worker: relayer, Test mode endpoints and webhooks.
+
 ## Commands
 - `npm run demo`: replay, no keys and no network.
 - `npm run gate`: every check except `check:web` and `mutants`. It does not build the wasm. `npm run build:contract` does.
