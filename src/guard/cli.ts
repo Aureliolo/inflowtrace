@@ -3,7 +3,7 @@ import { parse, usageError } from '../live/args.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 import { lookupRecipient, type LiveIo } from './live.ts';
-import { formatSent, readSentBurn, sayExists, sentResult, type SentResult } from './sent.ts';
+import { formatSent, readSentBurn, sayExists, sentResult } from './sent.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
@@ -123,16 +123,20 @@ export async function runGuard(
     try {
       if (unknown) {
         const stray: Route = { kind: 'inflowtrace', receiver: StrKey.encodeContract(Buffer.from(plan.mintRecipient)) };
-        result = sayExists(result as SentResult, await lookupRecipient(plan, stray, io));
+        result = sayExists(result, await lookupRecipient(plan, stray, io));
       } else result = judge(checkBurn(plan, route, await lookupRecipient(plan, route, io)));
     } catch (error) {
       const reason = messageOf(error).replaceAll(/\s+/g, ' ');
-      return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+      // The refusal stands without the chain, so it is kept.
+      if (unknown) result = sayExists(result, 'unread');
+      else return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
     }
   }
   const unread = live !== true && route.kind === 'forwarder';
+  const note = skipped
+    ? `The recipient was not looked up, because the ${sent ? 'burn' : 'plan'} already fails.`
+    : undefined;
   const text = (): string =>
-    (sent ? formatSent(result, unread) : formatResult(result as CheckResult)) +
-    (skipped ? '\nThe recipient was not looked up, because the plan already fails.' : '');
-  return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : text() };
+    (sent ? formatSent(result, unread) : formatResult(result as CheckResult)) + (note ? `\n${note}` : '');
+  return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify({ ...result, note }, null, 2) : text() };
 }

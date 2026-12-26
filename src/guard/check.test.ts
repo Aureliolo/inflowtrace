@@ -169,7 +169,11 @@ describe('checkBurn', () => {
   it('warns about a source domain Circle does not list, and about more than one burn can hold', () => {
     const warned = (over: Partial<BurnPlan>) => checkBurn(good(over), fwd).warnings.map((w) => w.code);
     expect(warned({ sourceDomain: 99 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
-    expect(warned({ amount: '10000000.000001' })).toEqual(['AMOUNT_OVER_BURN_LIMIT']);
+    expect(warned({ sourceDomain: 8 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    expect(warned({ sourceDomain: 9 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    const over = checkBurn(good({ amount: '10000000.000001' }), fwd).warnings;
+    expect(over.map((w) => w.code)).toEqual(['AMOUNT_OVER_BURN_LIMIT']);
+    expect(over[0]?.message).toContain('This one from Base is larger');
     expect(warned({ amount: '10000000' })).toEqual([]);
   });
 

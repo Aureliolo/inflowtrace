@@ -62,7 +62,7 @@ This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in
 - `This burn mints to a contract the guard does not know.` The USDC is stuck unless that contract exists and can pay it out.
 - `This burn cannot be delivered yet. The USDC is not lost:` With `--live`, when only the account or its trustline is at fault. Each code says what to do.
 
-For a burn to a contract the guard does not know, `--live` says whether that contract exists on testnet. It is refused either way.
+For a burn to a contract the guard does not know, `--live` says whether that contract exists on testnet. It is refused either way, also when the chain cannot be read.
 
 A burn that cannot be read exits 2. A burn that names no caller shows as a warning, because anyone can deliver it. So does a refusal that only concerns the desk, such as an amount below 1 USDC on the inflowtrace route.
 
