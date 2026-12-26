@@ -110,7 +110,7 @@ cargo install cargo-shear
 
 `npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web`, run by hand, loads the pages in a headless browser with an axe-core audit.
 
-A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
+A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check). Random tests run too.
 
 `npm run attack` [simulates attacks](docs/reference.md#attack-check) on the deployed testnet contracts, submits nothing and needs no secret.
 
@@ -174,7 +174,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
 | [Cubby](https://cubby.up.railway.app/app) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
-| [Landfall](https://github.com/angelraph/landfall) | Unassigned pool | Real USDC from Base mainnet and back to the payer's chain, automatic relayer |
+| [Landfall](https://github.com/angelraph/landfall) | Unassigned pool | Real USDC from Base mainnet and back, attacks on its live contract |
 | [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Exchange refunds that carry the memo |
 
 ## What is not covered

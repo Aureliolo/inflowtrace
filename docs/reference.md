@@ -86,7 +86,7 @@ npm run mutants
 
 It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 67 changes in the receiver and 97 in the treasury. None survived and none timed out. 24 did not compile.
 
-A further test, `contracts/treasury/src/test/sequence.rs`, runs 2,000 random steps on the treasury, 400 from each of 5 seeds.
+A further test, `contracts/treasury/src/test/sequence.rs`, runs 2,000 random steps on the treasury, 400 from each of 5 seeds. `contracts/treasury/src/test/property.rs` uses proptest to mix the settlement routes at random, and checks that the balance adds up and that each deposit settles once.
 
 ### Verify the docs on chain
 
