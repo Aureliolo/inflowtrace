@@ -68,22 +68,44 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 
 This takes a fresh clone to a first credited deposit on testnet. You need Node 24 or newer, the stellar CLI 30.0.1 or newer, and Rust with the `wasm32v1-none` target.
 
-1. Clone the repository, run `npm ci`, then add the target with `rustup target add wasm32v1-none`.
-2. Move our record away, so `deploy` can write yours: `mv data/deployments.json data/deployments.ours.json`.
-3. Copy `.env.example` to `.env`. Set `EVM_PRIVATE_KEY` to an Ethereum Sepolia key that holds ETH for gas and USDC from Circle's faucet. Leave `STELLAR_SECRET_KEY` empty.
-4. Make a second Stellar account to approve unmatched deposits, with `stellar keys generate approver`. `stellar keys address approver` prints its address.
-5. Deploy with `node bin/inflowtrace.js deploy --approver <G address> --limit <usdc> --customers 7,43`. The approver can settle up to `--limit` alone, and 0 means always two approvers. The command names the admin address, and says when it made a new identity.
-6. Send a first deposit with `node bin/inflowtrace.js burn --chain ethereum-sepolia --amount 1 --customer 43 --fast`. It prints the burn transaction hash.
-7. Deliver it with `node bin/inflowtrace.js relay --chain ethereum-sepolia <burnTxHash>`. The treasury now credits it to customer 43.
-8. Check it with `node bin/inflowtrace.js scan --out scan.json`.
+1. Clone with `git clone https://github.com/Aureliolo/inflowtrace` and enter the folder.
+2. Run `npm ci`.
+3. Run `rustup target add wasm32v1-none`.
+4. Move our record away with `mv data/deployments.json data/deployments.ours.json`.
+5. Run `cp .env.example .env`.
+6. In `.env`, set `EVM_PRIVATE_KEY` to an Ethereum Sepolia key and leave `STELLAR_SECRET_KEY` empty.
+7. Give that key Sepolia ETH for gas, from any Sepolia faucet.
+8. Give it USDC from [Circle's faucet](https://faucet.circle.com).
+9. Make the approver with `stellar keys generate approver --fund --network testnet`.
+10. Print its address with `stellar keys address approver`.
+11. Deploy with `node bin/inflowtrace.js deploy --approver <G address> --limit 10 --customers 7,43`.
+12. Send a deposit with `node bin/inflowtrace.js burn --chain ethereum-sepolia --amount 1 --customer 43 --fast`.
+13. Deliver it with `node bin/inflowtrace.js relay --chain ethereum-sepolia <burnTxHash>`, using the hash that `burn` printed. The treasury now credits customer 43.
+14. Check it with `node bin/inflowtrace.js scan --out scan.json`.
 
-To issue another customer ID later, take the treasury id from `data/deployments.json` and run this as the admin. Then add the ID to `customerIds` in that file.
+The approver settles up to `--limit` USDC alone, and 0 means always two approvers. Deploy lists one approver, so choose a limit above your test amounts, or add a second as the admin. Its limit is in units of 0.0000001 USDC.
+
+```sh
+stellar contract invoke --id <treasury> --source inflowtrace-testnet --network testnet -- add_approver --approver <G address> --limit 100000000
+```
+
+To settle an unmatched deposit, list the approver's address in your own approvers file, such as `{"approvers":[{"name":"Me","publicKey":"G..."}]}`. Run `recover` with `--decisions`, then `approve` with `STELLAR_APPROVER_SECRET` set to what `stellar keys secret approver` prints. Then run `credit` or `refund` with `STELLAR_IDENTITY=approver` and `STELLAR_SECRET_KEY` empty.
+
+To issue another customer ID later, take the treasury id from `data/deployments.json` and run this as the admin. `--source` is your `STELLAR_IDENTITY`, by default `inflowtrace-testnet`. Then add the ID, as a string, to `customerIds` in that file, or create the list.
 
 ```sh
 stellar contract invoke --id <treasury> --source inflowtrace-testnet --network testnet -- issue_customer --customer_id <id>
 ```
 
-The web app, the Worker and `npm run ttl:extend` read only `data/deployments.json`, so keep your record there.
+The Worker reads your customers from `data/customers.json`, so list every issued ID there before you deploy it, or their payments are reported as unmatched.
+
+Of the contract records, the web app, the Worker and `npm run ttl:extend` read only `data/deployments.json`, so keep your record there. The web app also embeds `data/desk-snapshot.json`, `data/customers.json` and `data/approvers.json`, which hold our run. To point it at your pair:
+
+1. Replace the snapshot with `node bin/inflowtrace.js scan --out data/desk-snapshot.json`.
+2. List your customers in `data/customers.json`.
+3. List your approvers in `data/approvers.json`.
+4. Build it with `npm run build:web`.
+5. Serve it with `npx vite preview`.
 
 ## Approval limits
 
