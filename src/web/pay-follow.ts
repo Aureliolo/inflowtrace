@@ -9,6 +9,7 @@ import {
   attribute,
   depositAddressOf,
   follow,
+  LEDGER_LAG_SECONDS,
   type NetworkId,
   type Progress,
   type Sent,
@@ -21,7 +22,6 @@ import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 const LEDGER_MARGIN = 12;
-const LEDGER_LAG_SECONDS = 30;
 
 export interface Reads {
   latestLedger(): Promise<number>;

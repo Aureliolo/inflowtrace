@@ -545,12 +545,92 @@ const stepHtml = (s: StepView): string => {
   );
 };
 
+const isCredited = (p: Progress): p is Extract<Progress, { txHash: string }> =>
+  p.stage === 'credited' || p.stage === 'overpaid';
+
+const explorerOf = (network: NetworkId): { explorer: string; explorerName: string } =>
+  network === 'stellar' ? { explorer: STELLAR_EXPLORER, explorerName: 'Stellar Expert' } : CHAINS[network];
+
+const view = (href: string, cls: string, name: string): string =>
+  `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${name}</a>`;
+
+function notes(v: PayView, unfound: boolean): string {
+  const { progress: p, network } = v;
+  if (unfound)
+    return (
+      alertNote(
+        'warn',
+        'alert',
+        'If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.',
+      ) + '<div class="acts"><button class="btn primary" type="button" data-act="check">Check again</button></div>'
+    );
+  if (p.stage === 'underpaid' && !p.sent)
+    return (
+      `<svg class="paid" aria-hidden="true"><rect width="${String((p.received * 100n) / (p.received + p.remaining))}%" height="100%"/></svg>` +
+      (p.received < v.config.treasury.minAmount
+        ? alertNote(
+            'warn',
+            'alert',
+            `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`,
+          )
+        : '')
+    );
+  if (p.stage === 'overpaid')
+    return (
+      `<div class="res info">${icon('info')}<span>` +
+      `<b>You sent ${exactText(p.received)} USDC and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
+      `amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
+    );
+  return '';
+}
+
+function details(p: Progress, network: NetworkId, sourceTx: string | undefined): string {
+  const credited = isCredited(p);
+  const { explorer, explorerName } = explorerOf(network);
+  const ids: [string, string, string][] = [
+    ...(sourceTx
+      ? [['Source transaction', sourceTx, credited ? view(`${explorer}${sourceTx}`, 'lnk', explorerName) : '']]
+      : []),
+    ...(credited
+      ? [['Stellar transaction', p.txHash, view(`${STELLAR_EXPLORER}${p.txHash}`, 'lnk', 'Stellar Expert')]]
+      : []),
+  ] as [string, string, string][];
+  const exact = credited
+    ? [
+        ...(p.burnKnown
+          ? [
+              ['Paid, exact', p.received],
+              ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
+            ]
+          : []),
+        ['Credited, exact', p.credited],
+      ]
+        .map(([k, n]) => `<dt>${String(k)}</dt><dd>${exactText(n as bigint)} USDC</dd>`)
+        .join('')
+    : '';
+  return ids.length
+    ? `<details id="pay-record" class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
+        `<dl class="kv">${exact}` +
+        ids
+          .map(
+            ([k, id, link]) =>
+              `<dt>${k}</dt><dd><span class="scr">${escapeHtml(shortId(id))}</span>` +
+              `<span class="prn">${escapeHtml(id)}</span> ${copyButton(id, `Copy ${k.toLowerCase()}`)}${link}</dd>`,
+          )
+          .join('') +
+        `</dl>` +
+        (credited && network === 'stellar'
+          ? '<p class="hint">The payment is matched to your account by the customer ID in the address.</p>'
+          : '') +
+        `</details>`
+    : '';
+}
+
 function status(v: PayView): string {
   const { progress: p, network } = v;
   const base = headline(p, toStellarUnits(v.amount), network, invoiced(v));
   if (!base) return '';
-  const requested = amountView(v.amount).text;
-  const credited = p.stage === 'credited' || p.stage === 'overpaid';
+  const credited = isCredited(p);
   const inTransit = isInTransit(p) && p.stage !== 'received';
   const unfound = inTransit && v.unfound === true;
   const head = unfound
@@ -577,32 +657,9 @@ function status(v: PayView): string {
       ? `<p class="muted">${inTransit ? '<b>Do not pay again.</b> ' : ''}You can close this page. ` +
         `The credit happens without it.${late ? ` If it takes much longer, contact ${MERCHANT_NAME}.` : ''}</p>`
       : '';
-  const notes = unfound
-    ? alertNote(
-        'warn',
-        'alert',
-        'If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.',
-      ) + '<div class="acts"><button class="btn primary" type="button" data-act="check">Check again</button></div>'
-    : p.stage === 'underpaid' && !p.sent
-      ? `<svg class="paid" aria-hidden="true"><rect width="${String((p.received * 100n) / (p.received + p.remaining))}%" height="100%"/></svg>` +
-        (p.received < v.config.treasury.minAmount
-          ? alertNote(
-              'warn',
-              'alert',
-              `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`,
-            )
-          : '')
-      : p.stage === 'overpaid'
-        ? `<div class="res info">${icon('info')}<span>` +
-          `<b>You sent ${exactText(p.received)} USDC and ${requested} USDC was requested.</b> The whole ` +
-          `amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
-        : '';
   const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
-  const { explorer, explorerName } =
-    network === 'stellar' ? { explorer: STELLAR_EXPLORER, explorerName: 'Stellar Expert' } : CHAINS[network];
-  const view = (href: string, cls: string, name: string): string =>
-    `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${name}</a>`;
+  const { explorer, explorerName } = explorerOf(network);
   const source = sourceTx && p.stage === 'sent' ? view(`${explorer}${sourceTx}`, 'btn', explorerName) : '';
   const back = v.returnUrl
     ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>`
@@ -619,50 +676,13 @@ function status(v: PayView): string {
     : source || copy
       ? `<div class="acts">${source}${copy}</div>`
       : '';
-  const ids: [string, string, string][] = [
-    ...(sourceTx
-      ? [['Source transaction', sourceTx, credited ? view(`${explorer}${sourceTx}`, 'lnk', explorerName) : '']]
-      : []),
-    ...(credited
-      ? [['Stellar transaction', p.txHash, view(`${STELLAR_EXPLORER}${p.txHash}`, 'lnk', 'Stellar Expert')]]
-      : []),
-  ] as [string, string, string][];
-  const exact = credited
-    ? [
-        ...(p.burnKnown
-          ? [
-              ['Paid, exact', p.received],
-              ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
-            ]
-          : []),
-        ['Credited, exact', p.credited],
-      ]
-        .map(([k, n]) => `<dt>${String(k)}</dt><dd>${exactText(n as bigint)} USDC</dd>`)
-        .join('')
-    : '';
-  const details = ids.length
-    ? `<details id="pay-record" class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
-      `<dl class="kv">${exact}` +
-      ids
-        .map(
-          ([k, id, link]) =>
-            `<dt>${k}</dt><dd><span class="scr">${escapeHtml(shortId(id))}</span>` +
-            `<span class="prn">${escapeHtml(id)}</span> ${copyButton(id, `Copy ${k.toLowerCase()}`)}${link}</dd>`,
-        )
-        .join('') +
-      `</dl>` +
-      (credited && network === 'stellar'
-        ? '<p class="hint">The payment is matched to your account by the customer ID in the address.</p>'
-        : '') +
-      `</details>`
-    : '';
   return (
     `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}${credited ? ' tick' : ''}">${icon(head.icon)}</span><div><h2>` +
     `${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>` +
-    `${offline}${notes}${eta}${leave}${again}
+    `${offline}${notes(v, unfound)}${eta}${leave}${again}
 <ol class="steps">` +
     timeline(p, network, v.openedAt, v.unfound).map(stepHtml).join('') +
-    `</ol>${links}${close}${details}</div>`
+    `</ol>${links}${close}${details(p, network, sourceTx)}</div>`
   );
 }
 
