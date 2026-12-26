@@ -162,16 +162,14 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     const credited = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
     expect(credited).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(credited).toContain(
-      'Decided on 2026-12-16: refund. Today the desk suggests credit customer 43 (Alice Ltd).',
-    );
+    expect(credited).toContain('An approver chose refund on 2026-12-16, from what the desk showed then.');
   });
 
   it('says nothing when a refund follows a needs review suggestion', async () => {
     const { out } = await runDemo([], io());
     const review = strayBlocks(out).find((b) => b.includes('0xcff3...a2b551')) ?? '';
     expect(review).toContain('Suggested decision: needs review');
-    expect(review).not.toMatch(/overrode|Decided on/);
+    expect(review).not.toMatch(/overrode|An approver chose/);
     expect(out).not.toContain('overrode');
   });
 
@@ -312,8 +310,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('opens on a deposit decided as suggested, and shows the one decided differently later', async () => {
     const blocks = strayBlocks((await runDemo([], io())).out);
-    expect(blocks[0]).not.toContain('Decided on');
-    expect(blocks.findIndex((b) => b.includes('Decided on'))).toBeGreaterThan(0);
+    expect(blocks[0]).not.toContain('An approver chose');
+    expect(blocks.findIndex((b) => b.includes('An approver chose'))).toBeGreaterThan(0);
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {
