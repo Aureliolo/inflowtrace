@@ -279,10 +279,34 @@ describe('memos --send-back', () => {
     );
   });
 
+  it('prints a refusal as JSON with its code and the amount as text', async () => {
+    const { code, out } = await run(['--json'], { directory: listing() });
+    expect(code).toBe(1);
+    expect(JSON.parse(out)).toEqual({
+      ok: false,
+      code: 'listed',
+      text: 'StellarExpert lists the sender as Binance. Its customers may share that account.',
+      ask: true,
+      deposit: { time: '2026-12-20T10:00:00Z', amount: '5.00', asset: 'XLM', sender: SENDER, transaction: HASH },
+    });
+  });
+
+  it('prints a pass as JSON with the code pass', async () => {
+    const { code, out } = await run(['--json']);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({ ok: true, code: 'pass', ask: false, deposit: { amount: '5.00' } });
+  });
+
+  it.each<[string, Partial<World>]>([
+    ['unread', { failing: { part: '/transactions/', status: 500 } }],
+    ['not-found', { sent: [] }],
+  ])('prints %s as JSON with no deposit', async (code, changes) => {
+    expect(JSON.parse((await run(['--json'], changes)).out)).toMatchObject({ ok: false, code, deposit: null });
+  });
+
   it.each([
     [[POOL, OTHER, '--send-back', HASH]],
     [[POOL, '--send-back', HASH, '--from', '2026-12-01']],
-    [[POOL, '--send-back', HASH, '--json']],
     [[POOL, '--send-back', 'abc']],
   ])('is a usage error for %j', async (args) => {
     const { code } = await runMemos(args, fakeWorld().io);
