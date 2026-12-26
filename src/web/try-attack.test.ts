@@ -2,7 +2,7 @@ import { scValToNative } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { mainAttacks, type Call, type Simulate } from '../attack/attack.ts';
 import pinned from '../../data/attack-deposits.json' with { type: 'json' };
-import { FakeElement, config } from './testing.ts';
+import { config } from './testing.ts';
 import { attackPanelHtml, mountAttacks, TRIES, tryAttack, verdictView } from './try-attack.ts';
 
 const serverOptions = vi.hoisted((): unknown[] => []);
@@ -137,8 +137,8 @@ describe('tryAttack', () => {
   ])('%s', async (_name, moved) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const page = { activeElement: undefined as unknown, body: {} };
-    class Control extends FakeElement {
-      override readonly dataset = { attack: '0' };
+    class Control {
+      readonly dataset = { attack: '0' };
       off = false;
       set disabled(on: boolean) {
         this.off = on;
