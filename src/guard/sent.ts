@@ -73,7 +73,8 @@ export async function readSentBurn(
   receivers: readonly string[],
   io: LiveIo = {},
 ): Promise<{ plan: BurnPlan; route: Route }> {
-  if (!Object.hasOwn(CHAINS, chain)) throw new Error(
+  if (!Object.hasOwn(CHAINS, chain))
+    throw new Error(
       `The chain must be one of ${Object.keys(CHAINS).join(', ')}. Mainnet burns are not read. Check the plan file instead.`,
     );
   if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error('The transaction hash must be 0x and 64 hex digits.');
@@ -140,9 +141,12 @@ export function sentResult(plan: BurnPlan, { refusals, warnings }: CheckResult):
   };
 }
 
-export function sayExists(result: SentResult, found: LiveFacts | undefined): SentResult {
-  const there = found?.kind === 'contract' && found.exists;
-  const said = there ? 'A contract exists there on testnet.' : 'No contract exists there on testnet.';
+export function sayExists(result: SentResult, found: LiveFacts | 'unread' | undefined): SentResult {
+  let said = 'The chain could not be read, so it is not known whether a contract exists there.';
+  if (found !== 'unread') {
+    const there = found?.kind === 'contract' && found.exists;
+    said = there ? 'A contract exists there on testnet.' : 'No contract exists there on testnet.';
+  }
   return { ...result, refusals: result.refusals.map((r) => ({ ...r, message: `${r.message} ${said}` })) };
 }
 

@@ -120,7 +120,29 @@ describe('guard check --tx', () => {
     const { code, out } = await check(rpc.io, '--live');
     expect([code, codes(out)]).toEqual([1, ['MINT_RECIPIENT_NOT_FORWARDER']]);
     expect(out).toContain(said);
-    expect(out).not.toContain('because the plan already fails');
+    expect(out).not.toContain('already fails');
+  });
+
+  it('keeps the refusal of an unknown contract when the chain cannot be read', async () => {
+    const { io } = mined({ recipient: OTHER });
+    const down = {
+      ...io,
+      fetch: (url: string, init: RequestInit) =>
+        typeof init.body === 'string' && init.body.includes('getLedgerEntries')
+          ? Promise.reject(new Error('down'))
+          : io.fetch(url, init),
+    };
+    const { code, out } = await check(down, '--live');
+    expect([code, codes(out)]).toEqual([1, ['MINT_RECIPIENT_NOT_FORWARDER']]);
+    expect(out).toContain('The chain could not be read');
+  });
+
+  it('says burn, not plan, when a sent burn already fails', async () => {
+    const { code, out } = await check(mined({ caller: OTHER }).io, '--live');
+    expect([code, out.split('\n').at(-1)]).toEqual([
+      1,
+      'The recipient was not looked up, because the burn already fails.',
+    ]);
   });
 
   it('refuses a caller that is not the receiver', async () => {

@@ -94,6 +94,8 @@ describe('guard CLI', () => {
     const line = 'The recipient was not looked up, because the plan already fails.';
     expect((await run(['check', 'p.json', '--live'], real('v02'))).out.split('\n').at(-1)).toBe(line);
     expect((await run(['check', 'p.json'], real('v02'))).out).not.toContain(line);
+    const json = await run(['check', 'p.json', '--live', '--json'], real('v02'));
+    expect((JSON.parse(json.out) as { note: string }).note).toBe(line);
   });
 
   it('prints ok and exits 0', async () => {

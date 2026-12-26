@@ -14,10 +14,38 @@ export const FORWARDERS: Record<Network, string> = {
   mainnet: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
 };
 
-// Circle's supported domains page. Noble (4) is left out: it has only CCTP V1, which cannot reach Stellar.
-const CCTP_DOMAINS = new Set([
-  0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 25, 26, 27, 28, 29, 30, 31, 32, 33, 37,
-]);
+// Circle's supported domains page. Noble, Sui and Aptos are left out: they need CCTP V1, which cannot reach Stellar.
+const CCTP_DOMAINS: Partial<Record<number, string>> = {
+  0: 'Ethereum',
+  1: 'Avalanche',
+  2: 'OP Mainnet',
+  3: 'Arbitrum',
+  5: 'Solana',
+  6: 'Base',
+  7: 'Polygon PoS',
+  10: 'Unichain',
+  11: 'Linea',
+  12: 'Codex',
+  13: 'Sonic',
+  14: 'World Chain',
+  15: 'Monad',
+  16: 'Sei',
+  17: 'BNB Smart Chain',
+  18: 'XDC',
+  19: 'HyperEVM',
+  21: 'Ink',
+  22: 'Plume',
+  25: 'Starknet',
+  26: 'Arc',
+  27: 'Stellar',
+  28: 'EDGE',
+  29: 'Injective',
+  30: 'Morph',
+  31: 'Pharos',
+  32: 'Cronos',
+  33: 'Plasma',
+  37: 'X Layer',
+};
 
 const BURN_LIMIT_USDC = 10_000_000n;
 
@@ -110,7 +138,8 @@ export function checkTrustline(
   hasTrustline: boolean | undefined,
 ): Finding<'TRUSTLINE_MISSING'> | Finding<'TRUSTLINE_REQUIRED'> | undefined {
   if (!StrKey.isValidEd25519PublicKey(recipient) || hasTrustline === true) return undefined;
-  const fix = 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.';
+  const fix =
+    'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.';
   return hasTrustline === false
     ? { code: 'TRUSTLINE_MISSING', message: 'The recipient account has no USDC trustline.', fix }
     : { code: 'TRUSTLINE_REQUIRED', message: 'The recipient account may have no USDC trustline.', fix };
@@ -146,7 +175,7 @@ function walletAsRecipient(value: Uint8Array): string {
   // Twelve leading zero bytes are a left-padded EVM address or all zeros, never a wallet key.
   if (value.length !== 32 || value.subarray(0, 12).every((b) => b === 0)) return '';
   if (isForwarder(value, 'testnet') || isForwarder(value, 'mainnet')) return '';
-  return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, there is no contract to move the USDC.`;
+  return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, the USDC does not reach it.`;
 }
 
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
@@ -327,7 +356,8 @@ function unknownFields(plan: BurnPlan, route: Route): Warning[] {
 
 function outsideCircle(plan: BurnPlan): Warning[] {
   const warnings: Warning[] = [];
-  if (!CCTP_DOMAINS.has(plan.sourceDomain)) {
+  const chain = CCTP_DOMAINS[plan.sourceDomain];
+  if (chain === undefined) {
     warnings.push({
       code: 'SOURCE_DOMAIN_UNKNOWN',
       message: `Source domain ${String(plan.sourceDomain)} is not a CCTP domain the guard knows.`,
@@ -338,8 +368,7 @@ function outsideCircle(plan: BurnPlan): Warning[] {
   if (amount && stellarUnits(amount[1], amount[2]) > stellarUnits(String(BURN_LIMIT_USDC))) {
     warnings.push({
       code: 'AMOUNT_OVER_BURN_LIMIT',
-      message:
-        "Circle's limit per burn is 10,000,000 USDC on Ethereum and Base, as read on 26 December 2026, so this burn must be split.",
+      message: `Circle limits a burn to 10,000,000 USDC on the chains we read. This one from ${chain ?? `source domain ${String(plan.sourceDomain)}`} is larger, so it must be split.`,
       fix: 'Send it as several smaller burns.',
     });
   }
