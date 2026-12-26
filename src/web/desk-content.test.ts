@@ -62,7 +62,7 @@ describe('the statement and the search key hint', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
   it('turns into one line per figure with a ruled balance in a narrow card', () => {
-    expect(css).toContain('.tre > div {\n  container-type: inline-size;');
+    expect(css).toContain('#payments-body {\n  container-type: inline-size;');
     expect(css).toMatch(/@container \(width < 700px\) \{\s*\.stmt \{\s*flex-direction: column;/);
     expect(css).toMatch(/\.stmt div:last-child \{\s*border-top: 1px solid/);
   });

@@ -53,6 +53,9 @@ describe('connectButton', () => {
       false,
     );
     expect(html).toContain('Can approve');
+    expect(html).not.toContain('primary');
+    expect(connectButton({ status: 'outsider', address }, false)).not.toContain('primary');
+    expect(connectButton(undefined, false)).toContain('primary');
     expect(html).toContain('GAAA…WXYZ');
     expect(html).toContain('title="Press to read your Varial account again. Nothing is sent without your signature."');
     expect(html).not.toContain('Connect Varial');

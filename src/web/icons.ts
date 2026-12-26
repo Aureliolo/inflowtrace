@@ -8,6 +8,7 @@ const SPRITE =
   '<path d="m4 4 8 8M12 4l-8 8"/></symbol><symbol id="i-down" viewBox="0 0 16 16">' +
   '<path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/></symbol><symbol id="i-wallet" viewBox="0 0 16 16">' +
   '<path d="M2.5 4.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM2.5 4.5l9-2v2M10.5 9h1.5"/></symbol>' +
+  '<symbol id="i-memo" viewBox="0 0 16 16"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2"/></symbol>' +
   '<symbol id="i-flask" viewBox="0 0 16 16">' +
   '<path d="M6 2h4M7 2v4.5L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9 6.5V2M4.8 10.5h6.4"/></symbol>' +
   '<symbol id="i-link" viewBox="0 0 16 16">' +
@@ -57,6 +58,7 @@ export type IconName =
   | 'chev'
   | 'gear'
   | 'menu'
+  | 'memo'
   | 'search'
   | 'return'
   | 'back'

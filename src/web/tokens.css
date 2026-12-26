@@ -29,6 +29,8 @@
   --side: #f6f9fc;
   --test: #ff9b3d;
   --test-ink: #3a1d00;
+  --live: #dbe4f0;
+  --live-ink: #0a2540;
   --unmatched: #c2820e;
   --green: #30b130;
   --was: #8a94a6;
@@ -83,6 +85,8 @@
     --side: #121a2e;
     --test: #3a2a12;
     --test-ink: #ffb870;
+    --live: #252d45;
+    --live-ink: #c5cde0;
     --unmatched: #e0a93b;
     --was: #5f6b8c;
     --shadow: none;
@@ -120,6 +124,8 @@
   --side: #121a2e;
   --test: #3a2a12;
   --test-ink: #ffb870;
+  --live: #252d45;
+  --live-ink: #c5cde0;
   --unmatched: #e0a93b;
   --was: #5f6b8c;
   --shadow: none;
