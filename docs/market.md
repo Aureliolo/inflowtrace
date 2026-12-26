@@ -34,7 +34,7 @@ Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP i
 
 ## How often it happens on mainnet
 
-In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 XLM or 1 USDC reached an exchange's memo-required account on Stellar mainnet with no memo and no muxed address. That is 1 in 227 of the 25,886 such deposits. Together they carried 122,340 XLM and 20,424 USDC. The largest were 44,000 XLM and 14,646 USDC. Every one is listed with its transaction in [missing-memo-week.csv](missing-memo-week.csv). From each sender's earlier payments, 4 of them have a likely owner and 10 a possible owner, 66 came from a sender that had used more than one memo and 34 from a sender with no earlier deposit seen ([tested on real deposits](real-deposits.md)).
+In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 XLM or 1 USDC reached an exchange's memo-required account on Stellar mainnet with no memo and no muxed address. That is 1 in 227 of the 25,886 such deposits. Together they carried 122,340 XLM and 20,424 USDC. The largest were 44,000 XLM and 14,646 USDC. Every one is listed with its transaction in [missing-memo-week.csv](missing-memo-week.csv). From each sender's earlier payments, 4 of them have a likely owner and 10 a possible owner, 66 came from a sender that had used more than one memo and 34 from a sender with no earlier deposit with a memo seen ([tested on real deposits](real-deposits.md)).
 
 | Exchange | Deposits of at least 1 XLM or USDC | With no memo |
 | --- | --- | --- |
