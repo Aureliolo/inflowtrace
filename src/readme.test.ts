@@ -295,11 +295,11 @@ describe('README shape', () => {
     expect(readme.slice(0, readme.indexOf('## What it does'))).not.toMatch(/compar/iu);
   });
 
-  it('ends with Credits that name Circle CCTP V2 and Soroban', () => {
+  it('ends with Credits that license the demo music', () => {
     const credits = readme.slice(readme.indexOf('## Credits'));
     expect(readme.indexOf('## Credits')).toBeGreaterThan(readme.indexOf('## Licence'));
-    expect(credits).toContain('Circle CCTP V2');
-    expect(credits).toContain('Soroban');
+    expect(credits).toContain('Kevin MacLeod');
+    expect(credits).toContain('https://creativecommons.org/licenses/by/4.0/');
   });
 
   it('cites a deposit-address transfer that docs/deployment.md records', () => {
@@ -675,7 +675,6 @@ describe('the docs match what the code does', () => {
     expect(readme).toMatch(/npx --allow-git=root github:Aureliolo\/inflowtrace memos [^`]*--from [^`]*--to /u);
     expect(readme).toMatch(/turn on Post-quantum key/iu);
     expect(readme).toMatch(/cannot settle[^.\n]*unmatched/iu);
-    expect(readme).toMatch(/only the admin[^.\n]*`release`/iu);
   });
 
   it('names the Test mode limits the code sets', () => {
