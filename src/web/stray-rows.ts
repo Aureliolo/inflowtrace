@@ -286,8 +286,15 @@ export function searched(
   });
 }
 
-const emptyCard = (glyph: IconName, words: string): string =>
-  `<div class="card"><div class="empty">${icon(glyph)}<b>${words}</b></div></div>`;
+const emptyCard = (glyph: IconName, words: string, more = ''): string =>
+  `<div class="card"><div class="empty">${icon(glyph)}<b>${words}</b>${more}</div></div>`;
+
+export const noMatch = (words: string, query: string): string =>
+  emptyCard(
+    'search',
+    words,
+    query.trim() === '' ? '' : '<button class="btn" type="button" data-clear-search>Clear search</button>',
+  );
 
 export function openView(
   items: readonly StrayItem[],
@@ -315,7 +322,7 @@ export function openView(
   const shown = listOrder(searched(listed, query, treasury, customers));
   return {
     chips: chipsHtml(strayFacets(items, picks), picks),
-    empty: shown.length === 0 ? emptyCard('search', 'No open deposits match') : '',
+    empty: shown.length === 0 ? noMatch('No open deposits match', query) : '',
     rows: shown.map((item) => strayRow(item, treasury, now, legs.get(item.deposit.txHash))).join(''),
     shown,
   };

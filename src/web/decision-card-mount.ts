@@ -218,8 +218,10 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
   function act(name: string): void {
     if (!view) return;
     const state = stateOf(view);
-    if (name === 'connect') hooks.connect();
-    else if (name === 'look') hooks.lookAgain();
+    if (name === 'connect') {
+      state.asked = true;
+      hooks.connect();
+    } else if (name === 'look') hooks.lookAgain();
     else if (name === 'unsolo' || name === 'change') searchAgain();
     else if (name === 'recheck') {
       check(view, 0);
