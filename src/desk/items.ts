@@ -162,6 +162,7 @@ export interface StoryInput {
   refunds?: readonly RefundRecord[];
   deployments?: readonly DeploymentRef[];
   depositFactories?: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[];
+  issued?: (deposit: Deposit) => readonly string[];
 }
 
 export interface DeploymentRef {
@@ -194,6 +195,7 @@ export type DeskItem =
       status: 'stray';
       exception: Exception;
       candidates: readonly Candidate[];
+      senders?: number;
       choice: Choice;
       verdict: string;
       approval: Approval | null;
@@ -263,6 +265,7 @@ export function deskItems({
   refunds = [],
   deployments = [],
   depositFactories = [],
+  issued,
 }: StoryInput): DeskItem[] {
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
@@ -306,8 +309,9 @@ export function deskItems({
       ? { ...item.exception, explanation: `${item.exception.explanation} ${DEPOSIT_ADDRESS_STRAY}` }
       : item.exception;
     const suggested = suggest(e, candidates);
+    const unissued = suggested.kind === 'credit' && issued?.(d).includes(String(suggested.customerId)) === false;
     const choice: Choice =
-      suggested.kind === 'refund' && (fromDepositAddress || !isValidSender(d.sourceChain, d.sender))
+      unissued || (suggested.kind === 'refund' && (fromDepositAddress || !isValidSender(d.sourceChain, d.sender)))
         ? { kind: 'review' }
         : suggested;
     const verdictOf = (c: Choice, refundTo: string = d.sender): string =>
@@ -328,6 +332,7 @@ export function deskItems({
       status: 'stray',
       exception: e,
       candidates,
+      ...(item.senders !== undefined && { senders: item.senders }),
       choice,
       verdict: verdictOf(choice),
       approval,

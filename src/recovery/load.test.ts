@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseCustomers, parseDeposits } from './load.ts';
+import { named, parseCustomers, parseDeposits } from './load.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { evmSender } from './fixtures.ts';
 
@@ -111,5 +112,60 @@ describe('parseCustomers', () => {
   });
   it('refuses a minAmount that differs from the guard minimum', () => {
     expect(() => parseCustomers(customers('50000000'))).toThrow(/fixed at/);
+  });
+});
+
+describe('the customers file', () => {
+  const entry = { id: '1', label: 'A', knownSenders: [], usualAmounts: [], openInvoices: [] };
+  const owing = (changes: Record<string, unknown>) => ({
+    ...entry,
+    openInvoices: [{ amount: '1', reference: 'R', ...changes }],
+  });
+  const parse = (...customers: unknown[]) => parseCustomers(JSON.stringify({ treasury: { assets: [] }, customers }));
+
+  it('has a documented example that parses, with every field', () => {
+    const doc = readFileSync(new URL('../../docs/reference.md', import.meta.url), 'utf8');
+    const example = /## Customers file[\s\S]*?```json\r?\n([\s\S]*?)```/.exec(doc)?.[1] ?? '';
+    const [customer] = parseCustomers(example).customers;
+    expect(customer?.knownSenders).not.toHaveLength(0);
+    expect(customer?.usualAmounts).not.toHaveLength(0);
+    expect(customer?.openInvoices.map((i) => [i.amount, i.recurring])).toEqual([
+      [500_000_000n, undefined],
+      [13_500_000n, true],
+    ]);
+  });
+  it('refuses one invoice reference held by two customers, and lets one customer repeat it', () => {
+    expect(() => parse(owing({}), { ...owing({}), id: '2' })).toThrow(
+      'customers[1] (id 2): invoice reference "R" is also held by customers[0] (id 1).',
+    );
+    const twice = { ...entry, openInvoices: [...owing({}).openInvoices, ...owing({}).openInvoices] };
+    expect(parse(twice).customers).toHaveLength(1);
+  });
+  it('refuses an ID listed twice, with or without leading zeros', () => {
+    expect(() => parse({ ...entry, id: '007' }, { ...entry, id: '7' })).toThrow(
+      'customers[1] (id 7): customer 7 is listed twice, also at customers[0] (id 7).',
+    );
+  });
+  it('names the place, the ID and the field of a bad entry', () => {
+    expect(() => parse(entry, { ...owing({ amount: '12.5' }), id: '1250' })).toThrow(
+      'customers[1] (id 1250): openInvoices[0].amount must be an integer string.',
+    );
+    expect(() => parse({ ...entry, id: 'A12' })).toThrow('customers[0] (id A12): id must be an integer string.');
+    expect(() => parse(null)).toThrow('customers[0] must be an object.');
+  });
+  it('puts the file name before an error', () => {
+    expect(() => named('customers.json', () => parseCustomers(''))).toThrow(/^customers\.json: /);
+  });
+  it('reads a file saved with a byte order mark', () => {
+    expect(parseCustomers('\u{FEFF}{"treasury":{"assets":[]},"customers":[]}').customers).toEqual([]);
+    expect(parseDeposits('\u{FEFF}[]')).toEqual([]);
+  });
+  it('refuses a recurring that is not true or false', () => {
+    expect(() => parse(owing({ recurring: 'true' }))).toThrow('openInvoices[0].recurring must be true or false.');
+    expect(parse(owing({ recurring: false })).customers[0]?.openInvoices[0]).not.toHaveProperty('recurring');
+  });
+  it('refuses an unknown key in a customer or an invoice', () => {
+    expect(() => parse(owing({ reccuring: true }))).toThrow('openInvoices[0].reccuring is not a known key.');
+    expect(() => parse({ ...entry, due: '2026-12-31' })).toThrow('customers[0] (id 1): due is not a known key.');
   });
 });

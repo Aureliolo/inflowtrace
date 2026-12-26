@@ -1,8 +1,10 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
+import { U64_MAX } from '../cctp.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 import { lookupRecipient, type LiveIo } from './live.ts';
-import { formatSent, readSentBurn, sentResult } from './sent.ts';
+import { formatSent, readSentBurn, sayExists, sentResult } from './sent.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
@@ -17,11 +19,18 @@ function parseRoute(value: unknown): Route {
   throw new TypeError('The route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
 }
 
+function customerId(value: unknown, index: number): bigint {
+  if (typeof value === 'string' && /^\d+$/.test(value) && BigInt(value) <= U64_MAX) return BigInt(value);
+  throw new TypeError(`issuedCustomerIds[${String(index)}] must be a whole number in quotes`);
+}
+
+const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
 function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   const raw = JSON.parse(json) as Record<string, unknown>;
   const num = (field: string): number => {
     const v = raw[field];
-    if (typeof v !== 'number') throw new TypeError(`The ${field} must be a number`);
+    if (!isWhole(v)) throw new TypeError(`The ${field} must be a whole number`);
     return v;
   };
   const { route, ...fields } = raw;
@@ -34,7 +43,7 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   optional('issuedCustomerIds', issuedCustomerIds, Array.isArray(issuedCustomerIds), 'a list');
   optional('hasTrustline', hasTrustline, typeof hasTrustline === 'boolean', 'true or false');
   optional('maxFee', maxFee, typeof maxFee === 'string', 'a string');
-  optional('minFinalityThreshold', minFinalityThreshold, typeof minFinalityThreshold === 'number', 'a number');
+  optional('minFinalityThreshold', minFinalityThreshold, isWhole(minFinalityThreshold), 'a whole number');
   optional('burnToken', burnToken, typeof burnToken === 'string', 'a string');
   const plan: BurnPlan = {
     ...(fields as Partial<BurnPlan>),
@@ -47,7 +56,7 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
     hookData: hex(raw['hookData'], 'hookData'),
     network,
   };
-  if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map((id) => BigInt(id as string));
+  if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map(customerId);
   return { plan, route: parseRoute(route) };
 }
 
@@ -108,17 +117,28 @@ export async function runGuard(
     return { code: 2, out: `Cannot read the ${sent ? 'burn' : 'plan'}: ${reason}` };
   }
   const { plan, route, offline } = checked;
-  const judge = (found: CheckResult) => (sent ? sentResult(plan, route, found) : found);
+  const judge = (found: CheckResult) => (sent ? sentResult(plan, found) : found);
   let result = judge(offline);
-  if (live === true && result.ok) {
+  const unknown = sent && result.refusals.some((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER');
+  const skipped = live === true && !result.ok && !unknown;
+  if (live === true && !skipped) {
     try {
-      result = judge(checkBurn(plan, route, await lookupRecipient(plan, route, io)));
+      if (unknown) {
+        const stray: Route = { kind: 'inflowtrace', receiver: StrKey.encodeContract(Buffer.from(plan.mintRecipient)) };
+        result = sayExists(result, await lookupRecipient(plan, stray, io));
+      } else result = judge(checkBurn(plan, route, await lookupRecipient(plan, route, io)));
     } catch (error) {
       const reason = messageOf(error).replaceAll(/\s+/g, ' ');
-      return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+      // The refusal stands without the chain, so it is kept.
+      if (unknown) result = sayExists(result, 'unread');
+      else return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
     }
   }
   const unread = live !== true && route.kind === 'forwarder';
-  const text = (): string => (sent ? formatSent(result, unread) : formatResult(result as CheckResult));
-  return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : text() };
+  const note = skipped
+    ? `The recipient was not looked up, because the ${sent ? 'burn' : 'plan'} already fails.`
+    : undefined;
+  const text = (): string =>
+    (sent ? formatSent(result, unread) : formatResult(result as CheckResult)) + (note ? `\n${note}` : '');
+  return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify({ ...result, note }, null, 2) : text() };
 }

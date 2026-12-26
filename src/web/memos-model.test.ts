@@ -101,7 +101,7 @@ describe('the missing memos page', () => {
     const shown = text(body);
     expect(shown).toContain('Likely owner Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit with a memo. Confirm before crediting.');
-    expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(shown).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit with a memo from this sender was seen. Ask the sender.');
     expect(shown).toContain(
       'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
@@ -130,7 +130,7 @@ describe('the missing memos page', () => {
 
   it('withdraws a name when a later deposit uses a second memo', async () => {
     const { body } = await read([{ memo: 'a', day: 18 }, { day: 20 }, { memo: 'b', day: 21 }]);
-    expect(text(body)).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(text(body)).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
   });
 
   it('withdraws a name when a memo from before the week is contradicted later in it', async () => {
@@ -195,6 +195,11 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('We named nobody for the other 1.');
   });
 
+  it('shows no check when it had no deposit to hide', async () => {
+    const { body } = await read([{ memo: 'a', day: 19 }]);
+    expect(body).not.toContain('memo hidden');
+  });
+
   it('counts a deposit on an account of new memos among those it named nobody for', async () => {
     const orders = Array.from({ length: 30 }, (_, i) => `order${String(i)}`);
     const { body } = await read([...past(BOB, orders), ...past(ALICE, ['a']), { memo: 'a' }]);
@@ -253,6 +258,12 @@ describe('the missing memos page', () => {
     expect(body).toContain('10 digits. Almost every number here has 9.');
     expect(body).not.toContain('only 9 digit number');
     expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
+  });
+
+  it('says so, with Retry, when the sender of a memo that does not fit could not be read', async () => {
+    const { body } = await read(typed, (url) => (url.pathname.includes(ALICE) ? 500 : 200));
+    expect(body).toContain('Could not check every sender.');
+    expect(body).toContain('data-memo-retry');
   });
 
   it('explains a pooled account and a memo before it asks for an address', () => {

@@ -49,7 +49,7 @@ const burn = (time: number) => ({
   time,
 });
 const csvRecords = (csv: string) => {
-  const [head = '', ...lines] = csv.split('\n');
+  const [head = '', ...lines] = csv.replace('\u{FEFF}', '').split('\n');
   const cells = (line: string): string[] =>
     [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map(([, cell = '']) => cell.replace(/^"|"$/g, ''));
   const names = cells(head);
@@ -131,7 +131,7 @@ describe('the export for reconciliation', () => {
     csvRecords(paymentsCsv(paymentRows(items, config.treasury, customers, undefined, T))).lines;
 
   it('adds the reconciliation columns after the ones a reader already has', () => {
-    const [head = ''] = paymentsCsv([]).split('\n');
+    const [head = ''] = paymentsCsv([]).replace('\u{FEFF}', '').split('\n');
     expect(head).toMatch(
       /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Credited to customer ID,Credited to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
     );
@@ -343,6 +343,7 @@ describe('the Resolved export', () => {
       });
     expect(lines[0]?.['Likely owner']).not.toBeUndefined();
     expect(lines[0]?.['Evidence']).not.toBeUndefined();
+    expect(names.slice(-2)).toEqual(['Gross sent (USDC)', 'CCTP fee (USDC)']);
   });
 
   it('calls both rows of a refund just sent Refund sent, as the page does', () => {
@@ -410,11 +411,31 @@ describe('payments filters, paging and export', () => {
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
     expect(line).toBe(
-      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(14)}`,
+      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(16)}`,
     );
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );
+  });
+
+  it('ends with the gross amount sent and the CCTP fee, empty where the record holds no fee', async () => {
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+    const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
+    const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+    const { names, lines } = csvRecords(paymentsCsv(rows));
+    expect(names.slice(-3)).toEqual(['Credit approved by', 'Gross sent (USDC)', 'CCTP fee (USDC)']);
+    const units = (text = ''): bigint => BigInt(text.replace('.', ''));
+    let withFee = 0;
+    for (const line of lines) {
+      const deposit = held.find((d) => d.txHash === line['Stellar transaction']);
+      if (line['Movement'] === 'In' && deposit?.fee !== undefined) {
+        expect(units(line['Gross sent (USDC)']) - units(line['CCTP fee (USDC)'])).toBe(deposit.amount);
+        expect(units(line['CCTP fee (USDC)'])).toBe(deposit.fee);
+        withFee += 1;
+      } else expect([line['Gross sent (USDC)'], line['CCTP fee (USDC)']]).toEqual(['', '']);
+    }
+    expect(withFee).toBe(held.filter((d) => d.fee !== undefined).length);
+    expect(withFee).toBeGreaterThan(0);
   });
 
   it('exports the filtered rows as csv with quoting', () => {
