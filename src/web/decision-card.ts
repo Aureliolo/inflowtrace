@@ -725,24 +725,25 @@ export function cardParts(view: DecisionView, ui: DecisionUi, now: number) {
       fold('Received', external(received, escapeHtml(shortId(view.id)), 'received')) +
       (refusal !== undefined && refusal.code === undefined ? fold('Error', escapeHtml(refusal.message)) : '') +
       '</dl></details></div>',
-    pick: decisionHtml(view, ui) + approvalsHtml(view) + stepsHtml(view, now) + switchHtml(view, ui),
+    pick: decisionHtml(view, ui) + approvalsHtml(view) + stepsHtml(view, now),
     status: statusLine(view, ui),
+    pq: switchHtml(view, ui),
     foot: `<div class="dc-foot">${moreHtml(view)}${buttonHtml(view, ui)}</div>`,
   };
 }
 
-export const SLOTS = ['head', 'top', 'pick', 'status', 'foot'] as const;
+export const SLOTS = ['head', 'top', 'pick', 'status', 'pq', 'foot'] as const;
 
 export const statusClass = ({ tone }: Status): string => `res dc-next${tone === '' ? '' : ` ${tone}`}`;
 
 export function cardShell(parts: ReturnType<typeof cardParts> | undefined, uid = ''): string {
-  const slot = (name: 'head' | 'top' | 'pick' | 'foot'): string =>
+  const slot = (name: 'head' | 'top' | 'pick' | 'pq' | 'foot'): string =>
     `<div class="dc-slot" data-slot="${name}">${parts?.[name] ?? ''}</div>`;
   const status = parts?.status ?? { tone: '', html: '' };
   return (
     `<article class="det dc" aria-labelledby="dc-amount${uid}">` +
     `${slot('head')}${slot('top')}${slot('pick')}` +
-    `<div class="${statusClass(status)}" id="dc-status${uid}" role="status">${status.html}</div>${slot('foot')}</article>`
+    `<div class="${statusClass(status)}" id="dc-status${uid}" role="status">${status.html}</div>${slot('pq')}${slot('foot')}</article>`
   );
 }
 
