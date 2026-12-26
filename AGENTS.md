@@ -15,19 +15,19 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 - `contracts/receiver`: the Soroban receiver.
 - `contracts/receiver-lib`: the receiver built as a Rust library, for the treasury's tests only.
 - `contracts/treasury`: the Soroban treasury.
-- `src/attack`: the attacks tried against the live Test mode treasury.
+- `src/attack`: simulates attacks on the main pair and the Test mode treasury, and sends nothing.
 - `src/burn`: source chains, the fast fee, and planning and sending a burn.
 - `src/claim`: a sender's signed claim to a deposit.
 - `src/demo`: the offline replay behind `npm run demo`.
 - `src/deploy`: deploys the contracts and reads the deployment record.
 - `src/deposit`: per-customer EVM deposit addresses and their sweep.
 - `src/desk`: the desk's items and HTML, shared by the CLI and the web app. `src/web/desk.ts` is the browser code that runs the desk page.
-- `src/eval`: scores the ranking of suggested customers.
+- `src/eval`: scores the ranking of suggested customers and measures real senders.
 - `src/guard`: checks a burn before or after it is sent.
-- `src/live`: the CLI commands that reach the network, and their shared setup.
-- `src/memos`: checks Stellar deposit memos and a withdrawal before it is sent.
+- `src/live`: the burn, relay, pay and w commands, and the shared network setup.
+- `src/memos`: checks Stellar deposit memos, finds odd ones and checks a withdrawal or a send-back before it is sent.
 - `src/recovery`: classifies an unmatched deposit, ranks customers and records the choice.
-- `src/refund`: refund, credit, release and receive of a settled deposit.
+- `src/refund`: refund, credit and release a deposit, and receive a refund on the source chain.
 - `src/relayer`: the library that fetches an attestation and delivers it to the receiver. `src/worker/relayer.ts` is the Worker's entry, which runs it on a schedule and serves HTTP.
 - `src/scan`: reads deposits and decisions from the chain.
 - `src/ttl`: extends the lifetime of contract state.
