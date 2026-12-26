@@ -13,11 +13,14 @@ import {
   cors,
   creditEvent,
   moneyRoute,
+  pressRetry,
   testModeReplies,
+  testPaymentRoute,
   type Chain,
   type ContractSays,
   type TestMode,
 } from './replies.ts';
+import { behaviours } from './behaviours.ts';
 
 interface Run {
   base: string;
@@ -33,7 +36,7 @@ interface Run {
 }
 
 type Box = Awaited<ReturnType<Locator['boundingBox']>>;
-type TestRun = Run & TestMode;
+export type TestRun = Run & TestMode;
 type PayRun = Run & { pay: Page };
 type PhoneRun = PayRun & { kvl: Box | undefined };
 
@@ -412,20 +415,13 @@ const sendTestPayment = async (run: Run): Promise<void> => {
   const { problems, desk, go } = run;
   await go('home');
   let looks = 0;
-  await desk.route('**/test-payment', (route) => {
-    const method = route.request().method();
-    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    if (method === 'POST')
-      return route.fulfill(
-        answers(200, { txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }),
-      );
-    return route.fulfill(
-      answers(200, {
-        customerId: '999',
-        ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
-      }),
-    );
-  });
+  await desk.route(
+    '**/test-payment',
+    testPaymentRoute(() => ({
+      customerId: '999',
+      ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
+    })),
+  );
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
   await desk
@@ -1019,13 +1015,7 @@ const savedData = async (run: Run): Promise<void> => {
     (url) => !url.href.startsWith(base),
     (route) => route.abort(),
   );
-  await slow.evaluate(() => {
-    const press = document.createElement('button');
-    press.setAttribute('data-retry', '');
-    document.body.append(press);
-    press.click();
-    press.remove();
-  });
+  await pressRetry(slow);
   await slow
     .locator('#sandbox-desk .offline', { hasText: 'Last saved data' })
     .waitFor({ state: 'attached', timeout: 60_000 })
@@ -1755,6 +1745,7 @@ const journeys = async (run: Run): Promise<void> => {
   const phone = await phonePayPage(paying);
   await paySessions(phone);
   await accessibility(testing);
+  await behaviours(testing);
 };
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
