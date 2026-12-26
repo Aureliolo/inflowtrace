@@ -32,15 +32,15 @@ describe('withFileLock', () => {
     const { dir, target } = fresh();
     writeFileSync(`${target}.lock`, 'other');
     let ran = false;
-    expect(() =>
+    expect(() => {
       withFileLock(
         target,
         () => {
           ran = true;
         },
         100,
-      ),
-    ).toThrow(FileBusyError);
+      );
+    }).toThrow(FileBusyError);
     expect(ran).toBe(false);
     expect(readdirSync(dir)).toEqual(['approvals.json.lock']);
   });
