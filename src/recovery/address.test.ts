@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { displayAddress, isSupportedChain, isValidSender } from './address.ts';
+import { displayAddress, isSupportedChain, isValidSender, sameAddress } from './address.ts';
 import { refundRefusal } from './decide.ts';
+
+describe('sameAddress', () => {
+  it('never matches a sender the ledger does not name, not even with itself', () => {
+    expect(sameAddress('unknown (arrived through a mint)', 'unknown (arrived through a mint)')).toBe(false);
+    expect(sameAddress('0xAB', '0xab')).toBe(true);
+  });
+});
 
 describe('displayAddress', () => {
   it('prints an EVM address in EIP-55 checksum case whatever case it arrives in', () => {
