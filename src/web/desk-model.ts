@@ -273,13 +273,20 @@ export function approvalsNote(
     item.status === 'stray' && item.state !== 'done'
       ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}`
       : '';
+  const split = after.filter(
+    (item) => item.status === 'stray' && item.state !== 'done' && item.disagreement !== undefined,
+  ).length;
+  const disagree =
+    split > 0 ? ` On ${String(split)} unmatched ${split === 1 ? 'deposit' : 'deposits'} the approvers disagree.` : '';
   const changed = after.filter(
     (item) =>
       item.status === 'stray' &&
+      item.disagreement === undefined &&
       look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item),
   ).length;
   if (changed > 0)
-    return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.`;
+    return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.${disagree}`;
+  if (disagree !== '') return `${head}${disagree}`;
   const settled = new Set(
     after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])),
   );

@@ -194,6 +194,7 @@ describe('inflowtrace payout', () => {
     const result = await run();
     expect(result.code).toBe(0);
     expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(result.out).toContain('The second approver runs this same command with their own STELLAR_SECRET_KEY.');
     expect(result.out).toContain('e'.repeat(64));
     expect(result.out).not.toContain('Paid out');
   });

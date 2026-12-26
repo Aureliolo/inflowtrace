@@ -300,6 +300,12 @@ describe('approvalsNote', () => {
     );
   });
 
+  it('says on how many deposits the approvers disagree', () => {
+    expect(approvalsNote('a.json', records, [open], [{ ...open, disagreement: 'x' } as typeof open])).toBe(
+      'Read 1 approval records from a.json. Each signature is checked here against the approvers list. On 1 unmatched deposit the approvers disagree.',
+    );
+  });
+
   it('says every record is for a deposit already resolved', () => {
     const done = { ...open, state: 'done' as const };
     expect(approvalsNote('a.json', records, [done], [done])).toContain(

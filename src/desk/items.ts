@@ -1,6 +1,6 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS, STELLAR_DOMAIN, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
-import { newestApproval } from '../recovery/approve.ts';
+import { standingApproval } from '../recovery/approve.ts';
 import { depositAddress, type DepositFactory } from '../deposit/address.ts';
 import { contractOf, displayAddress, isValidSender, sameAddress } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
@@ -199,6 +199,7 @@ export type DeskItem =
       choice: Choice;
       verdict: string;
       approval: Approval | null;
+      disagreement?: string;
       state: DeskState;
       viaDepositAddress: boolean;
     });
@@ -322,10 +323,15 @@ export function deskItems({
           : c.kind === 'hold'
             ? 'hold, not credited'
             : 'needs review, nothing is credited yet';
-    const decision = newestApproval(approvals, d.txHash);
+    const standing = standingApproval(approvals, approvers, d.txHash);
+    const decision = standing.damaged ?? standing.decision;
     const taken = decision !== undefined && claimed.has(decision);
     if (decision && !taken) claimed.add(decision);
-    const approval = decision && !taken ? checkedApproval(decision, d, e.reason, approvers, verdictOf) : null;
+    const disagreement = taken ? undefined : standing.disagreement;
+    const approval =
+      decision && !taken && disagreement === undefined
+        ? checkedApproval(decision, d, e.reason, approvers, verdictOf)
+        : null;
     const state = deskState(d, approval, refunds);
     return {
       ...base,
@@ -336,6 +342,7 @@ export function deskItems({
       choice,
       verdict: verdictOf(choice),
       approval,
+      ...(disagreement !== undefined && { disagreement }),
       state,
       viaDepositAddress: fromDepositAddress,
     };
@@ -417,9 +424,10 @@ function recordedLine({ approver, choice, at }: RecordedDecision): string {
   return `${who} chose ${what}${when}.`;
 }
 
-export function approvalLines({ deposit, state }: DeskItem & { status: 'stray' }): string[] {
+export function approvalLines({ deposit, state, disagreement }: DeskItem & { status: 'stray' }): string[] {
   if (deposit.chain?.settled || state === 'done' || state === 'alert') return [];
   return [
+    ...(disagreement === undefined ? [] : [disagreement]),
     ...(deposit.approvalsUnread ? ['Approvals could not be read.'] : []),
     ...(deposit.decisions ? [WAITING, ...deposit.decisions.map(recordedLine)] : []),
   ];

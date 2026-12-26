@@ -23,6 +23,7 @@ import {
   type PaymentRow,
 } from './payments.ts';
 import { pickFacet } from './filters.ts';
+import { resolvedTable } from './stray-rows.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -370,6 +371,47 @@ describe('burn amounts', () => {
   });
 });
 
+describe('an approval that does not match what happened on chain', () => {
+  it('names no approver on the settled rows', () => {
+    const otherCustomer = {
+      signature: 'valid' as const,
+      by: 'A',
+      decision: { decidedBy: `G${'A'.repeat(55)}` },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'credit',
+      choice: { kind: 'credit' as const, customerId: 99n },
+    };
+    const item = { ...credited, approval: otherCustomer } as typeof credited;
+    const csv = resolvedCsv([item], config.treasury, config.customers, [], [], T);
+    expect(csv).not.toContain(otherCustomer.decision.decidedBy);
+    const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+    expect(paymentsCsv(rows)).not.toContain(otherCustomer.decision.decidedBy);
+  });
+});
+
+describe('a released payment with the credit approval in the loaded file', () => {
+  it('names nobody as the approver of the release', () => {
+    const decidedBy = `G${'B'.repeat(55)}`;
+    const creditSigned = {
+      signature: 'valid' as const,
+      by: 'A',
+      decision: { decidedBy },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'credit',
+      choice: { kind: 'credit' as const, customerId: 43n },
+    };
+    const released = stray(
+      { ledgerTime: T - 60, amount: 4_000_000n },
+      { kind: 'release', txHash: 'ee'.repeat(32), creditTx: 'bb'.repeat(32), customerId: '43', at: T },
+    );
+    const item = { ...released, approval: creditSigned } as typeof released;
+    const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+    expect(paymentsCsv(rows)).not.toContain(decidedBy);
+    expect(resolvedCsv([item], config.treasury, config.customers, [], [], T)).not.toContain(decidedBy);
+    expect(resolvedTable([item], config.treasury, config.customers, [])).not.toContain(decidedBy);
+  });
+});
+
 describe('payments filters, paging and export', () => {
   const many = Array.from({ length: 23 }, (_, i): PaymentRow => ({
     status: i % 2 === 0 ? 'Matched by hand' : 'Refunded',
@@ -391,6 +433,12 @@ describe('payments filters, paging and export', () => {
     expect(html.match(/class="xb"/g)).toHaveLength(4);
     expect(html).toContain('Showing 31-34 of 34');
     expect(html).toMatch(/data-ppage="1" disabled/);
+  });
+
+  it('steps back from the page it drew after the list shrank', () => {
+    const state = { ...freshPayments, page: 9 };
+    paymentsHtml(many, state);
+    expect(state.page).toBe(3);
   });
 
   it('filters by status and by search text', () => {

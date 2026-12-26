@@ -37,6 +37,12 @@ export function initTheme(): void {
   });
 }
 
+export async function onLatest<V, R>(latest: () => V, work: (view: V) => Promise<R>): Promise<[V, R]> {
+  const from = latest();
+  const result = await work(from);
+  return latest() === from ? [from, result] : onLatest(latest, work);
+}
+
 const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 

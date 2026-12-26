@@ -112,7 +112,16 @@ export const DESK_TITLE = '<h1>Inflowtrace desk</h1>';
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
   treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
 
-function settledText({ kind, customerId }: Settled, approval: StrayItem['approval']): string {
+export function approvalMatches({ kind, customerId }: Settled, approval: StrayItem['approval']): boolean {
+  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
+  if (kind === 'refund') return signed?.kind === 'refund';
+  return (
+    (kind === 'credit' || kind === 'release') && signed?.kind === 'credit' && String(signed.customerId) === customerId
+  );
+}
+
+function settledText(settled: Settled, approval: StrayItem['approval']): string {
+  const { kind, customerId } = settled;
   const customer = escapeHtml(customerId ?? '');
   const text = {
     refund: 'Refunded on chain by the treasury.',
@@ -120,15 +129,9 @@ function settledText({ kind, customerId }: Settled, approval: StrayItem['approva
     release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };
-  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
-  const matches =
-    signed &&
-    (kind === 'refund'
-      ? signed.kind === 'refund'
-      : (kind === 'credit' || kind === 'release') &&
-        signed.kind === 'credit' &&
-        String(signed.customerId) === customerId);
-  return approval && matches ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.` : text[kind];
+  return approval && approvalMatches(settled, approval)
+    ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.`
+    : text[kind];
 }
 
 export type StrayItem = DeskItem & { status: 'stray' };

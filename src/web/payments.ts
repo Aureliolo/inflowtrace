@@ -1,7 +1,7 @@
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import type { Approver, DeskItem } from '../desk/items.ts';
-import { amountHtml, escapeHtml, when, type StrayItem } from '../desk/html.ts';
+import { amountHtml, approvalMatches, escapeHtml, when, type StrayItem } from '../desk/html.ts';
 import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { matchInvoices } from '../recovery/analyse.ts';
@@ -254,9 +254,11 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const bookedId = item.status === 'paid' ? item.customerId : creditedId;
   const booked = bookedId === undefined ? undefined : who(bookedId, customers);
   const approval = item.status === 'stray' ? item.approval : null;
-  const signer =
-    approval?.signature === 'valid' && approval.choice.kind === settled?.kind ? approval.decision.decidedBy : undefined;
   // A release after a credit carries the credit's approver, who did not approve the release.
+  const signer =
+    settled && settled.kind !== 'release' && approval && approvalMatches(settled, approval)
+      ? approval.decision.decidedBy
+      : undefined;
   const creditTx = settled?.creditTx;
   const approvedBy = creditTx === undefined ? (settled?.approver ?? signer) : signer;
   return {
@@ -802,7 +804,8 @@ export function paymentsHtml(
   const matches = filterPayments(rows, state, now);
   const shownMoves = movements(matches);
   const pages = Math.max(1, Math.ceil(shownMoves.length / PAGE_SIZE));
-  const page = Math.min(state.page, pages - 1);
+  state.page = Math.min(state.page, pages - 1);
+  const { page } = state;
   const first = page * PAGE_SIZE;
   const shown = shownMoves.slice(first, first + PAGE_SIZE);
   const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
