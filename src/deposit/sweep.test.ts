@@ -28,7 +28,9 @@ function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable =
         eth_getBalance: toHex(eth),
         eth_sendRawTransaction: HASH,
         eth_blockNumber: '0x1',
-        ...(readable && { eth_getTransactionReceipt: receiptOf(HASH, status) }),
+        ...(readable
+          ? { eth_getTransactionReceipt: receiptOf(HASH, status) }
+          : { eth_getTransactionByHash: { hash: HASH } }),
       };
       return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
     },

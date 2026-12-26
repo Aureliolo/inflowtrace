@@ -33,7 +33,7 @@ function fakeChain(status = '0x1', readable = true) {
     ...NODE_STUBS,
     eth_sendRawTransaction: HASH,
     eth_blockNumber: '0x1',
-    ...(readable && { eth_getTransactionReceipt: receipt(status) }),
+    ...(readable ? { eth_getTransactionReceipt: receipt(status) } : { eth_getTransactionByHash: { hash: HASH } }),
     eth_call: ok,
   };
   const transport = custom({
