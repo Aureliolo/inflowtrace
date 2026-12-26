@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mountDeskMenu } from './desk-menu.ts';
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 function mount() {
   const listeners = new Map<string, (event: unknown) => void>();
