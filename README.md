@@ -37,7 +37,7 @@ Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC sh
 
 One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than the 399245431 on its payment 12 minutes before. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. These are plain Stellar payments. The Missing memos page does not flag a wrong digit, and the desk settles only USDC from another chain.
 
-We found five stuck mainnet transfers from other chains, 26.1 USDC. They look like developers testing. Each went to a Stellar address where no contract exists, the largest with 20 USDC. The guard, our check before sending, refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
+We found five stuck mainnet transfers from other chains, 26.1 USDC. They look like developers testing. Each went to a Stellar address where no contract exists. The guard, our check before sending, refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
 
 ## Three links, two minutes
 
@@ -85,7 +85,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 1. **See what is missing, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>` lists the deposits with no memo.
 2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. The guard checks that number against your list before any money moves. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
 3. **Settle on chain, on testnet for now.** From a clone, [these steps](docs/reference.md#your-own-pair) deploy your own treasury and receiver. [Webhooks](docs/webhooks.md) tell your system about each event.
-4. **Check a withdrawal before you send it.** `memos --before-sending <address>` refuses a missing memo or trustline, on mainnet today. [Or call it from your code](docs/reference.md#check-a-withdrawal).
+4. **Check a withdrawal before you send it.** `memos --before-sending <address>` refuses a missing memo or trustline. [Or call it from your code](docs/reference.md#check-a-withdrawal).
 
 ## How to run and test
 
