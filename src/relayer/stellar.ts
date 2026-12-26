@@ -41,7 +41,9 @@ export class RejectedError extends Error {
   }
 }
 
-export class FailedError extends Error {}
+export class PlainError extends Error {}
+
+export class FailedError extends PlainError {}
 
 function rejectionCode(sent: rpc.Api.SendTransactionResponse): string | undefined {
   const result = sent.errorResult?.result;
@@ -94,13 +96,13 @@ async function feeBumped(
   inner.sign(signer);
   const bump = TransactionBuilder.buildFeeBumpTransaction(signer, '1000', inner, networkPassphrase);
   if (Number(bump.fee) > MAX_FEE_XLM * STROOPS_PER_XLM) {
-    throw new Error(
+    throw new PlainError(
       `Stellar's storage fee for this is ${inXlm(bump.fee)} XLM right now, above our limit of ${MAX_FEE_XLM.toLocaleString('en-GB')} XLM. Nothing was sent.`,
     );
   }
   const { balance } = await server.getAccountEntry(signer.publicKey());
   if (balance - BigInt(bump.fee) < BigInt(MIN_LEFT_XLM * STROOPS_PER_XLM)) {
-    throw new Error(
+    throw new PlainError(
       `Paying Stellar's fee of ${inXlm(bump.fee)} XLM would leave this account under the ${MIN_LEFT_XLM.toLocaleString('en-GB')} XLM it keeps back for later sends. Nothing was sent.`,
     );
   }
@@ -165,7 +167,7 @@ export async function invoke(
   await access.onAccepted?.();
   const done = await server.pollTransaction(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : Error;
+    const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : PlainError;
     throw new Kind(`Stellar transaction ${sent.hash} ended as ${done.status}`);
   }
   return {

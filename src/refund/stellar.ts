@@ -134,13 +134,18 @@ export function sentLine(signed: string | undefined, error: unknown): string {
   return `A transaction was sent and its result is unknown: ${signed} ${STELLAR_EXPLORER}${signed}\nCheck it before you run this again.`;
 }
 
+export function refusalCode(error: string): string | undefined {
+  if (error.includes('Error(Auth')) return '1';
+  return /Error\(Contract, #(\d+)\)/.exec(error)?.[1];
+}
+
 export function plainSettleError(error: unknown): string {
   const text = messageOf(error);
-  const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
   if (text.includes('Error(Crypto'))
     return 'The treasury refused: the post-quantum signature does not match this deposit and decision.';
   if (text.includes('Error(Auth'))
     return 'The treasury refused: the stellar key in use is not the one that must authorise this call.';
+  const code = refusalCode(text);
   const reason = code === undefined ? undefined : CONTRACT_REFUSALS[code];
   return reason === undefined ? text : `The treasury refused: ${reason}.`;
 }
