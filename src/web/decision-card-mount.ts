@@ -1,3 +1,4 @@
+import type { ChainName } from '../burn/chains.ts';
 import type { StrayAction } from './actions.ts';
 import {
   SLOTS,
@@ -23,6 +24,7 @@ export interface DecisionHooks {
   connect(): void;
   lookAgain(): void;
   touched?(): void;
+  holdsCode?(chain: ChainName, address: string): Promise<boolean>;
 }
 
 export const CHECK_WAIT_MS = 300;
@@ -98,6 +100,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
   const states = new Map<string, State>();
   const runs = trialRuns();
   const drawn = new Map<string, string>();
+  const contracts = new Map<string, boolean>();
   let view: DecisionView | undefined;
   let postQuantum = false;
   let ticking: ReturnType<typeof setInterval> | undefined;
@@ -110,10 +113,27 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
 
   const usesKey = (v: DecisionView): boolean => usesPostQuantum(v, postQuantum);
 
+  const senderKey = ({ source, sender }: DecisionView): string => `${source ?? ''}:${sender}`;
+
+  function readCode(v: DecisionView): void {
+    const { source, sender, progress, direct, noRefund } = v;
+    const key = senderKey(v);
+    if (!hooks.holdsCode || !source || progress || direct || noRefund !== undefined || contracts.has(key)) return;
+    contracts.set(key, false);
+    hooks.holdsCode(source, sender).then(
+      (held) => {
+        contracts.set(key, held);
+        if (held) draw();
+      },
+      () => undefined,
+    );
+  }
+
   function draw(): void {
     if (!view) return;
     const state = stateOf(view);
-    const parts = cardParts(view, { ...state, postQuantum, uid }, now());
+    const contract = contracts.get(senderKey(view)) === true;
+    const parts = cardParts(view, { ...state, postQuantum, contract, uid }, now());
     const active = document.activeElement as HTMLInputElement | null;
     const key = active && host.contains(active) ? active.dataset['f'] : undefined;
     const caret = key === 'q' ? ([active?.selectionStart ?? null, active?.selectionEnd ?? null] as const) : undefined;
@@ -255,6 +275,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       if (checkable(next, state.picked)) {
         if (state.check === undefined) check(next, CHECK_WAIT_MS);
       } else if (next.approval !== 'signing') forget(next.id, state);
+      readCode(next);
       draw();
       clearInterval(ticking);
       if (next.progress?.state === 'sending') ticking = setInterval(tick, 1000);

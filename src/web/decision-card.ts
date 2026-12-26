@@ -1,4 +1,4 @@
-import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { decided, escapeHtml, type StrayItem } from '../desk/html.ts';
 import { namedId } from '../recovery/classify.ts';
 import { refundRefusal } from '../recovery/decide.ts';
@@ -25,6 +25,7 @@ export interface DecisionOwner extends DecisionCustomer {
   readonly kinds: Candidate['kinds'];
   readonly invoice?: { readonly reference: string; readonly amount: string; readonly recurring?: boolean };
   readonly paid: number;
+  readonly unissued?: true;
 }
 
 interface Link {
@@ -66,7 +67,10 @@ export interface DecisionView {
   readonly named?: string;
   readonly time: number;
   readonly chain: string;
+  readonly source?: ChainName;
   readonly sender: string;
+  readonly twinApart?: number;
+  readonly stayed?: true;
   readonly sent?: Link;
   readonly owners: readonly DecisionOwner[];
   readonly customers: readonly DecisionCustomer[];
@@ -110,6 +114,7 @@ export interface DecisionUi {
   check?: 'running' | Simulation | undefined;
   pressed?: boolean;
   moved?: boolean;
+  contract?: boolean;
   uid?: string;
 }
 
@@ -282,7 +287,8 @@ export const stepHtml = (state: string, label: string, lines: readonly string[])
   `<li class="${state}"${state === 'active' ? ' aria-current="step"' : ''}><span class="sd">${state === 'done' ? icon('check') : ''}</span>` +
   `<b>${label}</b>${lines.map((l) => `<span>${l}</span>`).join('')}</li>`;
 
-function progressStatus({ progress }: DecisionView): Status {
+function progressStatus({ progress, stayed }: DecisionView): Status {
+  if (stayed) return line('', 'info', 'This deposit was already settled. There is nothing to approve.');
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
   if (progress.first) return line('sr', 'clock', 'Recording the first approval. No money moves yet.');
   if (progress.state === 'sending')
@@ -375,8 +381,10 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
   if (!check.ok) return line('warn', 'alert', `The check did not run. ${linkButton('recheck', 'Check again')}`);
   if (!ui.moved && view.approval === 'rejected') return line('', 'info', 'You did not sign. Nothing was sent.');
   if (!ui.moved && view.approval === 'failed') {
+    if (view.failure?.includes('(txTooLate)'))
+      return line('warn', 'alert', 'Signing took longer than a minute. Press Approve again.');
     const reason = view.failure === undefined ? '' : ` ${escapeHtml(reasonSentence(view.failure))}`;
-    const again = reason.includes('Try again') ? '' : ' Try again.';
+    const again = /Try again|already settled/.test(reason) ? '' : ' Try again.';
     return line('warn', 'alert', `It did not go through. No money moved.${reason}${again}`);
   }
   return checkedStatus(view, picked, usesPostQuantum(view, ui.postQuantum));
@@ -392,7 +400,10 @@ export function searchCustomers(
   query: string,
 ): { hits: readonly DecisionCustomer[]; more: number } {
   const q = query.trim().toLowerCase();
-  const found = customers.filter((c) => c.name.toLowerCase().includes(q) || c.id.startsWith(q));
+  const id = /^(?:customer)?\s*#?\s*0*(\d+)$/.exec(q)?.[1];
+  const found = customers
+    .filter((c) => c.name.toLowerCase().includes(q) || c.id.startsWith(id ?? q))
+    .toSorted((a, b) => Number(b.id === id) - Number(a.id === id));
   return { hits: found.slice(0, 5), more: Math.max(0, found.length - 5) };
 }
 
@@ -435,7 +446,8 @@ export function orderedOwners(view: DecisionView): readonly DecisionOwner[] {
   return [claimed, ...owners.filter((o) => o.id !== claim)];
 }
 
-function ownerBadge(view: DecisionView, id: string, refused: boolean): string {
+function ownerBadge(view: DecisionView, { id, unissued }: DecisionOwner, refused: boolean): string {
+  if (unissued) return '<span class="badge warn">Not set up</span>';
   if (refused) return '<span class="badge bad">Refused</span>';
   if (view.suggested === `credit:${id}`) return '<span class="badge ok">Strong match</span>';
   return view.claim === id
@@ -445,6 +457,19 @@ function ownerBadge(view: DecisionView, id: string, refused: boolean): string {
 
 const customerLabel = (name: string, id: string): string =>
   `${escapeHtml(name)} <small>Customer ${escapeHtml(id)}</small>`;
+
+function refundNotes(view: DecisionView, ui: DecisionUi): string {
+  if (view.noRefund !== undefined) return tick('lock', `Not possible: ${escapeHtml(view.noRefund)}`, 'i');
+  const exact = 'The money goes back to exactly the paying address. A contract or exchange may not pass it on.';
+  const shared =
+    view.shared === undefined
+      ? ''
+      : tick('alert', `This sender pays for ${String(view.shared)} customers. A refund may not reach the person.`, 'w');
+  const contract = ui.contract
+    ? tick('alert', `The paying address is a contract on ${escapeHtml(view.chain)}, not an ordinary wallet.`, 'w')
+    : '';
+  return tick('info', exact, 'i') + shared + contract;
+}
 
 function listHtml(view: DecisionView, ui: DecisionUi): string {
   const { picked } = ui;
@@ -459,8 +484,8 @@ function listHtml(view: DecisionView, ui: DecisionUi): string {
     const ticks = evidenceTicks(o, view.named, view.claim === o.id)
       .map((words) => tick('check', escapeHtml(words)))
       .join('');
-    const tail = `${ownerBadge(view, o.id, refused && picked === key)}</label>${evidenceList(ticks)}`;
-    return row(key, key, `Credit ${customerLabel(o.name, o.id)}`, tail, picked === key);
+    const tail = `${ownerBadge(view, o, refused && picked === key)}</label>${evidenceList(ticks)}`;
+    return row(key, key, `Credit ${customerLabel(o.name, o.id)}`, tail, picked === key, o.unissued);
   });
   const id = creditId(picked);
   const otherId = id !== undefined && !owners.some((o) => o.id === id) ? id : undefined;
@@ -474,20 +499,12 @@ function listHtml(view: DecisionView, ui: DecisionUi): string {
       other,
     ),
   );
-  let warning = '';
-  if (view.noRefund !== undefined) warning = tick('lock', `Not possible: ${escapeHtml(view.noRefund)}`, 'i');
-  else if (view.shared !== undefined)
-    warning = tick(
-      'alert',
-      `This sender pays for ${String(view.shared)} customers. A refund may not reach the person.`,
-      'w',
-    );
   rows.push(
     row(
       'refund',
       'refund',
       'Refund sender',
-      `</label>${evidenceList(warning)}`,
+      `</label>${evidenceList(refundNotes(view, ui))}`,
       picked === 'refund',
       view.noRefund !== undefined,
     ),
@@ -528,7 +545,7 @@ function decisionHtml(view: DecisionView, ui: DecisionUi): string {
     view.shared === undefined &&
     view.noRefund === undefined;
   return solo
-    ? `<div class="dc-said"><p>No likely owner. Refund it.</p><div>${linkButton('unsolo', 'Credit a customer instead')}</div></div>`
+    ? `<div class="dc-said"><p>No likely owner. Refund it.</p><div>${linkButton('unsolo', 'Credit a customer instead')}</div>${evidenceList(refundNotes(view, ui))}</div>`
     : held + listHtml(view, ui);
 }
 
@@ -661,6 +678,14 @@ function settledWhy(view: DecisionView): string {
   return `Customer ID ${named} was never issued.${credited}`;
 }
 
+function twinHtml({ twinApart, progress }: DecisionView): string {
+  if (twinApart === undefined || progress) return '';
+  const minutes = Math.round(twinApart / 60);
+  let apart = `${String(minutes)} minutes apart`;
+  if (minutes < 2) apart = minutes === 1 ? '1 minute apart' : 'less than a minute apart';
+  return evidenceList(tick('info', `Another open deposit of the same amount from this sender, ${apart}.`, 'i'));
+}
+
 function exactHtml(view: DecisionView): string {
   if (!view.leftover) return `${view.exact} USDC`;
   const back = view.noRefund === undefined ? ' A refund sends back all of it.' : '';
@@ -676,7 +701,7 @@ export function cardParts(view: DecisionView, ui: DecisionUi, now: number) {
       `<div class="det-h"><h2 class="amt" id="dc-amount${ui.uid ?? ''}" data-f="amount" tabindex="-1">${view.amount}<small>USDC</small></h2>` +
       `<div class="dc-b">${badgesHtml(view, now)}</div></div>`,
     top:
-      `<div class="dc-top"><p class="dc-why">${escapeHtml(settledWhy(view))}</p><details class="dt dc-from">` +
+      `<div class="dc-top"><p class="dc-why">${escapeHtml(settledWhy(view))}</p>${twinHtml(view)}<details class="dt dc-from">` +
       `<summary data-f="from">${icon('chev')}<span>From <span class="mono">${escapeHtml(shortId(view.sender))}</span> ` +
       `on ${escapeHtml(view.chain)}, ${utc(view.time)}</span></summary><dl class="kv">` +
       fold('Exact amount', exactHtml(view)) +
@@ -715,11 +740,12 @@ export interface ViewContext {
   readonly issued: readonly string[];
   readonly history?: readonly PastDeposit[];
   readonly paidTx?: string | undefined;
+  readonly open?: readonly StrayItem[];
 }
 
 export function decisionView(
   item: StrayItem,
-  { customers, treasury, issued, history = [], paidTx }: ViewContext,
+  { customers, treasury, issued, history = [], paidTx, open = [] }: ViewContext,
 ): DecisionView {
   const { deposit, exception } = item;
   const id = namedId(deposit);
@@ -731,6 +757,11 @@ export function decisionView(
   const suggested = actionsOf(item)
     .map(choiceOf)
     .find((key) => (preferred.kind === 'refund' || preferred.kind === 'credit') && key === keyOf(preferred));
+  const creditable = creditId(suggested) === undefined || issued.includes(creditId(suggested) ?? '');
+  const apart = open
+    .map(({ deposit: other }) => other)
+    .filter((o) => o.txHash !== deposit.txHash && o.amount === deposit.amount && sameAddress(o.sender, deposit.sender))
+    .map((o) => Math.abs(o.ledgerTime - deposit.ledgerTime));
   const senders = sharedSenders(item);
   const refusal = item.viaDepositAddress
     ? 'it came through a deposit address'
@@ -749,6 +780,7 @@ export function decisionView(
       name: c.label,
       kinds: c.kinds,
       paid: Math.max(1, paid),
+      ...(!issued.includes(String(c.customerId)) && { unissued: true as const }),
       ...(invoice && {
         invoice: {
           reference: invoice.reference,
@@ -767,13 +799,15 @@ export function decisionView(
     time: deposit.ledgerTime,
     chain: chainLabel(deposit.sourceChain),
     sender: deposit.sender,
+    ...(chain && { source: chain }),
+    ...(apart.length > 0 && { twinApart: Math.min(...apart) }),
     ...(chain && burnTx !== undefined && { sent: { hash: burnTx, url: CHAINS[chain].explorer + burnTx } }),
     owners,
     customers: issued.map((x) => ({
       id: x,
       name: customers.find((c) => String(c.id) === x)?.label ?? `Customer ${x}`,
     })),
-    ...(suggested !== undefined && { suggested }),
+    ...(suggested !== undefined && creditable && { suggested }),
     ...(senders > 1 && { shared: senders }),
     ...(refusal !== undefined && { noRefund: refusal.charAt(0).toLowerCase() + refusal.slice(1) }),
     ...(preferred.kind === 'hold' && { held }),

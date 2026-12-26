@@ -11,7 +11,7 @@ export const candidateLine = (c: Candidate, index: number): string =>
 export type Analysed =
   | { status: 'attributed'; deposit: Deposit; customerId: bigint; via: 'hook' | 'muxed' | 'memo' }
   | { status: 'own'; deposit: Deposit }
-  | { status: 'exception'; exception: Exception; candidates: Candidate[] };
+  | { status: 'exception'; exception: Exception; candidates: Candidate[]; senders?: number };
 
 export interface PaidInvoice {
   invoice: Invoice;
@@ -135,18 +135,21 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
     if (result.status === 'attributed')
       return { status: 'attributed', deposit, customerId: result.customerId, via: result.via };
     const before = arrivedBefore(deposits, at);
+    const ranked = rankCandidates(
+      result,
+      withoutPaidInvoices(
+        customers,
+        paid.filter((p) => p.at !== at),
+      ),
+      history(deposit.sender).filter((h) => before(h.at)),
+      named(deposit.sender).filter((n) => before(n.at)),
+    );
+    const senders = ranked.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
     return {
       status: 'exception',
       exception: result,
-      candidates: rankCandidates(
-        result,
-        withoutPaidInvoices(
-          customers,
-          paid.filter((p) => p.at !== at),
-        ),
-        history(deposit.sender).filter((h) => before(h.at)),
-        named(deposit.sender).filter((n) => before(n.at)),
-      ).slice(0, TOP),
+      candidates: ranked.slice(0, TOP),
+      ...(ranked.length > TOP && { senders }),
     };
   });
 }
