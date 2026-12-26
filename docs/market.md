@@ -1,6 +1,6 @@
 # Who pays
 
-The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a wallet or an anchor that credits many customers from one Stellar account. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
+The buyer is the operations lead of a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor. Stellar's memo standard says a forgotten memo ["requires manual actions"](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md) from support staff. No public source says what that work costs.
 
 What you can use today:
 
@@ -88,8 +88,8 @@ Our proposed 200 USD a month is under Fireblocks' entry price, and 0.05 USD an a
 
 ## What it costs
 
-On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.
+The fees above are paid by the depositor. Our proposed price is paid by the business.
 
 What the sources do not give: what a manual trace costs in staff time, or how many deposits carry a wrong memo in all. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
 
-Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page and the 5 USD comparison are our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).
+Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page is our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).
