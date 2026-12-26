@@ -310,6 +310,13 @@ describe('pay link', () => {
     for (const { id } of config.customers) expect(html).toContain(`data-customer="${String(id)}"`);
   });
 
+  it('tells two customers of one name apart by ID', () => {
+    const [first] = config.customers;
+    const namesake = { ...config, customers: config.customers.map((c) => ({ ...c, label: first?.label ?? '' })) };
+    const html = payLinkDialog(namesake);
+    for (const { id } of config.customers) expect(html).toContain(`>${first?.label ?? ''} (${String(id)})</button>`);
+  });
+
   it('has no form for Enter in the amount field to submit, so the dialog and link stay', () => {
     const html = payLinkDialog(config);
     expect(html).not.toContain('<form');
