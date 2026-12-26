@@ -99,6 +99,9 @@ class FakeElement extends BaseElement {
   focus(): void {
     this.open = false;
   }
+  click(): void {
+    this.listeners.get('click')?.({});
+  }
   setAttribute(name: string, value: string): void {
     this.dataset[name] = value;
   }
@@ -139,6 +142,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     activeElement: null,
     getElementById: byId,
     querySelectorAll: (selector: string) => (selector === '.tsend' ? [byId('tsend')] : []),
+    querySelector: (selector: string) => (selector === '.tsend' ? byId('tsend') : null),
     hidden: false,
     addEventListener: (name: string, listener: () => void) => {
       if (name === 'visibilitychange') shownAgain = listener;
@@ -1235,5 +1239,66 @@ describe('a card the visitor is looking at', () => {
       refunded(1),
     );
     expect(page.rest.innerHTML).toContain(`${words}</span>`);
+  });
+});
+
+describe('the Send test payment dialog', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const answering = (body: object) => (): Promise<unknown> =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+
+  const routed = (route: { answer: () => Promise<unknown> }) => (url?: string) =>
+    url?.includes('test-payment') ? route.answer() : never();
+
+  it('opens from the button of the empty state', async () => {
+    const page = await live(never, exact());
+    const button = new FakeElement();
+    button.dataset = { trySend: '' };
+    page.desk.listeners.get('click')?.({ target: button });
+    expect(page.byId('test-payment-dialog').open).toBe(true);
+  });
+
+  it('leaves the ID empty until the check names one, so nothing is swapped', async () => {
+    const route = { answer: never };
+    const page = await live(routed(route), exact());
+    await page.openSend();
+    expect(page.byId('test-payment-customer').value).toBe('');
+    expect(page.byId('test-payment-amount').textContent).toBe('');
+    expect(page.byId('test-payment-hint').textContent).toBe('');
+    route.answer = answering({ customerId: '999' });
+    await page.openSend();
+    expect(page.byId('test-payment-customer').value).toBe('999');
+    expect(page.byId('test-payment-amount').textContent).toContain('1.00 USDC');
+    route.answer = answering({ customerId: '443' });
+    await page.openSend();
+    expect(page.byId('test-payment-customer').value).toBe('999');
+  });
+
+  it('never writes over what the visitor typed', async () => {
+    const route = { answer: never };
+    const page = await live(routed(route), exact());
+    await page.openSend();
+    const input = page.byId('test-payment-customer');
+    input.value = '';
+    input.listeners.get('input')?.({});
+    route.answer = answering({ customerId: '999' });
+    await page.openSend();
+    expect(input.value).toBe('');
+  });
+
+  it('says a known wait as soon as it opens again', async () => {
+    const used = { status: 429, error: 'One was just sent.', retryAfter: 600 };
+    const route = { answer: answering({ customerId: '443', refused: used }) };
+    const page = await live(routed(route), exact());
+    await page.openSend();
+    route.answer = never;
+    const send = await page.openSend();
+    expect(page.byId('test-payment-refused').innerHTML).toContain('One was just sent.');
+    expect(page.byId('test-payment-refused').innerHTML).toContain('Settle the open deposit in Test mode');
+    expect(page.byId('test-payment-wait').textContent).toContain('You can send in');
+    expect(send.disabled).toBe(true);
   });
 });

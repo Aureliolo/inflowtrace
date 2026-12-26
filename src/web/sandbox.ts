@@ -561,6 +561,10 @@ export function mountSandbox(
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
+    if (button?.dataset['trySend'] !== undefined) {
+      document.querySelector<HTMLElement>('.tsend')?.click();
+      return;
+    }
     if (button?.dataset['next'] !== undefined) {
       shownNextAt = Date.now();
       showNext();
