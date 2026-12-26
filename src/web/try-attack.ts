@@ -20,11 +20,11 @@ export const TRIES: readonly { attack: string; story: string; meaning?: string; 
   },
   {
     attack: 'settle_refund replayed on a deposit already refunded',
-    story: 'A thief refunds a deposit twice.',
+    story: 'A thief tries to refund twice.',
   },
   {
     attack: 'payout of the whole treasury balance, which holds more than the unrecorded balance',
-    story: 'A thief pays out the whole treasury.',
+    story: 'A thief tries to empty the treasury.',
     unproven: 'Either the whole balance is unrecorded, so this proves nothing, or the treasury has lost its cap.',
   },
   {
