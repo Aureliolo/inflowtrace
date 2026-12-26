@@ -2,8 +2,8 @@
 
 ## Commands
 
-To check any Stellar account from anywhere without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`.
-It prints each deposit that arrived with no memo, whose it likely is with the evidence and transaction, and the totals.
+To check any Stellar account from anywhere without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from 2026-12-16 --to 2026-12-23`.
+It prints each deposit that arrived with no memo, whose it likely is with the evidence and transaction, and the totals. Days are UTC. `--to` is the day to stop before, so this covers 16 to 22 December.
 
 Run `npx inflowtrace <command> --help` for every option. An unknown option prints the usage and exits 2.
 
@@ -17,7 +17,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls all five EVM chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
-| `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network, `--json` for machine output. `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. It only reads. See [real deposits](real-deposits.md). |
+| `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network. Days are written like 2026-12-16, are UTC, and `--to` is the day to stop before. `--json` gives [machine output](#memo-output-as-json). `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. `--before-sending <address>` [checks a withdrawal](#check-a-withdrawal) before you send it. It only reads. See [real deposits](real-deposits.md). |
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. Two approvers share one approvals file, `--replace` renews only your own record, and `refund` and `credit` refuse while their newest choices differ. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. It refuses a burn the treasury did not send. A refund that had already arrived is reported as such and exits 0. `refund` does the same when its record holds no receive, and refuses with exit 1 one its record already finished. Reads the same keys as `refund`. |
@@ -34,6 +34,12 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
 
 The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
+
+### Memo output as JSON
+
+`memos <address> --json` prints `{ from, to, deposits: [{ account, time, amount, asset, sender, answer, owner?, earlier, memos, historyCutOffAt?, transaction }] }`. `answer` is `likely`, `possible`, `shared`, `unknown` or `unnamed`. `owner` is the memo. `from`, `to` and `time` are UTC ISO strings, and `to` is not included in the window. Amounts are decimal strings.
+
+With `--check-from` it prints `{ from, to, checkFrom, accounts, total }`.
 
 ### Live use
 
@@ -59,6 +65,12 @@ npm run mutants
 ```
 
 It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 67 changes in the receiver and 97 in the treasury. None survived and none timed out. 24 did not compile.
+
+A further test, `contracts/treasury/src/test/sequence.rs`, runs 2,000 random steps on the treasury, 400 from each of 5 seeds.
+
+### Verify the docs on chain
+
+`npm run verify` checks every transaction that `README.md` and `docs/*.md` link. It needs no key and sends nothing. Each one is looked up on Horizon or a public EVM RPC and must have succeeded. A link under a heading or in a table row that speaks of refused attacks must have failed instead. Any failed transaction counts as a refusal there, whatever error it gave. It also checks that each contract of the current main and Test mode pairs in `data/deployments.json` is on testnet with the recorded wasm hash. It prints one line each and exits 0 only when all are confirmed. A node that does not answer is reported as unread, not as failed. A reset of Stellar testnet would make the testnet links fail.
 
 ### Attack check
 
@@ -164,9 +176,56 @@ A pay page opened for an invoice that is already paid says so, and asks for a se
 
 A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice. Several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
 
+## Check a withdrawal
+
+Before you send USDC or XLM to an address a customer typed in, ask whether the payment will arrive and can be told apart. The check reads public Horizon and, on mainnet, the StellarExpert directory. It needs no key and no testnet, and it sends nothing.
+
+```sh
+npx --allow-git=root github:Aureliolo/inflowtrace memos --before-sending <address> --memo <memo> --asset USDC --amount 25
+```
+
+Mainnet is the default and `--testnet` reads testnet. `--asset` defaults to USDC. The command exits 0 when clear, 1 when refused and 2 on a usage error. A read that fails also exits 2 and prints "The lookup failed and nothing was confirmed", so it is never a pass.
+
+In your own withdrawals page, install the package with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and call it on your server:
+
+```js
+import { checkWithdrawal } from 'inflowtrace/memos';
+
+const [, , address, memo] = process.argv;
+try {
+  const { ok, refusals, warnings } = await checkWithdrawal({ address, memo, asset: 'USDC', amount: '25' });
+  for (const { code, text } of [...refusals, ...warnings]) console.log(code, text);
+  console.log(ok ? 'send' : 'hold');
+} catch {
+  console.log('hold: the check could not finish, try again');
+}
+```
+
+The result is `{ ok, refusals: [{ code, text }], warnings: [{ code, text }] }`, and `--json` prints the same. Pass `{ network: 'testnet' }` as a second argument to read testnet. A failed read throws. So does an asset other than USDC or XLM, an amount that is zero or not a plain decimal, a memo that is not a string and a `memoType` other than `text` or `id`. A null memo, or one with no visible character, is no memo. A memo is read as text. Pass `memoType: 'id'` to check it as a number.
+
+| Code | Why the payment is held |
+| --- | --- |
+| `MEMO_REQUIRED` | No memo was given, and the account sets `config.memo_required` or the directory tags it `memo-required`. |
+| `MEMO_WITH_MUXED_ADDRESS` | An M address already carries a customer number, and a memo was given too. |
+| `BAD_MEMO` | A text memo over 28 bytes or with a space or line break at either end, or an id that is not a whole number that fits in 64 bits. |
+| `BAD_ADDRESS` | Not a Stellar address. |
+| `CONTRACT_ADDRESS` | A C or W address. A payment operation cannot reach a contract. Only a token contract transfer can, and this check does not cover such a transfer. |
+| `LISTED_AS_UNSAFE` | The directory tags the address `malicious` or `unsafe`, with or without a memo. |
+| `POOLED_WITHOUT_MEMO` | No memo was given, and the directory tags the address `exchange`, `custodian`, `anchor` or `wallet`. |
+| `ACCOUNT_MISSING` | The account does not exist. |
+| `TRUSTLINE_MISSING` | The account has no trustline to Circle's USDC. |
+| `TRUSTLINE_NOT_AUTHORIZED` | The USDC trustline is not authorized. |
+| `TRUSTLINE_LIMIT_TOO_LOW` | The trustline can take nothing more, or less than the amount. |
+
+The one warning, `MUXED_ADDRESS_MAY_BE_UNSUPPORTED`, means an M address of an account that needs a memo or that the directory lists as pooled. The exchange may not support M addresses, so ask the recipient. It does not refuse the payment, and the command prints it in place of "Clear". A pass covers only the checks above. It does not prove that the address, the memo or the number in an M address is the right one. The directory does not list every exchange, and testnet asks no directory.
+
 ## Check a refund
 
 For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error.
+
+`--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. `busy` and `unread` mean try again. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
+
+The package exports the same check as `checkSendBack({ account, hash }, { network })` from `inflowtrace/memos`. It returns `deposit.amount` as a `bigint` in units of 0.0000001 and no `code` on a pass, so `JSON.stringify` on its result throws when a deposit was read.
 
 - **S1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
 - **S2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.
