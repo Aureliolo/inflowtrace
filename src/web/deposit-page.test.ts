@@ -33,7 +33,7 @@ function open(typed: string = EXAMPLE_TX) {
   byId('claim').holds('button', button);
   vi.stubGlobal('location', { search: `?tx=${encodeURIComponent(typed)}` });
   vi.stubGlobal('localStorage', fakeStorage());
-  vi.stubGlobal('window', {});
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
   vi.stubGlobal(
     'document',
     Object.assign(page, {
