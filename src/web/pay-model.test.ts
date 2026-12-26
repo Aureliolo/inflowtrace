@@ -56,6 +56,14 @@ describe('a rest with a seventh decimal', () => {
   });
 });
 
+describe('a rounded up rest that is paid', () => {
+  it('reads as credited, not overpaid', () => {
+    const paid: Arrival[] = [10_000_009n, 10_000_000n].map((amount) => ({ amount, txHash: 't', at: 1 }));
+    const progress = follow(20_000_000n, 10_000_000n, { held: 0n, arrivals: paid, now: 2 });
+    expect(progress).toMatchObject({ stage: 'credited', received: 20_000_009n });
+  });
+});
+
 describe('planPayment', () => {
   it('builds the burn the burn command builds for an issued customer', () => {
     const plan = planPayment(input, config);
