@@ -36,7 +36,7 @@ export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise
   for (const item of stale) {
     if (tried === MAX_EXPIRED) break;
     const outcome = await deps.refund(item);
-    if (!outcome.ok && outcome.message === RECORDED) waiting += 1;
+    if (!outcome.ok && outcome.kind === 'recorded') waiting += 1;
     else tried += 1;
     if (outcome.ok) refunded += 1;
     else if (outcome.unanswered) {
@@ -70,9 +70,9 @@ export function liveExpire(
     strays: strays.list,
     refund: async (item) => {
       let outcome: Outcome = repeats(item, signer.publicKey(), { kind: 'refund' })
-        ? { ok: false, message: RECORDED }
+        ? { ok: false, kind: 'recorded', message: RECORDED }
         : await perform({ kind: 'refund' }, item, settler);
-      if (!outcome.ok && outcome.message === RECORDED) {
+      if (!outcome.ok && outcome.kind === 'recorded') {
         const second = settlers(item, true);
         if (second && !repeats(item, second.approver, { kind: 'refund' }))
           outcome = await perform({ kind: 'refund' }, item, second);

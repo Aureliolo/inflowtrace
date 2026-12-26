@@ -13,7 +13,7 @@ import {
   type PendingPayment,
   type RefundLeg,
 } from './sandbox-model.ts';
-import { config, stray } from './testing.ts';
+import { config, fakeStorage, stray } from './testing.ts';
 import { refundState } from './badges.ts';
 
 const burn = 'f'.repeat(64);
@@ -382,13 +382,7 @@ describe('the refund watcher', () => {
   });
 
   it('remembers an arrival, so a later load that is rate-limited still shows it arrived', async () => {
-    const store = new Map<string, string>();
-    const memory = legMemory({
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => {
-        store.set(k, v);
-      },
-    });
+    const memory = legMemory(fakeStorage());
     const deps = {
       pending: () => [],
       refresh: () => Promise.resolve(),
@@ -458,7 +452,13 @@ describe('the refund glue in the sandbox page', () => {
   it('remembers when a refund of unknown result was signed and tracks nothing yet', () => {
     const { seen, track } = tracked();
     const signedAt = new Map<string, number>();
-    noteRefund(card, { ok: false, message: 'late', signed: { hash: burn, url: 'u' } }, signedAt, track, 500);
+    noteRefund(
+      card,
+      { ok: false, kind: 'failed', message: 'late', signed: { hash: burn, url: 'u' } },
+      signedAt,
+      track,
+      500,
+    );
     expect(seen).toEqual([]);
     expect(signedAt.get(card)).toBe(500);
   });

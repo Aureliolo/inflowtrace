@@ -69,13 +69,13 @@ export async function connectApprover(
 export function walletLine(wallet: Wallet): string {
   switch (wallet.status) {
     case 'missing':
-      return 'Varial (formerly Freighter) was not found in this browser. You can look but not approve. Install the Varial extension and connect again.';
+      return 'Varial (formerly Freighter) was not found in this browser. You can look but not approve. Install the Varial extension, then press Connect wallet.';
     case 'refused':
       return `Varial did not connect: ${wallet.reason} You can look but not approve.`;
     case 'outsider':
       return wallet.listedAs === undefined
         ? `The Varial account ${wallet.address} is not a listed approver. You can look but not approve.`
-        : `This treasury does not accept ${wallet.listedAs}, ${wallet.address}. Switch account in Varial, then connect again.`;
+        : `This treasury does not accept ${wallet.listedAs}, ${wallet.address}. Switch account in Varial, then press Connect wallet.`;
     case 'approver':
       return `Connected as ${wallet.name}, ${wallet.address}. On an open unmatched deposit whose treasury accepts this key, Approve sends a transaction that Varial asks you to sign.`;
   }

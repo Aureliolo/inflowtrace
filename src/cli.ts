@@ -138,11 +138,18 @@ const COMMANDS: Record<string, Command<Io>> = {
   },
   w: {
     summary: 'Print the Stellar W address of a customer on the treasury.',
-    options: ['<customerId>  A whole number from 0 to 18446744073709551615.'],
+    options: [
+      '<customerId>  A whole number from 0 to 18446744073709551615.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
+    ],
     needsLive: false,
     usage: async () => (await import('./live/w.ts')).W_USAGE,
-    run: async (args, io) =>
-      (await import('./live/w.ts')).runW(args, () => parseDeployments(io.read(root(DEPLOYMENTS)))),
+    run: async (args, io) => {
+      const { runW, W_USAGE } = await import('./live/w.ts');
+      return withDeployments(args, W_USAGE, (rest, path) =>
+        runW(rest, () => parseDeployments(io.read(path ?? root(DEPLOYMENTS)))),
+      );
+    },
   },
   'deposit-address': {
     summary:
@@ -151,11 +158,16 @@ const COMMANDS: Record<string, Command<Io>> = {
     options: [
       '<customerId>  An id issued on the treasury.',
       '--network <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>  The network of the address. Defaults to ethereum-sepolia.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
     ],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPOSIT_ADDRESS_USAGE,
-    run: async (args, io) =>
-      (await import('./deposit/cli.ts')).runDepositAddress(args, () => parseDeployments(io.read(root(DEPLOYMENTS)))),
+    run: async (args, io) => {
+      const { runDepositAddress, DEPOSIT_ADDRESS_USAGE } = await import('./deposit/cli.ts');
+      return withDeployments(args, DEPOSIT_ADDRESS_USAGE, (rest, path) =>
+        runDepositAddress(rest, () => parseDeployments(io.read(path ?? root(DEPLOYMENTS)))),
+      );
+    },
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
@@ -383,26 +395,31 @@ const COMMANDS: Record<string, Command<Io>> = {
       }),
   },
   'deploy-factory': {
-    summary:
-      'Deploy the deposit factory of a network for the recorded receiver and record it in data/deployments.json.',
+    summary: 'Deploy the deposit factory of a network for the recorded receiver and add it to the contract record.',
     options: [
       '--network <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>  Where to deploy. Defaults to ethereum-sepolia.',
       '--replace  Keep the old factory of that network in the history.',
+      '--deployments <file>  The contract record to read and update. Defaults to data/deployments.json.',
       'Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and the network RPC, EVM_RPC_URL_<NETWORK>, such as EVM_RPC_URL_BASE_SEPOLIA.',
     ],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
-    run: async (args, io) =>
-      (await import('./deposit/cli.ts')).runDeployFactory(args, io, {
-        deployments: root(DEPLOYMENTS),
-        artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json'),
-      }),
+    run: async (args, io) => {
+      const { runDeployFactory, DEPLOY_FACTORY_USAGE } = await import('./deposit/cli.ts');
+      return withDeployments(args, DEPLOY_FACTORY_USAGE, (rest, path) =>
+        runDeployFactory(rest, io, {
+          deployments: path ?? root(DEPLOYMENTS),
+          artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json'),
+        }),
+      );
+    },
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
+      '--customers <ids>  Issues these customer IDs, such as 7,43. Without it every deposit is unmatched. Not used with --sandbox.',
       '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. ' +
         'Defaults to the approver of the record it replaces. Not used with --sandbox.',
       '--limit <usdc>  The most the Stellar approver settles alone. 0 means always two approvers.',
@@ -415,7 +432,9 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--approver-secret-file <file>  With --sandbox: use this Stellar key instead of a new one.',
       '--approver-secret-out <file>  With --sandbox: write the new Stellar secret there. The file must sit outside the repository.',
       '--pq-secret-out <file>  With --sandbox: write the new post-quantum secret there. The file must sit outside the repository.',
-      'Reads STELLAR_BIN and STELLAR_IDENTITY.',
+      'Needs the stellar CLI and Rust with the wasm32v1-none target. The admin of the new contracts is the stellar CLI ' +
+        'identity STELLAR_IDENTITY, which defaults to inflowtrace-testnet and is made and funded if missing.',
+      'Reads STELLAR_BIN and STELLAR_IDENTITY. STELLAR_SECRET_KEY is not used.',
     ],
     needsLive: false,
     usage: async () => (await import('./deploy/cli.ts')).DEPLOY_USAGE,
