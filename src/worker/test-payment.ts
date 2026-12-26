@@ -24,6 +24,7 @@ import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import {
   guarded,
   burnWasSent,
+  noteOnce,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
   VISITOR_DAILY,
@@ -326,15 +327,16 @@ async function send(
     maxFee,
   });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
+  const count = noteOnce(gate, visitor);
   let txHash: Hex;
   try {
-    txHash = await guarded(gate, () => deps.send(plan.call), true);
+    txHash = await guarded(gate, () => deps.send(plan.call, count), true);
   } catch (error) {
     if (error instanceof SendBusy) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
-    if (burnWasSent(error)) await gate.note(visitor).catch(() => undefined);
+    if (burnWasSent(error)) await count();
     throw error;
   }
-  await gate.note(visitor).catch(() => undefined);
+  await count();
   clearUntil = 0;
   const body: TestPayment = {
     txHash,

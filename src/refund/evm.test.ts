@@ -1,6 +1,7 @@
 import { custom, decodeFunctionData, parseAbi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
+import { BurnSentError } from '../burn/send.ts';
 import { NODE_STUBS } from '../deposit/rpc-stubs.ts';
 import { receiveOnEvm } from './evm.ts';
 
@@ -26,12 +27,13 @@ const receipt = (status: string) => ({
   contractAddress: null,
 });
 
-function fakeChain(status = '0x1') {
+function fakeChain(status = '0x1', readable = true) {
   const calls: { to: string; data: Hex }[] = [];
   const answers: Record<string, unknown> = {
     ...NODE_STUBS,
     eth_sendRawTransaction: HASH,
-    eth_getTransactionReceipt: receipt(status),
+    eth_blockNumber: '0x1',
+    ...(readable && { eth_getTransactionReceipt: receipt(status) }),
     eth_call: ok,
   };
   const transport = custom({
@@ -60,6 +62,15 @@ describe('receiveOnEvm', () => {
         transport: fakeChain('0x0').transport,
       }),
     ).rejects.toThrow();
+  });
+
+  it('says the receive may have been sent when its receipt cannot be read', async () => {
+    await expect(
+      receiveOnEvm('base-sepolia', '0x01', '0x02', {
+        env: { EVM_PRIVATE_KEY: KEY },
+        transport: fakeChain('0x1', false).transport,
+      }),
+    ).rejects.toBeInstanceOf(BurnSentError);
   });
 
   it('needs EVM_PRIVATE_KEY', async () => {

@@ -9,6 +9,7 @@ import {
 } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
+import { receiptUnread } from '../burn/send.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { depositAddress, type DepositFactory } from './address.ts';
 
@@ -68,7 +69,7 @@ export function evmSweeps({ chain: name, factory, customerIds, account, transpor
         args: [customerId],
       });
       const hash = await wallet.writeContract(request);
-      const receipt = await client.waitForTransactionReceipt({ hash });
+      const receipt = await client.waitForTransactionReceipt({ hash }).catch(receiptUnread('sweep', hash));
       if (receipt.status !== 'success') throw new Error(`The sweep transaction ${hash} reverted.`);
       return hash;
     },
