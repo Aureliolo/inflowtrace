@@ -37,7 +37,7 @@ async function receiptOutcome(network: Exclude<Network, `stellar-${string}`>, ha
   throw new Error('The receipt has no status.');
 }
 
-const outcomeOf = ({ network, hash }: Citation, fetchFn: Fetch): Promise<Outcome> => {
+const outcomeOf = (network: Network, hash: string, fetchFn: Fetch): Promise<Outcome> => {
   if (network === 'stellar-testnet') return horizonOutcome(`${NETWORKS.testnet.url}/transactions/${hash}`, fetchFn);
   if (network === 'stellar-public') return horizonOutcome(`${NETWORKS.public.url}/transactions/${hash}`, fetchFn);
   return receiptOutcome(network, hash, fetchFn);
@@ -48,24 +48,32 @@ interface Finding {
   line: string;
 }
 
-async function finding(subject: string, problem: () => Promise<string | undefined>): Promise<Finding> {
+async function finding(subject: string, problem: () => Promise<string | undefined>, proven?: string): Promise<Finding> {
   try {
     const found = await problem();
     return found === undefined
-      ? { verdict: 'PASS', line: `PASS    ${subject}` }
+      ? { verdict: 'PASS', line: `PASS    ${subject}${proven === undefined ? '' : `: ${proven}`}` }
       : { verdict: 'FAIL', line: `FAIL    ${subject}: ${found}` };
   } catch (error) {
     return { verdict: 'UNREAD', line: `UNREAD  ${subject}: ${messageOf(error)}` };
   }
 }
 
-const transaction = (citation: Citation, fetchFn: Fetch): Promise<Finding> =>
-  finding(`${citation.network}  ${citation.hash.slice(0, 10)}  ${citation.files.join(', ')}`, async () => {
-    const outcome = await outcomeOf(citation, fetchFn);
-    if (outcome === 'missing') return 'not found on chain';
-    if (outcome === (citation.refused ? 'failed' : 'succeeded')) return undefined;
-    return citation.refused ? 'shown as refused, but it succeeded' : 'shown as done, but it failed';
-  });
+function transaction({ network, hash, refused, files }: Citation, fetchFn: Fetch): Promise<Finding> {
+  if (network === 'unknown')
+    return finding(`${hash}  ${files.join(', ')}`, () => Promise.resolve('link not understood'));
+  return finding(
+    `${network}  ${hash.slice(0, 10)}  ${files.join(', ')}`,
+    async () => {
+      const outcome = await outcomeOf(network, hash, fetchFn);
+      if (outcome === 'missing')
+        return network.startsWith('stellar-') ? 'not found on chain' : 'no node we asked has it';
+      if (outcome === (refused ? 'failed' : 'succeeded')) return undefined;
+      return refused ? 'shown as refused, but it succeeded' : 'shown as done, but it failed';
+    },
+    refused ? 'refused, as shown' : 'succeeded',
+  );
+}
 
 const contract = ({ label, id, wasmHash }: Target, fetchFn: Fetch): Promise<Finding> =>
   finding(
@@ -85,17 +93,25 @@ export async function verify(
   citations: readonly Citation[],
   contracts: readonly Target[],
   fetchFn: Fetch,
+  say: (line: string) => void = () => undefined,
 ): Promise<{ code: 0 | 1; out: string }> {
+  const told = async (check: Promise<Finding>): Promise<Finding> => {
+    const found = await check;
+    say(found.line);
+    return found;
+  };
   const findings = await Promise.all([
-    ...citations.map((citation) => transaction(citation, fetchFn)),
-    ...contracts.map((target) => contract(target, fetchFn)),
+    ...citations.map((citation) => told(transaction(citation, fetchFn))),
+    ...contracts.map((target) => told(contract(target, fetchFn))),
   ]);
   const count = (verdict: Finding['verdict']): number => findings.filter((f) => f.verdict === verdict).length;
   const passed = count('PASS');
   const unread = count('UNREAD');
-  const total = `${String(passed)} of ${String(findings.length)} confirmed on chain`;
+  const confirmed = `${String(passed)} of ${String(findings.length)} confirmed on chain`;
+  const total = unread > 0 ? `${confirmed}, ${String(unread)} unread` : confirmed;
+  say(total);
   return {
     code: passed === findings.length && passed > 0 ? 0 : 1,
-    out: [...findings.map((f) => f.line), unread > 0 ? `${total}, ${String(unread)} unread` : total].join('\n'),
+    out: [...findings.map((f) => f.line), total].join('\n'),
   };
 }
