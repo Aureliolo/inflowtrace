@@ -93,9 +93,9 @@ describe('the CLI from an install', () => {
     writeFileSync(
       stub,
       `globalThis.fetch = async (url) => {
-        const { pathname } = new URL(url);
+        const { pathname, searchParams } = new URL(url);
         const body = pathname === '/ledgers'
-          ? { _embedded: { records: [{ sequence: 1, closed_at: '2026-12-24T12:00:00Z' }] } }
+          ? { _embedded: { records: [{ sequence: 1, closed_at: searchParams.get('order') === 'asc' ? '2026-01-01T00:00:00Z' : '2026-12-24T12:00:00Z' }] } }
           : pathname.startsWith('/ledgers/')
             ? { closed_at: '2026-12-20T00:00:00Z' }
             : { _embedded: { records: ${JSON.stringify(records)} } };
