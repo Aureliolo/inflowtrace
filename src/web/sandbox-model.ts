@@ -48,10 +48,10 @@ export const SANDBOX_FULL =
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
 const EMPTY_SANDBOX_HINT =
-  'Nothing is waiting. A new test deposit for ID 443 is sent within about 15 minutes, later while others are approving, unless today’s share is used up. To make one now, press "Send test payment", the flask button at the top.';
+  'Nothing is waiting. A new test deposit for ID 443 is sent within about 15 minutes, later while others are approving, unless today’s share is used up. To make one now, press "Send test payment".';
 
 export const emptyHtml = (): string =>
-  `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
+  `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span><button class="btn" type="button" data-try-send>Send test payment</button></div>`;
 
 export const SANDBOX_DISABLED =
   'Test mode cannot settle anything right now. The other pages still work. Please try again later.';

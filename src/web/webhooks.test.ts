@@ -18,8 +18,18 @@ describe('the webhook deliveries on the Sandbox page', () => {
     expect(html).toContain('Signature valid');
     expect(html).toContain('UTC');
     expect(html).toMatch(
-      /<details class="dt" id="delivery-[^"]+"><summary>.*Details<\/summary><pre>[\s\S]*&quot;amount&quot;: &quot;1.20&quot;/,
+      /<details class="dt" id="delivery-[^"]+"><summary>.*Details<\/summary><p class="mono muted">[^<]+<\/p><pre>[\s\S]*&quot;amount&quot;: &quot;1.20&quot;/,
     );
+  });
+
+  it('shows the newest three in short form and the rest behind Show all', () => {
+    const many = ['a', 'b', 'c', 'd', 'e'].map((key) => delivery({ id: `deposit.credited:${key}` }));
+    const [first = '', rest = ''] = deliveriesHtml(many).split('id="deliveries-all"');
+    expect(first.match(/hist-row/g)).toHaveLength(3);
+    expect(rest).toContain('Show all</summary>');
+    expect(rest.match(/hist-row/g)).toHaveLength(2);
+    expect(first).toContain('Details</summary><p class="mono muted">deposit.credited:a</p>');
+    expect(deliveriesHtml(many.slice(0, 3))).not.toContain('Show all');
   });
 
   it('marks an invalid signature', () => {
