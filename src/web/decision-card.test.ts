@@ -854,6 +854,17 @@ describe('the faults a trial of the Unmatched page found', () => {
     expect(got.off).toBe(false);
   });
 
+  it('says a sender is known, not that it paid, when no payment has been read', () => {
+    const known = { ...alice, kinds: ['sender'] as const, paid: 0 };
+    expect(evidenceTicks(known, undefined, false)).toEqual(['Known sender of this customer']);
+    const item = {
+      ...stray({ hookCustomerId: 999n }),
+      candidates: [{ customerId: 43n, label: 'Alice Ltd', kinds: ['sender' as const], score: 50, evidence: [] }],
+    };
+    const got = decisionView(item, { customers: config.customers, treasury: config.treasury, issued: ['43'] });
+    expect(got.owners[0]?.paid).toBe(0);
+  });
+
   it('counts every customer a sender pays for, not the three shown', () => {
     const five = ['1', '2', '3', '4', '5'].map((n) => ({
       id: BigInt(n),
