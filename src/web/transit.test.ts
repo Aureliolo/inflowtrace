@@ -293,7 +293,6 @@ describe('sourceTransport', () => {
     browser.dispatchEvent(new Event('online'));
     hosts.length = 0;
     await blockNumber('op-sepolia', transport);
-    vi.unstubAllGlobals();
     expect(hosts).toEqual(['optimism-sepolia-rpc.publicnode.com']);
   });
 

@@ -235,6 +235,10 @@ const checked = (html: string): string | undefined => /value="([^"]+)" data-f="[
 const never = (): Promise<unknown> => new Promise(() => undefined);
 const failed = { ok: false, message: 'Error(Contract, #5)' };
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the decision card on Test mode', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -243,8 +247,6 @@ describe('the decision card on Test mode', () => {
     chain.read = undefined;
     chain.limit = undefined;
     chain.checks.length = 0;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('opens the 1.35 USDC deposit for ID 443 with Alice Ltd picked and checks it', async () => {
@@ -673,8 +675,6 @@ describe('Test mode on saved data', () => {
   afterEach(() => {
     chain.read = undefined;
     chain.unsaved = false;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('keeps the room of the saved note once the read is live', async () => {
@@ -800,8 +800,6 @@ describe('a card the visitor is looking at', () => {
     chain.read = undefined;
     chain.limit = undefined;
     chain.checks.length = 0;
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   const deposit = (digit: string, ledgerTime: number) =>

@@ -304,6 +304,10 @@ const STATES: Row[] = [
   ['resolved', { ...strong, progress: { ...sent, state: 'resolved' } }, {}, '', undefined, undefined, false],
 ];
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the decision card', () => {
   it.each(STATES)('%s', (_name, view, ui, status, picked, button, off) => {
     const got = read(view, ui);
@@ -644,8 +648,6 @@ describe('a card while an approval is failed or running', () => {
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     page.card.show(view);
     expect(page.status()).toMatch(/^Checked\./);
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 });
 
@@ -654,11 +656,6 @@ describe('the decision card on a page', () => {
     vi.useFakeTimers();
     active = undefined;
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('checks a strong choice by itself and then turns the button on', async () => {
     const check = vi.fn(() => Promise.resolve(OK));
     const page = mount({ check });

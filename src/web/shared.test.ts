@@ -3,13 +3,12 @@ import { copyHtml, debounce, focusHeading, initCopy, initMenus, redraw, rpcFetch
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('rpcFetch', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('asks a refused call once more', async () => {
     const fetchFn = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ status: 200 });
     vi.stubGlobal('fetch', fetchFn);
@@ -52,7 +51,6 @@ describe('rpcFetch', () => {
 
 describe('debounce', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
 
   it('runs a search once, after the typing pauses', () => {
     const run = vi.fn();
@@ -77,11 +75,6 @@ describe('copyHtml', () => {
 
 describe('initCopy', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   const copied = async (): Promise<{ textContent: string }> => {
     const box = { textContent: '' };
     class Button {
@@ -123,10 +116,6 @@ describe('initCopy', () => {
 });
 
 describe('initMenus', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('closes an open More menu on a press elsewhere or Escape, not on a press inside', () => {
     const listeners = new Map<string, (event: unknown) => void>();
     const inside = {};
@@ -185,11 +174,6 @@ describe('untilDrawn', () => {
     );
     untilDrawn({} as Node, look);
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('looks again on each change until it is drawn', () => {
     change();
     found = true;
@@ -294,8 +278,6 @@ describe('redraw', () => {
     });
   });
   afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
     pressed = false;
   });
 

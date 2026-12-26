@@ -76,11 +76,6 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
 function mount() {
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -151,6 +146,10 @@ async function withDeposit(directory = { status: 404, body: {} as object }) {
   await page.shows('Check refund');
   return { ...page, fake };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('checking a refund on the page', () => {
   it('shows the four fields on mainnet and builds nothing', async () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { Account, Contract, Keypair, nativeToScVal, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
@@ -57,6 +57,10 @@ const ask = (d: Deps, body: string | undefined = '{}', init?: RequestInit) =>
   handleTestPayment(post(body, init), d, config);
 const error = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the public test payment route', () => {
   beforeEach(() => {
     forgetLimit();
@@ -80,7 +84,6 @@ describe('the public test payment route', () => {
     expect(await idOf(0)).toEqual({ customerId: '443', amount: '1.35' });
     forgetLimit();
     expect(await idOf(1)).toEqual({ customerId: '999', amount: '1' });
-    visits.mockRestore();
   });
 
   it('burns 1 USDC fast to the sandbox receiver under the named id and says it lands paid', async () => {
@@ -242,19 +245,15 @@ describe('the public test payment route', () => {
 
   it('serves the seconds left of a cached refusal and stops caching when the wait ends', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      const head = vi.fn(() => Promise.resolve(HEAD));
-      const d = deps({ head, visitorBurns: () => Promise.resolve([HEAD - 49n]) });
-      expect((await ask(d)).headers.get('retry-after')).toBe('12');
-      vi.advanceTimersByTime(5000);
-      expect((await ask(d)).headers.get('retry-after')).toBe('7');
-      expect(head).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(8000);
-      await ask(d);
-      expect(head).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head, visitorBurns: () => Promise.resolve([HEAD - 49n]) });
+    expect((await ask(d)).headers.get('retry-after')).toBe('12');
+    vi.advanceTimersByTime(5000);
+    expect((await ask(d)).headers.get('retry-after')).toBe('7');
+    expect(head).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(8000);
+    await ask(d);
+    expect(head).toHaveBeenCalledTimes(2);
   });
 
   it('waits for the burn that brings the daily count under the limit', async () => {
@@ -379,7 +378,7 @@ describe('the public test payment route', () => {
   });
 
   it('never claims the gate when a limit refuses, and frees it at once, unsent, when the send fails', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const released: boolean[] = [];
     const claim = vi.fn(() => Promise.resolve(true));
     const gate = { ...config.gate, claim, release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
@@ -393,12 +392,11 @@ describe('the public test payment route', () => {
       ...config,
       gate,
     });
-    log.mockRestore();
     expect(released).toEqual([false]);
   });
 
   it('holds every visitor for 7 minutes and counts the sender once a burn may be out', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
     let now = 10 * 86_400_000;
     const gate = new SendLock(
@@ -421,7 +419,6 @@ describe('the public test payment route', () => {
     now += INFLIGHT_MS - 61_000;
     forgetLimit();
     expect((await handleTestPayment(other(), deps({ send: second }), { ...config, gate })).status).toBe(200);
-    log.mockRestore();
   });
 
   it.each([
@@ -442,7 +439,7 @@ describe('the public test payment route', () => {
   });
 
   it('counts nothing and keeps no gap when the send fails before any receipt wait', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
     const gate = new SendLock(
       { get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) },
@@ -458,7 +455,6 @@ describe('the public test payment route', () => {
     ).toBe(502);
     expect(await gate.visits('unknown')).toBe(0);
     expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
-    log.mockRestore();
   });
 
   it('runs the work under keepAlive so a disconnect cannot strand the gate', async () => {
@@ -514,7 +510,6 @@ describe('the public test payment route', () => {
     expect(response.status).toBe(503);
     expect(await error(response)).not.toContain('SECRET');
     expect(log.mock.calls.flat().join(' ')).not.toContain('SECRET');
-    log.mockRestore();
   });
 
   it('answers 502 with a fixed text and logs no secret when the chain fails', async () => {
@@ -526,12 +521,11 @@ describe('the public test payment route', () => {
     const text = await response.text();
     expect(text).not.toContain('KEY123');
     expect(JSON.stringify(log.mock.calls)).not.toContain('KEY123');
-    log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
   });
 
   it('says in a 502 whether nothing was sent', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const body = async (over: Parameters<typeof deps>[0]): Promise<unknown> => {
       forgetLimit();
       return (await ask(deps(over))).json();
@@ -541,14 +535,12 @@ describe('the public test payment route', () => {
     expect(await body({ send: vi.fn(() => Promise.reject(new BurnSentError('lost'))) })).not.toHaveProperty(
       'nothingSent',
     );
-    log.mockRestore();
   });
 
   it('answers 502 when the burn itself fails and frees the lock', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const broken = deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) });
     expect((await ask(broken)).status).toBe(502);
-    log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
   });
 });
@@ -668,14 +660,13 @@ describe('the per-visitor daily allowance', () => {
   });
 
   it('counts a failed send for nobody', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const note = vi.fn(() => Promise.resolve());
     await handleTestPayment(
       post('{}', from('203.0.113.9')),
       deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }),
       { ...config, gate: { ...config.gate, note } },
     );
-    log.mockRestore();
     expect(note).not.toHaveBeenCalled();
   });
 
@@ -730,7 +721,6 @@ describe('reading the visitor burn spans', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(await result).toEqual([5n]);
     expect(read).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
   });
 
   it('gives up when the retry is limited too, and passes other errors on', async () => {
@@ -772,11 +762,7 @@ describe('the open deposits a live test payment counts', () => {
   const count = async (transfers: Parameters<typeof transfersRpc>[1]): Promise<number> => {
     const chain = transfersRpc({ usdc, treasury: SANDBOX_TREASURY }, transfers, LATEST);
     vi.stubGlobal('fetch', chain.fetch);
-    try {
-      return await liveTestPayment({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, web).openStrays();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    return liveTestPayment({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, web).openStrays();
   };
 
   it('stays inside its request budget under many small foreign transfers', async () => {

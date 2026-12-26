@@ -1,6 +1,6 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Account, Keypair, rpc, type Transaction } from '@stellar/stellar-sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { SANDBOX_DISABLED } from '../web/sandbox-model.ts';
@@ -369,10 +369,6 @@ describe('the settle route', () => {
 });
 
 describe('the live settler', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   const approver = Keypair.random();
   const seed = '07'.repeat(32);
   const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');

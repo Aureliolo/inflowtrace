@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { retrying } from './retry.ts';
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the retry after a failed read', () => {
   let worked: boolean;
   let reads: number;
@@ -18,11 +22,6 @@ describe('the retry after a failed read', () => {
     vi.stubGlobal('document', page);
     vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('waits 15 s, 30 s, 1, 2 and 5 minutes, then stays at 5', async () => {
     await retrying(read)();
     for (const [i, wait] of [15, 30, 60, 120, 300, 300].entries()) {
