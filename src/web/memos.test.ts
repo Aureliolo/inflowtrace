@@ -320,6 +320,34 @@ describe('checking an account again', () => {
     expect(byId('memo-body').innerHTML).toContain('Not checked');
   });
 
+  it('reads again, not from memory, when the sender of an odd memo was not reached', async () => {
+    const { answer, click, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
+    const records = Array.from({ length: 501 }, (_, i) => ({
+      ...unmemoed(),
+      paging_token: String(i + 1),
+      transaction_hash: `hash${String(i)}`,
+      from: SENDER,
+      to: account,
+      transaction: { memo_type: 'text', memo: i === 500 ? '1000001' : '100000' },
+    }));
+    vi.stubGlobal('fetch', (url: string) => {
+      answer.asked += 1;
+      const found = url.includes('cursor=') ? [] : records;
+      const status = url.includes(SENDER) ? 500 : 200;
+      return Promise.resolve(Response.json({ _embedded: { records: found } }, { status }));
+    });
+    submit(account);
+    await shows('Could not check every sender.');
+    const before = answer.asked;
+    click('memoExample', account);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(answer.asked).toBeGreaterThan(before);
+    });
+  });
+
   it('shows a typed account its earlier result beside the failure, and Retry asks Horizon again', async () => {
     const { byId, answer, click, submit, shows } = mount();
     await shows('Done. 0 deposits read');

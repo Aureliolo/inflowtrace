@@ -98,7 +98,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const network = networkOf(account);
     banner(network === NETWORKS.testnet);
     const earlier = finished.get(account);
-    if (earlier && !again && ![...earlier.owners.values()].includes('failed')) {
+    if (earlier && !again && !earlier.unreached && ![...earlier.owners.values()].includes('failed')) {
       show(earlier);
       return;
     }
