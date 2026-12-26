@@ -111,6 +111,7 @@ vi.mock('./desk-model.ts', async (original) => {
 
 class Fake extends FakeElement {
   disabled = false;
+  validity = { badInput: false };
   classList = { toggle: vi.fn(), contains: () => false };
   addEventListener = vi.fn();
   removeAttribute = vi.fn();
@@ -517,6 +518,46 @@ describe('where the keyboard and the screen reader are left', () => {
     expect(byId('filtered').textContent).toBe('');
     await vi.advanceTimersByTimeAsync(250);
     expect(byId('filtered').textContent).toBe('No customers match');
+  });
+
+  it('keeps a half typed date in its field, marks an end before the start and drops a cleared one', async () => {
+    const byId = await start('#payments');
+    class Select extends FakeElement {}
+    vi.stubGlobal('HTMLSelectElement', Select);
+    const host = byId('payments-body');
+    const day = (end: string): Fake => {
+      const input = host.holds(`[data-end="${end}"]`, new Fake());
+      input.dataset = { facet: 'date', end };
+      return input;
+    };
+    const from = day('from');
+    const to = day('to');
+    await vi.waitFor(() => {
+      expect(host.innerHTML).toContain('data-facet="date"');
+    });
+    const type = (input: Fake, value: string): void => {
+      input.value = value;
+      fire(host, 'change', input);
+    };
+
+    type(from, '2026-12-02');
+    expect(host.innerHTML).toContain('data-end="from" min="2000-01-01" value="2026-12-02"');
+    type(to, '2026-12-01');
+    expect(host.innerHTML).toContain('From is after To.');
+    expect(host.innerHTML).toContain('value="2026-12-01" aria-invalid="true"');
+
+    const before = host.innerHTML;
+    from.validity.badInput = true;
+    type(from, '');
+    expect(host.innerHTML).toBe(before);
+
+    from.validity.badInput = false;
+    from.focus.mockClear();
+    type(from, '');
+    expect(host.innerHTML).not.toContain('From is after To.');
+    expect(host.innerHTML).toContain('data-end="from" min="2000-01-01" value=""');
+    expect(host.innerHTML).toContain('data-end="to" min="2000-01-01" value="2026-12-01"');
+    expect(from.focus).toHaveBeenCalled();
   });
 });
 
