@@ -1167,3 +1167,41 @@ describe('what a screen reader hears', () => {
     expect(html).toContain('<span class="sr">In progress. </span>Approve USDC spending');
   });
 });
+
+describe('a credited page', () => {
+  const again = 'data-act="again">Pay again</button>';
+
+  it.each<[string, Partial<PayView>]>([
+    ['a top-up', { amount: '2' }],
+    ['a recurring charge', { customerId: '43', amount: '1.35', invoice: 'INV-4302' }],
+  ])('offers to pay %s again', (_, link) => {
+    expect(payHtml(view({ ...link, progress: credited() }))).toContain(again);
+    expect(payHtml(view(link))).not.toContain(again);
+  });
+
+  it('offers no second payment of an invoice', () => {
+    expect(payHtml(view({ customerId: '43', amount: '1.100022', progress: credited() }))).not.toContain(again);
+  });
+});
+
+describe('a payment that went to another invoice', () => {
+  const elsewhere = { reference: 'INV-4302', amount: 13_500_000n };
+  const line = 'A payment of 1.35 USDC arrived for invoice INV-4302. It is not counted here.';
+
+  it.each<Progress>([
+    { stage: 'waiting', elsewhere },
+    { stage: 'underpaid', received: 1n, remaining: 1n, elsewhere },
+  ])('is said in one line while $stage', (progress) => {
+    expect(payHtml(view({ customerId: '43', amount: '1.100022', progress }))).toContain(line);
+  });
+});
+
+describe('a refused link', () => {
+  it('escapes the reference it names', () => {
+    expect(invalidHtml('This customer has no invoice <b>.')).toContain('no invoice &lt;b&gt;. Ask ');
+  });
+
+  it('does not ask for a new link twice', () => {
+    expect(count(invalidHtml(`Wrong amount. Ask ${MERCHANT_NAME} for a new link.`), 'for a new')).toBe(1);
+  });
+});
