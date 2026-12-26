@@ -1,12 +1,11 @@
-import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../cli.ts';
 import { runMemos } from './cli.ts';
 import { horizon, NETWORKS, type GetFetch } from './horizon.ts';
 import { historiesBySender, ownerOfDeposit } from './rows.ts';
 import { OWN_KEYS } from '../recovery/own-keys.ts';
+import { address, answer, paymentsPage } from './send-back.fake.ts';
 
-const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
 const DESK = address(1);
 const [ALICE, BOB, CAROL, DAVE, ERIN] = [2, 3, 4, 5, 6].map(address) as [string, string, string, string, string];
 const ISSUER = NETWORKS.public.usdcIssuer;
@@ -55,8 +54,6 @@ function operation(sent: Sent, index: number) {
 function ledger(sent: Sent[], refusals: number[] = []) {
   const ops = sent.map(operation);
   const urls: string[] = [];
-  const answer = (body: unknown, status = 200) =>
-    Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
   const closed = (sequence: number) => ({
     sequence,
     closed_at: `2026-12-${String(sequence).padStart(2, '0')}T12:00:00Z`,
@@ -69,12 +66,7 @@ function ledger(sent: Sent[], refusals: number[] = []) {
     const [, root, id] = pathname.split('/');
     if (root === 'ledgers')
       return answer(id === undefined ? { _embedded: { records: [closed(23)] } } : closed(Number(id)));
-    const cursor = searchParams.get('cursor');
-    const records = ops
-      .filter((op) => (op.from === id || op.to === id) && (cursor === null || BigInt(op.paging_token) < BigInt(cursor)))
-      .sort((a, b) => Number(BigInt(b.paging_token) - BigInt(a.paging_token)))
-      .slice(0, 200);
-    return answer({ _embedded: { records } });
+    return answer({ _embedded: { records: paymentsPage(ops, id, searchParams) } });
   };
   const io = {
     fetch,
