@@ -295,7 +295,10 @@ async function sharedRefusal(deps: TestPaymentDeps): Promise<Response | undefine
       wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n),
     );
   if (newest !== undefined && newest + GAP_BLOCKS > head)
-    return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
+    return limit(
+      'All visitors share one test payment every 10 minutes, and one was just sent.',
+      wait(newest + GAP_BLOCKS),
+    );
   if ((await deps.balance()) < MIN_BALANCE)
     return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
   return undefined;

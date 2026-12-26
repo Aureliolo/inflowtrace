@@ -40,18 +40,18 @@ Of 185 deposits we traced that reached Binance without a nine-digit memo, at lea
 
 ## Three links, two minutes
 
-1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit waits for ID 443, which was never issued. The desk ranks Alice Ltd first: its ID 43 is one digit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link. One press settles it, since 1.35 is under the 1.50 USDC limit. Our server signs with a testnet key. Alice Ltd and its invoices are demo data.
+1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit waits for ID 443, which was never issued. The desk ranks Alice Ltd first: its ID 43 is one typo away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link. One press settles it, since 1.35 is under the 1.50 USDC limit. Our server signs with a testnet key. Alice Ltd and its invoices are demo data.
    - None waiting? Press "Send test payment", then "Send payment". It arrives in about 1 to 2 minutes.
    - For two approvers, first turn on "Send 2.00 USDC, which needs two approvers", then press "Approve credit" twice. The second signature is post-quantum.
 2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
-3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says the books agree with the USDC balance on chain.
+3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
 
 Test mode is shared by all visitors, so you may meet a limit:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
-- Five open unmatched deposits at most. A payment to a listed customer still works.
-- Each internet connection can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.
-- The refill that keeps the ID 443 deposit waiting looks every five minutes. It shares the 20 a day and stops once 10 have left in a day.
+- Five open unmatched deposits at most. Listed customers can still be paid.
+- Each internet connection can approve 8 times a day. A 2.00 USDC deposit takes two.
+- The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, shares the 20 a day and stops once 10 have left in a day.
 
 Full rules: [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
 

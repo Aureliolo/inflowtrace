@@ -5,6 +5,8 @@ export const RECEIPT_TIMEOUT_MS = 120_000;
 export const VISITOR_DAILY = 2;
 const SEND_GAP_MS = 60_000;
 const DAY_MS = 86_400_000;
+export const QUIET_MS = 600_000;
+export const QUIET_CAP_MS = 1_200_000;
 const PER_DAY = 1000;
 const LOCK_NAME = 'test-payment';
 export const APPROVER_LOCK = 'test-mode-approver';
@@ -22,6 +24,11 @@ export interface SendGate {
 export interface Visitors {
   visits: (visitor: string) => Promise<number>;
   note: (visitor: string) => Promise<void>;
+}
+
+export interface Approvals {
+  approved: () => Promise<void>;
+  justApproved: () => Promise<boolean>;
 }
 
 interface RefundLog {
@@ -51,7 +58,7 @@ export interface HookLog {
   mark: (ids: string[]) => Promise<void>;
 }
 
-export type Gate = SendGate & Visitors & RefundLog & PendingLog;
+export type Gate = SendGate & Visitors & Approvals & RefundLog & PendingLog;
 
 export const KEEP_DELIVERIES = 10;
 // A Durable Object value holds 2 MB at most, and one id for one endpoint is under 250 bytes.
@@ -92,7 +99,7 @@ export async function guarded<T>(
   }
 }
 
-export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, HookLog {
+export class SendLock implements SendGate, Visitors, Approvals, RefundLog, PendingLog, HookLog {
   private readonly storage: LockStorage;
   private readonly now: () => number;
 
@@ -131,6 +138,20 @@ export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, Hook
       `visitor:${visitor}`,
       Math.floor(this.now() / DAY_MS) * PER_DAY + Math.min((await this.visits(visitor)) + 1, PER_DAY - 1),
     );
+  }
+
+  async approved(): Promise<void> {
+    const now = this.now();
+    const last = await this.storage.get('approvedAt');
+    if (typeof last !== 'number' || now - last >= QUIET_MS) await this.storage.put('approvalsFrom', now);
+    await this.storage.put('approvedAt', now);
+  }
+
+  async justApproved(): Promise<boolean> {
+    const now = this.now();
+    const last = await this.storage.get('approvedAt');
+    const from = await this.storage.get('approvalsFrom');
+    return typeof last === 'number' && now - last < QUIET_MS && typeof from === 'number' && now - from < QUIET_CAP_MS;
   }
 
   async find(burnTx: string): Promise<string | undefined> {
@@ -207,6 +228,8 @@ export class SendGateObject {
     if (pathname === '/claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0', owner));
     if (pathname === '/visits') return this.lock.visits(key).then((value) => Response.json(value));
     if (pathname === '/note') return run(() => this.lock.note(key));
+    if (pathname === '/approved') return run(() => this.lock.approved());
+    if (pathname === '/just-approved') return this.lock.justApproved().then((value) => Response.json(value));
     if (pathname === '/find') return this.lock.find(key).then((value) => Response.json(value ?? null));
     if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
     if (pathname === '/pending') return this.lock.pending(key).then((value) => Response.json(value ?? null));
@@ -274,6 +297,10 @@ export function namespaceGate(namespace: GateNamespace, name?: string): Gate {
     note: async (visitor) => {
       await call('note', { key: visitor });
     },
+    approved: async () => {
+      await call('approved');
+    },
+    justApproved: async () => (await call('just-approved')) === true,
     find: async (burnTx) => {
       const found = await call('find', { key: burnTx });
       return typeof found === 'string' ? found : undefined;
