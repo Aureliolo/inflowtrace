@@ -88,7 +88,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
-  it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
+  it('says it is later than usual, with a next step, once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1801);
     expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('Arriving on Ethereum Sepolia');
     expect(html).toContain(

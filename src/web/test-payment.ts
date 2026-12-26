@@ -124,7 +124,7 @@ export const BAD_ID = 'Use a whole number, such as 443.';
 export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
   if (customerId === undefined) return BAD_ID;
   if (stray) return NO_SUCH_CUSTOMER;
-  return empty ? `Left empty, it uses customer ID ${String(customerId)} and is credited.` : `Credited to ${name}.`;
+  return empty ? `Left empty, it goes to customer ID ${String(customerId)}.` : `Will be credited to ${name}.`;
 }
 
 export const testLeft = (left?: number): string =>

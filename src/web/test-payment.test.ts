@@ -92,8 +92,8 @@ describe('testPaymentHint', () => {
   it('names a bad ID or an unknown customer, and nothing for a listed one', () => {
     expect(testPaymentHint(888n, true)).toBe(NO_SUCH_CUSTOMER);
     expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
-    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Credited to Alice Ltd.');
-    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it uses customer ID 7 and is credited.');
+    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Will be credited to Alice Ltd.');
+    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it goes to customer ID 7.');
   });
 });
 

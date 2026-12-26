@@ -254,7 +254,7 @@ describe('the decision card on Test mode', () => {
     expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
     chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.card()).toContain('is credited to Alice Ltd');
+    expect(page.card()).toContain('will be credited to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
   });
 
@@ -729,9 +729,9 @@ describe('Test mode on saved data', () => {
     };
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.card()).toContain('Test mode cannot sign right now.');
+    expect(page.card()).toContain('Test mode cannot settle anything right now.');
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
-    expect(page.card()).not.toContain('Test mode cannot sign right now.');
+    expect(page.card()).not.toContain('Test mode cannot settle anything right now.');
   });
 
   it.each([
@@ -1023,7 +1023,7 @@ describe('a card the visitor is looking at', () => {
     const note = page.byId('test-payment-refused');
     expect(note.innerHTML).toContain('Checking whether');
     await vi.advanceTimersByTimeAsync(4000);
-    expect(note.innerHTML).toContain('Still waiting for the test payment service');
+    expect(note.innerHTML).toContain('Still checking. This can take half a minute.');
     expect(note.innerHTML).not.toContain('Try again');
     await vi.advanceTimersByTimeAsync(13_000);
     expect(note.innerHTML).toBe('');

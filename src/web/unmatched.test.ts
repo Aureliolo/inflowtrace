@@ -61,7 +61,7 @@ describe('the card on Unmatched', () => {
     expect(checkable(view, defaultPick(view))).toBe(false);
     expect(button(view)).toContain('aria-disabled="true"');
     expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain(
-      'This deposit needs the account GOTHER. Switch to it in Varial, then connect again.',
+      'This deposit needs the account GOTHER. Switch to it in Varial, then press the wallet button at the top.',
     );
   });
 

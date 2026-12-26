@@ -352,7 +352,7 @@ function resolutionParty(item: StrayItem, customers: readonly Customer[]): strin
   if (settled?.kind === 'credit') return id === null ? '' : ` to ${customerLabel(id, customers)}`;
   if (settled?.kind === 'release') {
     if (settled.to === undefined) return '';
-    const booked = id === null ? '' : ` (booked for ${customerLabel(id, customers)})`;
+    const booked = id === null ? '' : ` (credited to ${customerLabel(id, customers)})`;
     return ` to ${shortId(settled.to)}${booked}`;
   }
   if (settled?.kind === 'payout') return settled.to === undefined ? '' : ` to ${shortId(settled.to)}`;

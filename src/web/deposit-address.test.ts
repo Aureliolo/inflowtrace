@@ -74,7 +74,7 @@ describe('a plain transfer', () => {
   it('follows the sweep to the arrival on Stellar', async () => {
     const html = await shown(reads(on(swept())));
     expect(html).toContain('Arrived on Stellar');
-    expect(html).toContain('was swept');
+    expect(html).toContain('moved on to Stellar. Everything the address held moved together');
     expect(html).toContain('Sent from Ethereum Sepolia');
     expect(html).toContain('Onward transaction');
     expect(html).toContain('Amount moved on');
@@ -85,7 +85,7 @@ describe('a plain transfer', () => {
 
   it('says swept while Circle does not know the sweep yet', async () => {
     const html = await shown(reads(on(swept()), false));
-    expect(html).toContain('Moved on, on its way to Stellar');
+    expect(html).toContain('Left the deposit address, on its way to Stellar');
     expect(html).toContain('It has left the deposit address and not arrived yet.');
   });
 
