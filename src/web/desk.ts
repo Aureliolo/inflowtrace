@@ -16,6 +16,7 @@ import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './a
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { holdsCode } from './deposit-model.ts';
 import { approveChoice, approverLabel, issuedBy, progressOf, unmatchedView, type Flight } from './unmatched.ts';
 import { GIVE_UP_S, legMemory, refundWatcher } from './sandbox-model.ts';
 import {
@@ -254,6 +255,7 @@ function go(next: string, push = false): void {
   if (view !== before) window.scrollTo(0, 0);
   if (view !== before) byId('filtered').textContent = '';
   if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) search.clear();
+  if (view !== before && view === 'unmatched') showUnmatched();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
   const address = tx === undefined ? `#${view}` : depositHash(tx);
@@ -349,8 +351,9 @@ function viewFor(item: StrayItem, desk: DeskView) {
   const flight = flights.get(tx);
   const leg = watcher.legs.get(tx);
   if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
-  const { paid, done } = groupDesk(desk.items);
+  const { paid, open, done } = groupDesk(desk.items);
   const shownView = unmatchedView(item, {
+    others: open.filter((i) => !flights.has(i.deposit.txHash) && !sent.has(i.deposit.txHash)),
     treasury: desk.treasury,
     customers: config.customers,
     issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
@@ -367,7 +370,8 @@ function viewFor(item: StrayItem, desk: DeskView) {
     rule: ruleOf(item.deposit, config.deployments),
     approvers,
   });
-  return withVoteTx(shownView, voteTxs.get(tx));
+  const stayed = held === tx && !flight && shownView.progress?.state === 'resolved';
+  return withVoteTx({ ...shownView, ...(stayed && { stayed: true as const }) }, voteTxs.get(tx));
 }
 
 const hooks: DecisionHooks = {
@@ -387,6 +391,7 @@ const hooks: DecisionHooks = {
   approve: (action) => void approve(action),
   connect: () => void connect(true),
   lookAgain: () => void refresh(),
+  holdsCode,
 };
 
 function drawCards(): void {
@@ -432,7 +437,9 @@ function asSent(item: StrayItem): StrayItem {
 function showOpen(desk: DeskView): void {
   const { open, done } = groupDesk(desk.items);
   const kept = done.find((i) => i.deposit.txHash === held && held === selected);
+  if (kept) watch(kept);
   const list = openView((kept ? [...open, kept] : open).map(asSent), {
+    ...(kept && { stays: kept.deposit.txHash }),
     treasury: desk.treasury,
     customers: config.customers,
     picks: strayPicks,
@@ -444,6 +451,8 @@ function showOpen(desk: DeskView): void {
     selected = list.shown[0]?.deposit.txHash;
     detail = false;
   }
+  // The card on screen stays when someone else settles it. Saved data was never current, so it holds nothing.
+  if (view === 'unmatched' && !isSaved(desk) && (detail || !phone.matches)) held = selected;
   const slots = openSlots();
   const focused = document.activeElement?.closest<HTMLElement>('.row')?.dataset['tx'];
   replace('chips', slots.chips, list.chips);
@@ -942,6 +951,7 @@ wireFacets('payments-body', paying.picks, () => {
 });
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
+  held = undefined;
   showUnmatched();
   followSelection();
 });
@@ -1040,7 +1050,8 @@ function openDeposit(tx: string): boolean {
   }
   if (!open.some((i) => i.deposit.txHash === tx) && held !== tx) return false;
   setTab('open');
-  if (!visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
+  const listed = open.some((i) => i.deposit.txHash === tx);
+  if (listed && !visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
     for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
   select(tx);
   openCard?.focusAmount();

@@ -17,8 +17,8 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls all five EVM chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
-| `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network. Days are written like 2026-12-16, are UTC, and `--to` is the day to stop before. `--json` gives [machine output](#memo-output-as-json). `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. `--before-sending <address>` [checks a withdrawal](#check-a-withdrawal) before you send it. It only reads. See [real deposits](real-deposits.md). |
-| `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
+| `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, then those whose memo does not fit, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network. Days are written like 2026-12-16, are UTC, and `--to` is the day to stop before. `--json` gives [machine output](#memo-output-as-json). `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. `--before-sending <address>` [checks a withdrawal](#check-a-withdrawal) before you send it. It only reads. See [real deposits](real-deposits.md). |
+| `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. The second file is [the customers file](#customers-file). Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. Two approvers share one approvals file, `--replace` renews only your own record, and `refund` and `credit` refuse while their newest choices differ. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. It refuses a burn the treasury did not send. A refund that had already arrived is reported as such and exits 0. `refund` does the same when its record holds no receive, and refuses with exit 1 one its record already finished. Reads the same keys as `refund`. |
 | `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or the check cannot run. An attack with nothing to test is reported as skipped, not refused, and does not change the exit code. |
@@ -31,13 +31,27 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. `--customers 7,43` issues those customer IDs, and without it every deposit is unmatched. It needs the stellar CLI and Rust with the `wasm32v1-none` target. The admin is the stellar CLI identity `STELLAR_IDENTITY` (default `inflowtrace-testnet`), made and funded if missing. `STELLAR_SECRET_KEY` is not used. See [your own pair](#your-own-pair). |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain and a `maxFee` that is not below the amount. On the inflowtrace route only, it refuses an amount below 1 USDC and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it refuses one of our testnet receivers, as the route receiver or as the hook recipient (`RECEIVER_IS_TESTNET`). On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read, a `sourceDomain` it does not know and an amount above 10,000,000 USDC, Circle's limit per burn on the chains we read. Each entry of `issuedCustomerIds` is a whole number in quotes, such as `"43"`. `sourceDomain`, `destinationDomain`, `sourceDecimals` and `minFinalityThreshold` are whole JSON numbers. Anything else exits 2. On the forwarder route, first 24 hook bytes that are not zero and extra bytes after the recipient only warn, as the forwarder ignores them. On that route it refuses `hasTrustline` false for a G or M recipient. It also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and a missing contract. A lookup that fails exits 2.
 
 The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
 
 ### Memo output as JSON
 
-`memos <address> --json` prints `{ from, to, deposits: [{ account, time, amount, asset, sender, answer, owner?, earlier, memos, historyCutOffAt?, transaction }] }`. `answer` is `likely`, `possible`, `shared`, `unknown` or `unnamed`. `owner` is the memo. `from`, `to` and `time` are UTC ISO strings, and `to` is not included in the window. Amounts are decimal strings.
+`memos <address> --json` prints `{ from, to, deposits: [{ account, time, amount, asset, sender, answer, owner?, earlier, memos, historyCutOffAt?, transaction }], oddMemos }`. `answer` is `likely`, `possible`, `shared`, `unknown` or `unnamed`. `owner` is the memo. `from`, `to` and `time` are UTC ISO strings, and `to` is not included in the window. Amounts are decimal strings.
+
+`oddMemos` holds the deposits whose text or ID memo does not fit the account: `[{ account, time, amount, asset, sender, memo, digits?, usualDigits?, possibleOwner?, oneTypo?, transaction }]`. It lists memos that are not a number on accounts with at least 20 memos of which at least 95% are numbers. It also lists numbers with an unusual number of digits where one length covers at least 99% of at least 500 number memos read, and then `digits` and `usualDigits` are set. For a number of another length, `possibleOwner` is the only number of the usual length the sender used before the deposit, given only when the sender's history was read back to the opening of its account. For a memo that is not a number it is the only number the sender used in the deposits read. `oneTypo` says that one digit added or dropped turns the memo into it. A wrong digit that keeps the length is not seen.
+
+Without `--json` each one follows the missing memo totals, and then a count. One row and the count look like this:
+
+```text
+2026-12-13T06:26:30Z  20.1372045 USDC  from <short sender> to <short account>
+  memo that does not fit: "3992454321" has 10 digits, almost every number here has 9
+  possible owner: this sender's only 9 digit number before was 399245431, one typo away. A person confirms.
+  transaction 20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54
+1 deposit with a memo that does not fit from 2026-12-13 up to 2026-12-14.
+```
+
+Without a name the third line reads `no owner named: ask the sender`. A word memo reads `memo that does not fit: "kraken" is not a number`.
 
 With `--check-from` it prints `{ from, to, checkFrom, accounts, total }`.
 
@@ -114,10 +128,55 @@ The Worker reads your customers from `data/customers.json`, so list every issued
 Of the contract records, the web app, the Worker and `npm run ttl:extend` read only `data/deployments.json`, so keep your record there. The web app also embeds `data/desk-snapshot.json`, `data/customers.json` and `data/approvers.json`, which hold our run. To point it at your pair:
 
 1. Replace the snapshot with `node bin/inflowtrace.js scan --out data/desk-snapshot.json`.
-2. List your customers in `data/customers.json`.
+2. List your customers in `data/customers.json`, as [the customers file](#customers-file) describes.
 3. List your approvers in `data/approvers.json`.
 4. Build it with `npm run build:web`.
 5. Serve it with `npx vite preview`.
+
+The web build is public. The pay page, the desk and the Find a deposit page each hold the whole `data/customers.json`, with every name, invoice and known sender. Use opaque labels and invoice references and leave `knownSenders` empty. You can serve the whole build behind your own login instead, but that login also stops customers opening pay links.
+
+## Customers file
+
+`recover`, `burn --customers`, the web app and the Worker read this JSON file.
+
+```json
+{
+  "treasury": {
+    "assets": [
+      "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    ]
+  },
+  "customers": [
+    {
+      "id": "43",
+      "label": "Customer A",
+      "knownSenders": ["0x7777777777777777777777777777777777777777"],
+      "usualAmounts": ["100000000"],
+      "openInvoices": [
+        { "amount": "500000000", "reference": "INV-4301" },
+        { "amount": "13500000", "reference": "INV-4302", "recurring": true }
+      ]
+    }
+  ]
+}
+```
+
+Amounts are strings of whole units of 0.0000001 USDC, so 50 USDC is `"500000000"`.
+
+| Field | Meaning |
+| --- | --- |
+| `treasury.assets` | The assets that count. These two are testnet USDC. |
+| `id` | The customer ID, a whole number in a string that fits in 64 bits. Each ID is listed once, and `"007"` is the same ID as `"7"`. |
+| `label` | The name shown for the customer. |
+| `knownSenders` | Addresses the customer has paid from. May be empty. |
+| `usualAmounts` | Amounts the customer often pays. May be empty. |
+| `openInvoices` | The unpaid invoices. May be empty. |
+| `openInvoices[].amount` | The amount owed. |
+| `openInvoices[].reference` | The invoice reference, as a payer writes it in a memo. Two customers cannot share one. |
+| `openInvoices[].recurring` | Optional. `true` for a charge that stays open after it is paid. |
+
+A customer or an invoice with any other key is refused.
 
 ## Approval limits
 
@@ -137,7 +196,7 @@ The rules and their tests are T1 to T20 in [invariants.md](invariants.md).
 
 ## The web app
 
-Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, inflow with the median time to settle and the share that arrived unmatched, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo and, where almost every memo on the account is a number, those whose memo is not one, all read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain. Missing memos and `memos --send-back` also [check a refund](#check-a-refund).
+Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, inflow with the median time to settle and the share that arrived unmatched, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo and, where almost every memo on the account is a number, those whose memo is not one or, where one length covers almost all numbers, is a number of another length, all read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain. Missing memos and `memos --send-back` also [check a refund](#check-a-refund).
 
 Any visitor can pick a decision on an open unmatched deposit. On the Test mode page, picking runs the check at once, with no wallet. On the Unmatched page it runs only with a listed wallet connected. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only. It uses the public key of that treasury's approver on the Unmatched page and of the Test mode approver on the Test mode page. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The card then says in words whether the treasury would accept the call once a listed approver signs it. The check sends no transaction and changes nothing. On the Test mode page only the approve press does, by asking the Worker's `POST /settle`.
 
@@ -150,14 +209,17 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 - The decision: Customer ID first named, Credited to customer ID, Credited to customer name, Unmatched reason, Decision.
 - The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
+- The transfer fee, always last: Gross sent (USDC) and CCTP fee (USDC). Gross minus fee is the amount that arrived. Both are filled on the arrival's line where the record holds the fee, and are empty elsewhere.
 
-The Payments page's "Export" saves the same columns without the last group, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back always has the status Refund sent. The arrival it belongs to reads Refunded once the refund is seen on the source chain. It also reads Refunded an hour after the refund was sent, if no read says it has not arrived. Until then it reads Refund sent. A read that finds no record counts as "not arrived" only while the refund is inside the relayer's look-back window (about 7 hours). Unmatched, Resolved, Test mode and History use the same rule.
+Every CSV file starts with a UTF-8 byte order mark, so that a spreadsheet reads umlauts. IDs and memos are written as they are, since a machine reads them too. A spreadsheet must import the ID and memo columns (Customer ID first named, Credited to customer ID and Reference, or customerId and candidates) as text, or it cuts long numbers and leading zeros.
+
+The Payments page's "Export" saves the same columns without the group of deposit facts, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back always has the status Refund sent. The arrival it belongs to reads Refunded once the refund is seen on the source chain. It also reads Refunded an hour after the refund was sent, if no read says it has not arrived. Until then it reads Refund sent. A read that finds no record counts as "not arrived" only while the refund is inside the relayer's look-back window (about 7 hours). Unmatched, Resolved, Test mode and History use the same rule.
 
 Decision is what was chosen and Status is where it stands, so a refund has the Decision "Refund". Status and Decision read "Matched by hand" for a deposit an approver matched to a customer, and the settlement columns name that decision. The Credit columns stay empty until the deposit is released. Status then reads "Released" and they name the match.
 
 The Resolved export has no date filter: it holds every resolved deposit, and the date columns let you cut a period in a spreadsheet. A From and To date range, in UTC, is on the Payments page, whose "Export" follows the filters, and on the open Unmatched list.
 
-The live desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. With no likely owner the card says "No likely owner. Refund it." and offers "Credit a customer instead". Without a connected wallet its button is "Connect to approve". Where no wallet is found the card says so, offers Test mode and Install wallet, and its button asks again. "More" copies a reply to the sender and a link to the deposit, exports as CSV and imports an approval file. If the connected account is listed in `data/approvers.json` and the treasury that holds the deposit accepts it, the button reads "Approve refund" or "Approve credit". It sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Where the deposit is above the approver's [limit](#approval-limits), the first press is only recorded. The card then shows "1 of 2 approvals" and "Copy link for the second approver", and the row reads "Refund waiting for second approval" or "Credit waiting for second approval". Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set. The main treasury lists the `approver` in `data/deployments.json`, and earlier ones list the deployer. A deposit whose treasury refuses the connected key names the key it accepts instead. No treasury accepts the committed demo approver. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run for each of the two treasuries. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
+The live desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. A customer that is not set up on the treasury shows as "Not set up" and cannot be picked. A refund goes back to exactly the paying address. The card reads that address's code on the source chain and warns when it is a contract, or says that it could not check. A card that is on screen when someone else settles its deposit stays there and says it was already settled. With no likely owner the card says "No likely owner. Refund it." and offers "Credit a customer instead". Without a connected wallet its button is "Connect to approve". Where no wallet is found the card says so, offers Test mode and Install wallet, and its button asks again. "More" copies a reply to the sender and a link to the deposit, exports as CSV and imports an approval file. If the connected account is listed in `data/approvers.json` and the treasury that holds the deposit accepts it, the button reads "Approve refund" or "Approve credit". It sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Where the deposit is above the approver's [limit](#approval-limits), the first press is only recorded. The card then shows "1 of 2 approvals" and "Copy link for the second approver", and the row reads "Refund waiting for second approval" or "Credit waiting for second approval". Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set. The main treasury lists the `approver` in `data/deployments.json`, and earlier ones list the deployer. A deposit whose treasury refuses the connected key names the key it accepts instead. No treasury accepts the committed demo approver. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run for each of the two treasuries. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
 
 The pay page offers six networks: Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar. Each shows the amount, the customer's deposit address (a W address on Stellar) and a QR code to scan or copy. Or connect a wallet. On the five source networks an amount under 1.001002 USDC has no address or QR code and can only be paid with a connected wallet. An EVM wallet (any EIP-1193 wallet) runs the same guard as `burn` and signs the burn. The page then follows the source transaction and the arrival on Stellar. On Stellar, Varial signs a call to the receiver's `pay`, which books the payment on chain. A plain transfer to the copied Stellar address skips `pay`. Stellar payments arrive in seconds. The page does not deliver the attested burn itself. The hosted relayer does. A fast transfer usually lands within 1 to 2 minutes, and the page says under 5 to allow for a slow one. `inflowtrace relay` delivers an older burn by hand.
 
@@ -171,6 +233,8 @@ npx vite preview --outDir ../../dist-web
 ```
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
+
+A pay link is `pay.html?id=<customer ID>&amount=<USDC>`, with `&invoice=<reference>` to name an invoice. `deposit.html?tx=<transaction hash>` opens Find a deposit on that payment.
 
 A pay page opened for an invoice that is already paid says so, and asks for a second press ("Pay anyway") before it shows a way to pay.
 
@@ -222,7 +286,7 @@ A warning does not refuse the payment, and the command prints it in place of "Cl
 
 ## Check a refund
 
-For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error.
+For one deposit that arrived with no memo, the Missing memos page and `inflowtrace memos <G address> --send-back <transaction hash> [--testnet]` check the sender and earlier payments. The check reads public Horizon and, on mainnet, the StellarExpert directory. On testnet a pass also builds an unsigned refund. The command exits 0 on a pass, 1 on a refusal or a failed read and 2 on a usage error. The command does not read the account's other deposits, so it names an earlier memo only from four deposits on, and `inflowtrace memos <G address>` lists possible owners.
 
 `--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. `busy` and `unread` mean try again. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
 
@@ -280,6 +344,16 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 - Send at least the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
 - An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
 - Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [deployment.md](deployment.md).
+
+The package exports the same address as `depositAddress` from `inflowtrace/deposit`, with no network read. The recipe is CREATE2 from the factory, the ID as 32 bytes big-endian as salt, and the recorded init code hash. This prints the address of customer 43:
+
+```js
+import { depositAddress } from 'inflowtrace/deposit';
+
+console.log(depositAddress(43n, 'ethereum-sepolia'));
+```
+
+For your own pair, pass `{ address, initCodeHash }` of your factory in place of the network. The `deposit-address` command needs a clone, and an installed one says so. In a clone:
 
 ```sh
 npx inflowtrace deposit-address 43

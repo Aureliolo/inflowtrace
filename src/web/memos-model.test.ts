@@ -12,10 +12,11 @@ interface Sent {
   day?: number;
   memo?: string;
   opens?: boolean;
+  amount?: string;
 }
 
 const records = (sent: Sent[]) =>
-  sent.map(({ from = ALICE, day = 23, memo, opens = false }, i) => ({
+  sent.map(({ from = ALICE, day = 23, memo, opens = false, amount = '1000.5000000' }, i) => ({
     paging_token: String((BigInt(day) << 32n) + BigInt(i)),
     type: opens ? 'create_account' : 'payment',
     ...(opens && { account: DESK }),
@@ -24,7 +25,7 @@ const records = (sent: Sent[]) =>
     transaction_hash: `hash${String(i)}`,
     from,
     to: DESK,
-    amount: '1000.5000000',
+    amount,
     asset_type: 'native',
     transaction: { memo_type: memo === undefined ? 'none' : 'text', ...(memo !== undefined && { memo }) },
   }));
@@ -100,7 +101,7 @@ describe('the missing memos page', () => {
     const shown = text(body);
     expect(shown).toContain('Likely owner Memo "a". All 4 earlier deposits from this sender used it.');
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
-    expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(shown).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
     expect(shown).toContain(
       'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
@@ -129,7 +130,7 @@ describe('the missing memos page', () => {
 
   it('withdraws a name when a later deposit uses a second memo', async () => {
     const { body } = await read([{ memo: 'a', day: 18 }, { day: 20 }, { memo: 'b', day: 21 }]);
-    expect(text(body)).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
+    expect(text(body)).toContain('Shared sender This sender used 2 memos in the deposits read. Ask before refunding.');
   });
 
   it('withdraws a name when a memo from before the week is contradicted later in it', async () => {
@@ -194,6 +195,11 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('We named nobody for the other 1.');
   });
 
+  it('shows no check when it had no deposit to hide', async () => {
+    const { body } = await read([{ memo: 'a', day: 19 }]);
+    expect(body).not.toContain('memo hidden');
+  });
+
   it('counts a deposit on an account of new memos among those it named nobody for', async () => {
     const orders = Array.from({ length: 30 }, (_, i) => `order${String(i)}`);
     const { body } = await read([...past(BOB, orders), ...past(ALICE, ['a']), { memo: 'a' }]);
@@ -236,6 +242,22 @@ describe('the missing memos page', () => {
     expect((await read(sent)).body).toContain('Memos that are not a number');
     const cut = await read(sent, (_, asked) => (asked === 1 ? 200 : 500));
     expect(cut.body).not.toContain('Memos that are not a number');
+  });
+
+  const nine = Array.from({ length: 500 }, (_, i) => ({ from: BOB, memo: String(100_000_000 + (i % 50)) }));
+  const typed = [{ memo: '399245431', amount: '0.3000000', day: 10 }, ...nine, { memo: '3992454321' }];
+
+  it('reads the sender of a number with an unusual length, small payments included', async () => {
+    const { body } = await read(typed);
+    expect(body).toContain("This sender's only 9 digit number before was 399245431, one typo away.");
+  });
+
+  it('shows no name once the sender requests are used up', async () => {
+    const missing = Array.from({ length: 200 }, (_, i) => ({ from: address(10 + i) }));
+    const { body } = await read([...typed, ...missing]);
+    expect(body).toContain('10 digits. Almost every number here has 9.');
+    expect(body).not.toContain('only 9 digit number');
+    expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
   });
 
   it('explains a pooled account and a memo before it asks for an address', () => {

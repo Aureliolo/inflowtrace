@@ -78,6 +78,9 @@ describe('exception reasons', () => {
   it('MEMO_WRONG_TYPE for an issued id written as a text memo', () => {
     expectReason({ memo: { type: 'text', value: '258' } }, 'MEMO_WRONG_TYPE');
   });
+  it('MEMO_WRONG_TYPE for an issued id written as a text memo with leading zeros', () => {
+    expectReason({ memo: { type: 'text', value: '00258' } }, 'MEMO_WRONG_TYPE');
+  });
   it('UNKNOWN_MUXED_ID for an M address with an id never issued', () => {
     expectReason({ destination: muxedAccount(5n) }, 'UNKNOWN_MUXED_ID');
   });

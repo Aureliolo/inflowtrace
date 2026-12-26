@@ -487,6 +487,11 @@ export const codeOf: ReadCode = (chain, address) => sourceClient(chain).getCode(
 // A delegating account keeps its own key. Its code is 0xef0100 followed by the delegate's address.
 const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
 
+const isContract = (code: Hex | undefined): boolean => code !== undefined && code !== '0x' && !DELEGATED.test(code);
+
+export const holdsCode = async (chain: ChainName, address: string, read: ReadCode = codeOf): Promise<boolean> =>
+  isContract(await read(chain, address as Address));
+
 async function senderKind(
   { deployments }: WebConfig,
   deposit: Deposit,
@@ -497,7 +502,7 @@ async function senderKind(
   if (!chain) return undefined;
   try {
     const found = await code(chain, deposit.sender as Address);
-    return found === undefined || found === '0x' || DELEGATED.test(found) ? 'wallet' : 'contract';
+    return isContract(found) ? 'contract' : 'wallet';
   } catch {
     return undefined;
   }

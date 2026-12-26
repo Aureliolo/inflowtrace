@@ -1,4 +1,5 @@
 import { escapeHtml } from '../desk/html.ts';
+import { BOM } from '../recovery/format.ts';
 import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { pacedFetch } from './iris.ts';
@@ -54,7 +55,7 @@ const csvCell = (value: string): string => {
 };
 
 export const csvText = (head: readonly string[], rows: readonly (readonly string[])[]): string =>
-  [head, ...rows].map((cells) => cells.map(csvCell).join(',')).join('\n');
+  BOM + [head, ...rows].map((cells) => cells.map(csvCell).join(',')).join('\n');
 
 const ROW_WIDTHS = [100, 80, 60, 90];
 
