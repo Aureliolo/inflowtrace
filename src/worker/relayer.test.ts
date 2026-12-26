@@ -87,10 +87,29 @@ const funded = () => {
   return { send, refill: () => fakeRefill({ balance: () => Promise.resolve(20_000_000n), send }) };
 };
 
+const visitorLimit = ({ limit = true, keys }: { limit?: boolean; keys?: string[] }) => ({
+  limit: ({ key }: { key: string }) => {
+    keys?.push(key);
+    return Promise.resolve({ success: limit });
+  },
+});
+const visitorHeaders = ({ origin, ip }: { origin?: string; ip?: string }): Record<string, string> => ({
+  ...(origin && { origin }),
+  ...(ip && { 'cf-connecting-ip': ip }),
+});
+
 describe('the refund leg route', () => {
   const ask = (
     tx: string,
-    over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string; origin?: string } = {},
+    over: {
+      method?: string;
+      limit?: boolean;
+      paymentLimit?: boolean;
+      saved?: string;
+      origin?: string;
+      ip?: string;
+      keys?: string[];
+    } = {},
   ) => {
     const found = {
       ...bindings,
@@ -99,12 +118,12 @@ describe('the refund leg route', () => {
         get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }),
       },
       TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) },
-      REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) },
+      REFUND_LEG_LIMIT: visitorLimit(over),
     };
     return fetchPublic(
       new Request(`https://relayer.example/refund-leg?tx=${tx}`, {
         method: over.method ?? 'GET',
-        ...(over.origin && { headers: { origin: over.origin } }),
+        headers: visitorHeaders(over),
       }),
       env,
       found,
@@ -151,6 +170,12 @@ describe('the refund leg route', () => {
     expect((await ask(hash, { saved: 'base-sepolia' })).headers.get('cache-control')).toBe('no-store');
   });
 
+  it('limits each visitor on their own address', async () => {
+    const keys: string[] = [];
+    await ask(hash, { ip: '203.0.113.9', keys });
+    expect(keys).toEqual(['203.0.113.9']);
+  });
+
   it('refuses a bad hash, other methods and a visitor over the limit', async () => {
     expect((await ask('nope', { saved: 'base-sepolia' })).status).toBe(404);
     expect((await ask(hash, { method: 'POST', saved: 'base-sepolia' })).status).toBe(404);
@@ -179,6 +204,8 @@ describe('the relay route', () => {
       limit?: boolean;
       keepAlive?: (work: Promise<unknown>) => void;
       wire?: typeof wire;
+      ip?: string;
+      keys?: string[];
     } = {},
   ) => {
     const gate = {
@@ -188,12 +215,12 @@ describe('the relay route', () => {
     const found = {
       ...bindings,
       SEND_GATE: gate,
-      REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) },
+      REFUND_LEG_LIMIT: visitorLimit(over),
     };
     return fetchPublic(
       new Request(`https://relayer.example/relay?${query}`, {
         method: over.method ?? 'POST',
-        ...(over.origin && { headers: { origin: over.origin } }),
+        headers: visitorHeaders(over),
       }),
       env,
       found,
@@ -216,6 +243,12 @@ describe('the relay route', () => {
     expect((await call(`chain=mars&tx=${hash}`)).status).toBe(404);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { method: 'GET' })).status).toBe(404);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { limit: false })).status).toBe(429);
+  });
+
+  it('limits each visitor on their own address, apart from their other limits', async () => {
+    const keys: string[] = [];
+    await call(`chain=ethereum-sepolia&tx=${hash}`, { ip: '203.0.113.9', keys });
+    expect(keys).toEqual(['relay:203.0.113.9']);
   });
 
   it('relays an attested burn to the sandbox receiver and says done', async () => {
