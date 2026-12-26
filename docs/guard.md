@@ -8,9 +8,10 @@ Save this as `example.mts` and run `node example.mts`.
 
 ```ts
 import { buildCustomerHook, checkBurn, type BurnPlan, type Route } from 'inflowtrace/guard';
+import { hexToBytes } from 'viem';
 
 const receiver = 'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4';
-const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9', 'hex');
+const receiverBytes = hexToBytes('0xe9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9');
 const plan: BurnPlan = {
   sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
   mintRecipient: receiverBytes, destinationCaller: new Uint8Array(32), hookData: buildCustomerHook(43n),
@@ -22,7 +23,7 @@ console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
 for (const w of warnings) console.log(w.message);
 ```
 
-This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. Without `issuedCustomerIds` the guard only warns that it could not check the id. The test `src/guard/package.test.ts` runs this block as written.
+This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. Without `issuedCustomerIds` the guard only warns that it could not check the id. A field of the wrong type, such as a hex string for bytes, throws a `TypeError` that names it. The test `src/guard/package.test.ts` runs this block as written.
 
 A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the guard refuses or warns about for them is in [reference.md](reference.md#commands).
 
@@ -66,7 +67,7 @@ For a burn to a contract the guard does not know, `--live` says whether that con
 
 A burn that cannot be read exits 2. A burn that names no caller shows as a warning, because anyone can deliver it. So does a refusal that only concerns the desk, such as an amount below 1 USDC on the inflowtrace route.
 
-A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the printed answer says so, `--json` does not. It does not look up whether the burn has already arrived. Mainnet burns are not read. Check the plan file instead.
+A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the printed answer says so. The `--json` answer does not. It does not look up whether the burn has already arrived. Mainnet burns are not read. Check the plan file instead.
 
 ## On the account you already have
 
