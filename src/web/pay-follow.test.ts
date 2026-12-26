@@ -459,6 +459,14 @@ describe('money for this link beside another invoice', () => {
   });
 });
 
+describe('half of the amount in the deposit address', () => {
+  it('asks for the other half', async () => {
+    const session = { ledger: 1, openedAt: 0, held: 0n, base: 0n };
+    const polled = await pollOnce(reads({ held: () => Promise.resolve(10_000_000n) }), want, session, 70_000);
+    expect(polled?.progress).toEqual({ stage: 'underpaid', received: 10_000_000n, remaining: 10_000_000n });
+  });
+});
+
 describe('a link started again', () => {
   const at = (amount: bigint, ledgerTime: number): ScannedDeposit => ({ ...deposit(7n, amount), ledgerTime });
   const again = { ledger: 1, openedAt: 60_000, held: 0n, base: 0n, after: 50_000 };
