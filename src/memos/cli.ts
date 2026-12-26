@@ -7,7 +7,16 @@ import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
 import { ownerOfDeposit } from './rows.ts';
-import { checkSendBack, fieldsOf, headingOf, MAINNET_NEXT, passLines, questionOf, unsignedOf } from './send-back.ts';
+import {
+  checkSendBack,
+  fieldsOf,
+  headingOf,
+  MAINNET_NEXT,
+  passLines,
+  questionOf,
+  unsignedOf,
+  type SendBack,
+} from './send-back.ts';
 import { checkWithdrawal, paymentOf, type Withdrawal, type WithdrawalResult } from './withdrawal.ts';
 
 export const MEMOS_USAGE =
@@ -80,8 +89,8 @@ function request(args: string[], now: Date): Request | Before {
   const sendBack = values['send-back']?.toLowerCase();
   if (sendBack !== undefined) {
     const dated = values.from !== undefined || values.to !== undefined || values['check-from'] !== undefined;
-    if (positionals.length !== 1 || dated || values.json === true)
-      throw new Error('--send-back takes one account and no other option but --testnet.');
+    if (positionals.length !== 1 || dated)
+      throw new Error('--send-back takes one account and no other option but --testnet and --json.');
     if (!/^[0-9a-f]{64}$/.test(sendBack)) throw new Error('--send-back needs a 64 character transaction hash.');
   }
   const tomorrow = (Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS;
@@ -178,8 +187,27 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   return printable(JSON.stringify({ from, to, deposits }, null, 2));
 }
 
-async function sendBackText(account: string, hash: string, network: Network, io: HorizonIo): Promise<CliResult> {
-  const result = await checkSendBack(horizon(network, io), io, network, account, hash);
+function sendBackJson(result: SendBack, network: Network): string {
+  const { ok, deposit } = result;
+  const answer = {
+    ok,
+    code: result.ok ? 'pass' : result.code,
+    text: result.ok ? passLines(result, network).join(' ') : result.text,
+    ask: !result.ok && result.ask,
+    deposit: deposit
+      ? {
+          time: deposit.time,
+          amount: formatUsdc(deposit.amount),
+          asset: deposit.asset,
+          sender: deposit.sender,
+          transaction: deposit.hash,
+        }
+      : null,
+  };
+  return printable(JSON.stringify(answer, null, 2));
+}
+
+function sendBackText(result: SendBack, account: string, network: Network, io: HorizonIo): string {
   const lines = [headingOf(result)];
   if (!result.ok) {
     lines.push(result.text);
@@ -192,7 +220,16 @@ async function sendBackText(account: string, hash: string, network: Network, io:
       ...(unsigned ? ['Unsigned transaction:', unsigned.xdr, unsigned.note] : [MAINNET_NEXT]),
     );
   }
-  return { code: result.ok ? 0 : 1, out: lines.join('\n') };
+  return lines.join('\n');
+}
+
+async function sendBackResult(account: string, hash: string, asked: Request, io: HorizonIo): Promise<CliResult> {
+  const { network, json } = asked;
+  const result = await checkSendBack(horizon(network, io), io, network, account, hash);
+  return {
+    code: result.ok ? 0 : 1,
+    out: json ? sendBackJson(result, network) : sendBackText(result, account, network, io),
+  };
 }
 
 function withdrawalText({ ok, refusals, warnings }: WithdrawalResult): string {
@@ -225,7 +262,7 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
   try {
     const [account] = asked.accounts;
     if (asked.sendBack !== undefined && account !== undefined)
-      return await sendBackText(account, asked.sendBack, asked.network, io);
+      return await sendBackResult(account, asked.sendBack, asked, io);
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
     return { code: 1, out: messageOf(error) };
