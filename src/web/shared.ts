@@ -58,7 +58,7 @@ export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(t
 
 const csvCell = (value: string): string => {
   const start = FORMULA.test(value) && !NUMBER.test(value) ? `'${value}` : value;
-  const safe = start.replaceAll(/;(?=[=+\-@\t\r])/g, ";'");
+  const safe = start.replaceAll(/[;\r\n]"*(?=[=+\-@\t\r])/g, "$&'");
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
