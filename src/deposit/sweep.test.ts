@@ -3,7 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
 import { depositAddress } from './address.ts';
-import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
+import { answerRpc, NODE_STUBS, receiptOf } from './rpc-stubs.ts';
 import { evmSweeps, MIN_SWEEP, MIN_SWEEP_GAS } from './sweep.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -32,8 +32,7 @@ function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable =
           ? { eth_getTransactionReceipt: receiptOf(HASH, status) }
           : { eth_getTransactionByHash: { hash: HASH } }),
       };
-      if (method === fails) return Promise.reject(new Error('timed out'));
-      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+      return answerRpc(answers, method, fails);
     },
   });
   return { transport, calls, sent };

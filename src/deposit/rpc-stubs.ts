@@ -7,6 +7,11 @@ export const NODE_STUBS: Record<string, unknown> = {
   eth_getBlockByNumber: { number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] },
 };
 
+export function answerRpc(answers: Record<string, unknown>, method: string, fails: string): Promise<unknown> {
+  if (method === fails) return Promise.reject(new Error('timed out'));
+  return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+}
+
 export const receiptOf = (hash: string, status: string, contractAddress: string | null = null): unknown => ({
   transactionHash: hash,
   status,

@@ -185,14 +185,16 @@ describe('checking a withdrawal', () => {
     await expect(checkWithdrawal({} as Withdrawal, net({}).options)).rejects.toThrow(TypeError);
   });
 
-  it.each([`${kraken.address}\u{200B}`, `\u{FEFF}${kraken.address}`])(
-    'names the invisible character around %j',
-    async (to) => {
-      const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
-      expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
-      expect(refusals[0]?.text).toContain('an invisible character at its start or end');
-    },
-  );
+  it.each([
+    ['an invisible character', `${kraken.address}\u{200B}`],
+    ['an invisible character', `\u{FEFF}${kraken.address}`],
+    ['a space or a line break', `${kraken.address} `],
+    ['a space or a line break', `\n${kraken.address}`],
+  ])('names %s around %j', async (what, to) => {
+    const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
+    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+    expect(refusals[0]?.text).toContain(`${what} at its start or end`);
+  });
 
   it('refuses USDC to a missing account', async () => {
     expect(await missing({ amount: '25' })).toMatchObject({ ok: false, refusals: [{ code: 'ACCOUNT_MISSING' }] });
@@ -244,12 +246,6 @@ describe('checking a withdrawal', () => {
     const { refusals } = await checkWithdrawal({ address: binance.address, memo: '1' }, options);
     expect(refusals).toMatchObject([{ code }]);
     expect(refusals[0]?.text).toContain('on mainnet');
-  });
-
-  it.each([`${kraken.address} `, `\n${kraken.address}`])('names the space around %j', async (to) => {
-    const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
-    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
-    expect(refusals[0]?.text).toContain('a space or a line break at its start or end');
   });
 
   it('refuses an unauthorised or full trustline', async () => {
