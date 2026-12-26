@@ -929,8 +929,23 @@ describe('the scheduled relayer', () => {
     expect(refill).not.toHaveBeenCalled();
   });
 
-  it('runs through the scheduled entry point', () => {
-    expect(typeof relayer.scheduled).toBe('function');
+  it('reads the chains when the cron calls it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (url: unknown) => {
+      urls.push(String(url));
+      return Promise.resolve(new Response('', { status: 404 }));
+    });
+    const cron = {
+      EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}`,
+      STELLAR_SECRET_KEY: Keypair.random().secret(),
+      EVM_RPC_URL_BASE_SEPOLIA: 'https://base.rpc.test',
+      STELLAR_RPC_URL: 'https://stellar.rpc.test',
+      SEND_GATE: namespaceOf(),
+    } as unknown as Parameters<typeof relayer.scheduled>[1];
+    await expect(relayer.scheduled({ scheduledTime: 10 * 60_000 }, cron)).rejects.toThrow();
+    expect(urls.some((url) => url.startsWith('https://base.rpc.test'))).toBe(true);
   });
 });
 
