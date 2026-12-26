@@ -61,6 +61,8 @@ fn at_the_limit_an_approver_settles_alone_and_one_unit_above_waits() {
     assert_eq!(f.treasury.credited(&43), 0);
     assert!(refund_by(&f, &f.approver, 1));
     assert_eq!(f.messenger.burns().len(), 1);
+    f.arrive(3, LIMIT, None);
+    assert!(credit_by(&f, &f.approver, 3, 43));
 }
 
 #[test]

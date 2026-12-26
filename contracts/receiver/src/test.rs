@@ -2,11 +2,12 @@ extern crate std;
 
 use super::{Arrival, ArrivalRecord, Error, Key, Receiver, ReceiverClient, Swept};
 use proptest::prelude::*;
-use soroban_sdk::testutils::storage::Persistent as _;
-use soroban_sdk::testutils::{Address as _, ContractEvents, Events as _};
+use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
+use soroban_sdk::testutils::{Address as _, ContractEvents, Events as _, Ledger as _};
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, Event, InvokeError, MuxedAddress, address_payload::AddressPayload,
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, Bytes, BytesN, Env, Event, IntoVal, InvokeError, MuxedAddress, Symbol,
+    address_payload::AddressPayload, contract, contracterror, contractevent, contractimpl,
+    contracttype, panic_with_error, token, vec,
 };
 use std::string::ToString as _;
 
@@ -84,7 +85,8 @@ impl MockTransmitter {
         }
         env.storage().persistent().set(&used, &true);
         let amount = u128::from_be_bytes(read(&message, 148 + 68 + 16));
-        Self::mint(env, caller, i128::try_from(amount).unwrap());
+        let fee = u128::from_be_bytes(read(&message, 148 + 164 + 16));
+        Self::mint(env, caller, i128::try_from(amount - fee).unwrap());
         true
     }
 }
@@ -132,6 +134,7 @@ struct Message {
     mint_recipient: [u8; 32],
     recipient: [u8; 32],
     amount: u128,
+    fee: u128,
     sender: [u8; 32],
     hook: std::vec::Vec<u8>,
 }
@@ -145,6 +148,7 @@ impl Message {
             mint_recipient: hash(&f.receiver),
             recipient: hash(&f.messenger),
             amount,
+            fee: 0,
             sender: BURNER,
             hook: hook.to_vec(),
         }
@@ -167,7 +171,9 @@ impl Message {
         out.extend([0u8; 16]);
         out.extend(self.amount.to_be_bytes());
         out.extend(self.sender);
-        out.extend([0u8; 32 * 3]);
+        out.extend([0u8; 32 + 16]);
+        out.extend(self.fee.to_be_bytes());
+        out.extend([0u8; 32]);
         out.extend(self.hook.iter());
         Bytes::from_slice(env, &out)
     }
@@ -350,7 +356,14 @@ fn receive_emits_the_muxed_id_in_the_transfer_and_one_arrival() {
         amount: 10_000_000,
     };
     assert_eq!(receiver_events, [arrival.to_xdr(&f.env, &f.receiver)]);
-    assert_eq!(arrival.topics(&f.env).len(), 2);
+    assert_eq!(
+        arrival.topics(&f.env),
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "arrival").into_val(&f.env),
+            nonce(&f, 1).into_val(&f.env)
+        ]
+    );
 }
 
 #[test]
@@ -381,6 +394,7 @@ fn nonce(f: &Fixture, last: u8) -> BytesN<32> {
 #[test]
 fn receive_stores_the_arrival_under_its_domain_and_nonce() {
     let f = Fixture::new();
+    f.env.ledger().set_sequence_number(7);
     f.receive(&Message::new(&f, 10_000_000, &42u64.to_be_bytes()))
         .unwrap();
     assert_eq!(
@@ -390,9 +404,21 @@ fn receive_stores_the_arrival_under_its_domain_and_nonce() {
             amount: 10_000_000,
             burner: BytesN::from_array(&f.env, &BURNER),
             customer_id: Some(42),
-            ledger: f.env.ledger().sequence(),
+            ledger: 7,
         })
     );
+}
+
+#[test]
+fn a_fast_transfer_books_what_was_minted_after_the_fee() {
+    let f = Fixture::new();
+    let mut message = Message::new(&f, 1_000, &42u64.to_be_bytes());
+    message.fee = 3;
+    f.receive(&message).unwrap();
+    assert_eq!(f.balance(&f.treasury), 997);
+    assert_eq!(f.balance(&f.receiver), 0);
+    assert_eq!(f.client().arrival(&6, &nonce(&f, 1)).unwrap().amount, 997);
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 997);
 }
 
 #[test]
@@ -523,9 +549,21 @@ fn sweep_sends_the_whole_balance_to_the_plain_treasury() {
     f.fund(9);
     f.client().sweep();
     let events = f.events_of(&f.receiver);
+    let usdc_events = f.events_of(&f.usdc);
     assert_eq!(f.balance(&f.receiver), 0);
     assert_eq!(f.balance(&f.treasury), 9);
     assert_eq!(events, [Swept { amount: 9 }.to_xdr(&f.env, &f.receiver)]);
+    let transfer = PlainTransfer {
+        from: f.receiver.clone(),
+        to: f.treasury.clone(),
+        asset: soroban_sdk::String::from_str(&f.env, TEST_ASSET),
+        amount: 9,
+    };
+    assert!(
+        usdc_events
+            .events()
+            .contains(&transfer.to_xdr(&f.env, &f.usdc))
+    );
 }
 
 #[test]
@@ -679,6 +717,7 @@ fn pay_refuses_a_customer_the_treasury_did_not_issue() {
 #[test]
 fn pay_stores_the_payment_under_domain_27_and_reports_it_to_the_treasury() {
     let f = Fixture::new();
+    f.env.ledger().set_sequence_number(7);
     let payer = paying(&f, 500);
     f.client().pay(&payer, &ISSUED, &300);
     let receiver_events = f.events_of(&f.receiver);
@@ -690,7 +729,7 @@ fn pay_stores_the_payment_under_domain_27_and_reports_it_to_the_treasury() {
             amount: 300,
             burner: BytesN::from_array(&f.env, &hash(&payer)),
             customer_id: Some(ISSUED),
-            ledger: f.env.ledger().sequence(),
+            ledger: 7,
         }
     );
     assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 300);
@@ -742,4 +781,8 @@ fn pay_nonces_never_repeat() {
     }
     assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 3)), None);
     assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 300);
+    let ttl = f
+        .env
+        .as_contract(&f.receiver, || f.env.storage().instance().get_ttl());
+    assert_eq!(ttl, f.env.storage().max_ttl());
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
@@ -45,6 +46,15 @@ function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
 }
 
 describe('deploy', () => {
+  it('records a Test mode pair that shares no contract and no approver with the main pair', () => {
+    const main = parseDeployments(readFileSync('data/deployments.json', 'utf8'));
+    const { sandbox } = main;
+    if (sandbox === undefined) throw new Error('The record has no Test mode pair.');
+    expect(sandbox.treasury.id).not.toBe(main.treasury.id);
+    expect(sandbox.receiver.id).not.toBe(main.receiver.id);
+    expect([main.approver, main.deployer]).not.toContain(sandbox.approver);
+  });
+
   it('builds, deploys the treasury, then the receiver pointing at it, and records every id and hash', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     const record = deploy(
