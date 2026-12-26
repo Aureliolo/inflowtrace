@@ -3,14 +3,18 @@ import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS } from '../cctp.ts';
 import { formatUsdc, UNIT } from '../recovery/usdc.ts';
 import {
+  asksForMemo,
   assetOf,
   depositOf,
+  listingOf,
   memoOf,
   NETWORKS,
   PAYMENT_TYPES,
+  usdcLine,
   type AccountRecord,
   type horizon,
   type HorizonIo,
+  type Listing,
   type Network,
   type Operation as HorizonOperation,
   type Payment,
@@ -48,11 +52,6 @@ export type SendBack =
       readonly ask: boolean;
       readonly deposit?: Payment;
     };
-
-interface Listing {
-  name: string;
-  tags?: string[];
-}
 
 const utc = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
@@ -113,12 +112,10 @@ function listedText({ name, tags = [] }: Listing): string {
   return `StellarExpert lists the sender as ${printable(name)}. Its customers may share that account.${memo}`;
 }
 
-function canReceive({ balances }: AccountRecord, { asset, amount }: Payment, network: Network): boolean {
+function canReceive(sender: AccountRecord, { asset, amount }: Payment, network: Network): boolean {
   if (asset === 'XLM') return true;
-  const line = balances.find((b) => b.asset_code === 'USDC' && b.asset_issuer === network.usdcIssuer);
-  if (line?.limit === undefined || line.is_authorized === false) return false;
-  const units = (text: string): bigint => parseUnits(text, STELLAR_DECIMALS);
-  return units(line.limit) - units(line.balance) - units(line.buying_liabilities ?? '0') >= amount;
+  const line = usdcLine(sender, network);
+  return line?.authorized === true && line.room >= amount;
 }
 
 function refusal(code: Refusal, text: string, deposit?: Payment, link?: string): SendBack {
@@ -159,12 +156,7 @@ export async function checkSendBack(
     let listing: Listing | undefined;
     if ('directory' in network) {
       service = 'StellarExpert';
-      const response = await io.fetch(network.directory + deposit.sender, { method: 'GET', headers: {} });
-      if (response.status !== 404) {
-        const body = response.ok ? ((await response.json()) as Listing | null) : null;
-        if (body === null) throw new Error('StellarExpert did not answer.');
-        listing = body;
-      }
+      listing = await listingOf(io.fetch, network.directory, deposit.sender);
       service = 'Horizon';
     }
     const recent = (await ledger.recent(deposit.sender)) ?? [];
@@ -193,8 +185,7 @@ export async function checkSendBack(
       return refuse('muxed', `The sender paid from ${muxed}, one customer of a shared account.`, `account/${muxed}`);
     if (sender === undefined) return refuse('closed', "The sender's account no longer exists.");
     if (listing !== undefined) return refuse('listed', listedText(listing));
-    if (sender.data['config.memo_required'] === btoa('1'))
-      return refuse('flag', "The sender's account needs a memo, and we do not know which one.");
+    if (asksForMemo(sender)) return refuse('flag', "The sender's account needs a memo, and we do not know which one.");
     const shared = sharedText(payments, recent, deposit.sender, owner);
     if (shared !== undefined) return refuse('shared', shared);
     if (!canReceive(sender, deposit, network))
