@@ -1,6 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } from '../burn/chains.ts';
-import { choiceOf, json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
+import {
+  choiceText,
+  json,
+  newestApproval,
+  parseApprovals,
+  parseApprovers,
+  parseDecision,
+} from '../recovery/approve.ts';
 import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatExact } from '../recovery/format.ts';
@@ -131,11 +138,11 @@ export function loadApproved(
         values.stray,
       ) ?? [],
   );
-  const other = latest.find((d) => choiceOf(d) !== choiceOf(decision));
+  const other = latest.find((d) => choiceText(d) !== choiceText(decision));
   const clash =
     other === undefined
       ? undefined
-      : `${decision.decidedBy} chose ${choiceOf(decision)}, ${other.decidedBy} chose ${choiceOf(other)}. One of them must approve again with --replace.`;
+      : `${decision.decidedBy} chose ${choiceText(decision)}, ${other.decidedBy} chose ${choiceText(other)}. One of them must approve again with --replace.`;
   const invalid = (d: Decision): string | undefined => refusalOf(d, approvers, kind) ?? depositRefusal(d, deposits);
   const damaged = latest.find((d) => (d === decision || d === other) && !verify(d, d.decidedBy));
   const refusal = (damaged === undefined ? clash : refusalOf(damaged, approvers, kind)) ?? invalid(decision) ?? loop;
@@ -286,7 +293,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
     if (
       earlier !== undefined &&
       (!verify(earlier.approval, earlier.approval.decidedBy) ||
-        choiceOf(earlier.approval) !== choiceOf(decision) ||
+        choiceText(earlier.approval) !== choiceText(decision) ||
         earlier.approval.amount !== decision.amount)
     )
       return {
