@@ -125,7 +125,9 @@ describe('the refund legs on a settled sandbox card', () => {
 
   it('notes a foreign or unreadable arrival beside the card, and nothing while it is on its way', () => {
     const item = done(leg);
-    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain('did not complete it');
+    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain(
+      'was not delivered, because its details do not match',
+    );
     expect(legNote(item, { ...leg, unavailable: true }, leg.sentAt)).toContain('could not be read');
     expect(legNote(item, leg, leg.sentAt)).toBe('');
     expect(legNote(item, { ...leg, answer: { kind: 'received' } }, leg.sentAt)).toBe('');
