@@ -60,6 +60,10 @@ npm run mutants
 
 It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 67 changes in the receiver and 97 in the treasury. None survived and none timed out. 24 did not compile.
 
+### Verify the docs on chain
+
+`npm run verify` checks every transaction that `README.md` and `docs/*.md` link. It needs no key and sends nothing. Each one is looked up on Horizon or a public EVM RPC and must have succeeded. A link under a heading or in a table row that speaks of refused attacks must have failed instead. It also checks that each contract of the current main and Test mode pairs in `data/deployments.json` is on testnet with the recorded wasm hash. It prints one line each and exits 0 only when all are confirmed. A node that does not answer is reported as unread, not as failed.
+
 ### Attack check
 
 `npm run attack` needs no secret and submits nothing. The post-quantum attacks need an open unmatched deposit in Test mode. If there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
