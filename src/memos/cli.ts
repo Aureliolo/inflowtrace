@@ -6,7 +6,8 @@ import { messageOf, type CliResult } from '../result.ts';
 import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
-import { ownerOfDeposit } from './rows.ts';
+import { digitsText, oddMemos, STROOP, type OddMemo } from './odd.ts';
+import { ownerOfDeposit, readSender, type SenderRead } from './rows.ts';
 import {
   checkSendBack,
   fieldsOf,
@@ -131,6 +132,46 @@ function listText(rows: readonly Row[], from: string, to: string): string {
   ].join('\n');
 }
 
+type OddRow = OddMemo & { account: string };
+
+function ownerText({ usual, digits, oneTypo }: OddMemo): string {
+  if (usual === undefined) return 'no owner named: ask the sender';
+  const seen =
+    digits === undefined
+      ? `in the deposits read, this sender's only number was ${usual}`
+      : `this sender's only ${String(digits.usual)} digit number before was ${usual}${oneTypo ? ', one typo away' : ''}`;
+  return `possible owner: ${seen}. A person confirms.`;
+}
+
+function oddText(rows: readonly OddRow[], from: string, to: string): string[] {
+  if (rows.length === 0) return [];
+  const lines = rows.map((row) => {
+    const { account, deposit, digits } = row;
+    const why = digits
+      ? `has ${digitsText(digits.has)}, almost every number here has ${String(digits.usual)}`
+      : 'is not a number';
+    return (
+      `${deposit.time}  ${formatUsdc(deposit.amount)} ${deposit.asset}  from ${short(deposit.sender)} to ${short(account)}\n` +
+      `  memo that does not fit: ${printable(JSON.stringify(deposit.memo))} ${why}\n` +
+      `  ${ownerText(row)}\n  transaction ${deposit.hash}`
+    );
+  });
+  const what = rows.length === 1 ? 'deposit' : 'deposits';
+  return [...lines, `${String(rows.length)} ${what} with a memo that does not fit from ${day(from)} up to ${day(to)}.`];
+}
+
+async function oddRowsOf(
+  ledger: ReturnType<typeof horizon>,
+  account: string,
+  deposits: readonly Payment[],
+): Promise<OddRow[]> {
+  const sentBy = new Map<bigint, SenderRead>();
+  for (const { deposit, digits } of oddMemos(deposits) ?? []) {
+    if (digits) sentBy.set(deposit.token, await readSender(ledger, account, deposit, STROOP));
+  }
+  return (oddMemos(deposits, sentBy) ?? []).map((row) => ({ account, ...row }));
+}
+
 function tallyText(name: string, tally: Tally): string {
   const { likely, possible, lastMemo, refundEverything } = tally;
   const pair = ({ right, wrong }: { right: number; wrong: number }): string =>
@@ -152,6 +193,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   const ledger = horizon(network, json ? { ...io, say: () => undefined } : io);
   const cursor = await ledger.cursorAt(to);
   const rows: Row[] = [];
+  const odd: OddRow[] = [];
   const tallies: (Tally & { account: string })[] = [];
   for (const account of accounts) {
     const all = await ledger.deposits(account, account, { cursor, since: from });
@@ -164,6 +206,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     for (const deposit of deposits.filter((d) => d.memo === null)) {
       rows.push({ account, deposit, ...(await ownerOfDeposit(ledger, account, from, deposits, deposit)) });
     }
+    odd.push(...(await oddRowsOf(ledger, account, deposits)));
   }
   if (checkFrom !== undefined) {
     const sum = total(tallies);
@@ -174,7 +217,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
       tallyText('Total', sum),
     ].join('\n');
   }
-  if (!json) return listText(rows, from, to);
+  if (!json) return [listText(rows, from, to), ...oddText(odd, from, to)].join('\n');
   const deposits = rows.map(({ account, deposit, ...owner }) => ({
     account,
     time: deposit.time,
@@ -184,7 +227,20 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     ...owner,
     transaction: deposit.hash,
   }));
-  return printable(JSON.stringify({ from, to, deposits }, null, 2));
+  const memos = odd.map(({ account, deposit, usual, digits, oneTypo }) => ({
+    account,
+    time: deposit.time,
+    amount: formatUsdc(deposit.amount),
+    asset: deposit.asset,
+    sender: deposit.sender,
+    memo: deposit.memo,
+    digits: digits?.has,
+    usualDigits: digits?.usual,
+    possibleOwner: usual,
+    oneTypo,
+    transaction: deposit.hash,
+  }));
+  return printable(JSON.stringify({ from, to, deposits, oddMemos: memos }, null, 2));
 }
 
 function sendBackJson(result: SendBack, network: Network): string {
