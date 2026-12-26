@@ -17,7 +17,7 @@ import {
   unsignedOf,
   type SendBack,
 } from './send-back.ts';
-import { checkWithdrawal, paymentOf, type Withdrawal, type WithdrawalResult } from './withdrawal.ts';
+import { checkWithdrawal, isBlankMemo, paymentOf, type Withdrawal } from './withdrawal.ts';
 
 export const MEMOS_USAGE =
   'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>], or inflowtrace memos --before-sending <address> [--memo <memo>] [--asset USDC|XLM] [--amount <n>] [--testnet] [--json]';
@@ -232,18 +232,30 @@ async function sendBackResult(account: string, hash: string, asked: Request, io:
   };
 }
 
-function withdrawalText({ ok, refusals, warnings }: WithdrawalResult): string {
+function passText({ address, memo = '', asset }: Withdrawal, network: Before['network']): string {
+  const numbered = StrKey.isValidMed25519PublicKey(address) || !isBlankMemo(memo);
   return [
-    ok ? 'Clear: no reason found to hold this payment.' : 'Refused: do not send this payment.',
-    ...refusals.map(({ code, text }) => `- ${code}: ${text}`),
-    ...warnings.map(({ code, text }) => `- warning ${code}: ${text}`),
-  ].join('\n');
+    'Clear on these checks only.',
+    asset === 'XLM' ? 'The account exists.' : 'The account exists and its USDC trustline can take the payment.',
+    numbered
+      ? 'Whether the memo or the number in the address is the right one was not checked.'
+      : 'The account does not ask for a memo on chain.',
+    network === 'testnet'
+      ? 'StellarExpert lists mainnet accounts only, so it was not asked.'
+      : `StellarExpert does not mark it unsafe${numbered ? '' : ' or list it as needing a memo or holding money for others'}. It does not list every exchange.`,
+  ].join(' ');
 }
 
 async function beforeSending({ before, network, json }: Before, { fetch, sleep }: HorizonIo): Promise<CliResult> {
   try {
     const result = await checkWithdrawal(before, { network, fetch, sleep });
-    const out = json ? printable(JSON.stringify(result, null, 2)) : withdrawalText(result);
+    const notes = [
+      ...result.refusals.map((r) => `- ${r.code}: ${r.text}`),
+      ...result.warnings.map((w) => `- warning ${w.code}: ${w.text}`),
+    ];
+    const heading = result.ok ? 'Not refused, but check this first.' : 'Refused: do not send this payment.';
+    const text = result.ok && notes.length === 0 ? passText(before, network) : [heading, ...notes].join('\n');
+    const out = json ? printable(JSON.stringify(result, null, 2)) : text;
     return { code: result.ok ? 0 : 1, out };
   } catch (error) {
     const reason = messageOf(error).replaceAll(/\s+/g, ' ');

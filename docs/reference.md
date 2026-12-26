@@ -31,15 +31,15 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
+
+The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address`, `deploy-factory`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
+
 ### Memo output as JSON
 
 `memos <address> --json` prints `{ from, to, deposits: [{ account, time, amount, asset, sender, answer, owner?, earlier, memos, historyCutOffAt?, transaction }] }`. `answer` is `likely`, `possible`, `shared`, `unknown` or `unnamed`. `owner` is the memo. `from`, `to` and `time` are UTC ISO strings, and `to` is not included in the window. Amounts are decimal strings.
 
 With `--check-from` it prints `{ from, to, checkFrom, accounts, total }`.
-
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
-
-The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address`, `deploy-factory`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
 
 ### Live use
 
@@ -152,21 +152,23 @@ try {
 }
 ```
 
-The result is `{ ok, refusals: [{ code, text }], warnings: [{ code, text }] }`, and `--json` prints the same. Pass `{ network: 'testnet' }` as a second argument to read testnet. A failed read throws. So does an asset other than USDC or XLM, or an amount that is not a plain decimal. A memo is read as text. Pass `memoType: 'id'` to check it as a number.
+The result is `{ ok, refusals: [{ code, text }], warnings: [{ code, text }] }`, and `--json` prints the same. Pass `{ network: 'testnet' }` as a second argument to read testnet. A failed read throws. So does an asset other than USDC or XLM, an amount that is zero or not a plain decimal, a memo that is not a string and a `memoType` other than `text` or `id`. A null memo, or one with no visible character, is no memo. A memo is read as text. Pass `memoType: 'id'` to check it as a number.
 
 | Code | Why the payment is held |
 | --- | --- |
 | `MEMO_REQUIRED` | No memo was given, and the account sets `config.memo_required` or the directory tags it `memo-required`. |
 | `MEMO_WITH_MUXED_ADDRESS` | An M address already carries a customer number, and a memo was given too. |
-| `BAD_MEMO` | A text memo over 28 bytes, or an id that is not a whole number that fits in 64 bits. |
+| `BAD_MEMO` | A text memo over 28 bytes or with a space or line break at either end, or an id that is not a whole number that fits in 64 bits. |
 | `BAD_ADDRESS` | Not a Stellar address. |
-| `CONTRACT_ADDRESS` | A C or W address. A payment cannot reach it, and nothing about it was checked. |
+| `CONTRACT_ADDRESS` | A C or W address. A payment operation cannot reach a contract. Only a token contract transfer can, and this check does not cover such a transfer. |
+| `LISTED_AS_UNSAFE` | The directory tags the address `malicious` or `unsafe`, with or without a memo. |
+| `POOLED_WITHOUT_MEMO` | No memo was given, and the directory tags the address `exchange`, `custodian`, `anchor` or `wallet`. |
 | `ACCOUNT_MISSING` | The account does not exist. |
 | `TRUSTLINE_MISSING` | The account has no trustline to Circle's USDC. |
 | `TRUSTLINE_NOT_AUTHORIZED` | The USDC trustline is not authorized. |
-| `TRUSTLINE_LIMIT_TOO_LOW` | The amount is above what the trustline can still take. |
+| `TRUSTLINE_LIMIT_TOO_LOW` | The trustline can take nothing more, or less than the amount. |
 
-The one warning, `EXCHANGE_WITHOUT_MEMO_TAG`, means the directory lists the address as an exchange without the `memo-required` tag, and no memo was given. A pass does not prove that the address is the right one.
+The one warning, `MUXED_ADDRESS_MAY_BE_UNSUPPORTED`, means an M address of an account that needs a memo or that the directory lists as pooled. The exchange may not support M addresses, so ask the recipient. It does not refuse the payment, and the command prints it in place of "Clear". A pass covers only the checks above. It does not prove that the address, the memo or the number in an M address is the right one. The directory does not list every exchange, and testnet asks no directory.
 
 ## Check a refund
 
@@ -174,7 +176,7 @@ For one deposit that arrived with no memo, the Missing memos page and `inflowtra
 
 `--json` prints `{ ok, code, text, ask, deposit }`. `deposit` is `{ time, amount, asset, sender, transaction }` with `amount` as a decimal string, or `null` when none was read. `code` says why. It is `pass` on a pass. `busy` and `unread` mean try again. Every other code is a refusal. `ask` is true when a question to the sender could settle it. On testnet the unsigned transaction is in the text output only.
 
-The package exports the same check as `checkSendBack({ account, hash }, { network })` from `inflowtrace/memos`.
+The package exports the same check as `checkSendBack({ account, hash }, { network })` from `inflowtrace/memos`. It returns `deposit.amount` as a `bigint` in units of 0.0000001 and no `code` on a pass, so `JSON.stringify` on its result throws when a deposit was read.
 
 - **S1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
 - **S2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.

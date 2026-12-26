@@ -21,6 +21,8 @@ export interface CheckOptions extends NetIo {
 export type WithdrawalCode =
   | 'BAD_ADDRESS'
   | 'CONTRACT_ADDRESS'
+  | 'LISTED_AS_UNSAFE'
+  | 'POOLED_WITHOUT_MEMO'
   | 'BAD_MEMO'
   | 'MEMO_WITH_MUXED_ADDRESS'
   | 'MEMO_REQUIRED'
@@ -37,20 +39,32 @@ interface Finding<C extends string> {
 export interface WithdrawalResult {
   ok: boolean;
   refusals: Finding<WithdrawalCode>[];
-  warnings: Finding<'EXCHANGE_WITHOUT_MEMO_TAG'>[];
+  warnings: Finding<'MUXED_ADDRESS_MAY_BE_UNSUPPORTED'>[];
 }
 
 const AMOUNT = /^\d+(?:\.\d{1,7})?$/;
 const MEMO_BYTES = 28;
+const UNSAFE_TAGS = ['malicious', 'unsafe'];
+const POOLED_TAGS = ['exchange', 'custodian', 'anchor', 'wallet'];
 
 export const readerOf = (network: NetworkName | undefined) =>
   network === 'testnet' ? NETWORKS.testnet : NETWORKS.public;
+
+export const isBlankMemo = (memo: string): boolean => !/[^\s\p{C}]/u.test(memo);
 
 export function paymentOf(asset = 'USDC', amount?: string): 'USDC' | 'XLM' {
   if (asset !== 'USDC' && asset !== 'XLM') throw new TypeError('The asset must be USDC or XLM.');
   if (amount !== undefined && !AMOUNT.test(amount))
     throw new TypeError('The amount must be a plain decimal number with at most 7 decimals, such as 12.5.');
+  if (amount !== undefined && !/[1-9]/.test(amount)) throw new TypeError('The amount must be above zero.');
   return asset;
+}
+
+function memoOf({ memo, memoType }: { memo?: unknown; memoType?: unknown }): string | undefined {
+  if ((memoType ?? 'text') !== 'text' && memoType !== 'id') throw new TypeError('The memoType must be text or id.');
+  if (memo === undefined || memo === null) return undefined;
+  if (typeof memo !== 'string') throw new TypeError('The memo must be a string.');
+  return isBlankMemo(memo) ? undefined : memo;
 }
 
 function memoProblem(memo: string, type: Withdrawal['memoType']): string | undefined {
@@ -58,6 +72,8 @@ function memoProblem(memo: string, type: Withdrawal['memoType']): string | undef
     if (/^\d+$/.test(memo) && BigInt(memo) <= U64_MAX) return undefined;
     return `A memo of type id is a whole number from 0 to ${String(U64_MAX)}. Ask the recipient for the memo again.`;
   }
+  if (memo !== memo.trim())
+    return 'The memo has a space or a line break at its start or end. Remove it, or ask the recipient for the memo again.';
   if (new TextEncoder().encode(memo).length <= MEMO_BYTES) return undefined;
   return `A text memo holds at most ${String(MEMO_BYTES)} bytes. Ask the recipient for the memo again.`;
 }
@@ -68,12 +84,12 @@ const result = (
 ): WithdrawalResult => ({ ok: refusals.length === 0, refusals, warnings });
 
 const contractText = (kind: string): string =>
-  `This is ${kind}. A payment cannot reach it and nothing about it was checked. Ask the recipient for a G or M address.`;
+  `This is ${kind}. A payment operation cannot reach a contract. Only a token contract transfer can, and this check does not cover such a transfer. Ask the recipient for a G or M address.`;
 
 export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOptions = {}): Promise<WithdrawalResult> {
   const { address, amount, memoType } = withdrawal;
   const asset = paymentOf(withdrawal.asset, amount);
-  const memo = withdrawal.memo === '' ? undefined : withdrawal.memo;
+  const memo = memoOf(withdrawal);
   if (StrKey.isValidContract(address))
     return result([{ code: 'CONTRACT_ADDRESS', text: contractText('a contract address (C)') }]);
   if (StrKey.isValidMuxedContract(address))
@@ -113,17 +129,18 @@ export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOpti
       refuse('TRUSTLINE_MISSING', "The account has no trustline to Circle's USDC, so it cannot receive it.");
     else if (!line.authorized)
       refuse('TRUSTLINE_NOT_AUTHORIZED', "The account's USDC trustline is not authorized, so it cannot receive it.");
-    else if (amount !== undefined && parseUnits(amount, STELLAR_DECIMALS) > line.room)
+    else if (line.room <= 0n || (amount !== undefined && parseUnits(amount, STELLAR_DECIMALS) > line.room))
       refuse(
         'TRUSTLINE_LIMIT_TOO_LOW',
-        `The account can take only ${formatUsdc(line.room)} more USDC under its trustline limit.`,
+        `The account can take only ${formatUsdc(line.room > 0n ? line.room : 0n)} more USDC under its trustline limit.`,
       );
   }
   const listing = 'directory' in reader ? await listingOf(io.fetch, reader.directory, id) : undefined;
-  const warnings: WithdrawalResult['warnings'] = [];
+  const tags = listing?.tags ?? [];
+  const listed = listing ? printable(listing.name) : '';
+  if (tags.some((tag) => UNSAFE_TAGS.includes(tag)))
+    refuse('LISTED_AS_UNSAFE', `StellarExpert lists the address as ${listed} and marks it unsafe. Do not send to it.`);
   if (memo === undefined && !muxed) {
-    const tags = listing?.tags ?? [];
-    const listed = listing ? printable(listing.name) : '';
     if (asksForMemo(record))
       refuse('MEMO_REQUIRED', 'The account asks for a memo and none was given. Ask the recipient for it.');
     else if (tags.includes('memo-required'))
@@ -131,11 +148,18 @@ export async function checkWithdrawal(withdrawal: Withdrawal, options: CheckOpti
         'MEMO_REQUIRED',
         `StellarExpert lists the address as ${listed}, which needs a memo, and none was given. Ask the recipient for it.`,
       );
-    else if (tags.includes('exchange'))
-      warnings.push({
-        code: 'EXCHANGE_WITHOUT_MEMO_TAG',
-        text: `StellarExpert lists the address as ${listed}, an exchange. Exchanges often need a memo. Ask the recipient whether theirs does.`,
-      });
+    else if (tags.some((tag) => POOLED_TAGS.includes(tag)))
+      refuse(
+        'POOLED_WITHOUT_MEMO',
+        `StellarExpert lists the address as ${listed}, an account that may hold money for many people, and no memo was given. Ask the recipient for it.`,
+      );
   }
+  const warnings: WithdrawalResult['warnings'] = [];
+  const needsMemo = asksForMemo(record) || tags.includes('memo-required');
+  if (muxed && (needsMemo || tags.some((tag) => POOLED_TAGS.includes(tag))))
+    warnings.push({
+      code: 'MUXED_ADDRESS_MAY_BE_UNSUPPORTED',
+      text: 'The recipient may not support M addresses. Ask the recipient before you send.',
+    });
   return result(refusals, warnings);
 }
