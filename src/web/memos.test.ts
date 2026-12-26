@@ -127,7 +127,11 @@ async function withDeposit(directory = { status: 404, body: {} as object }, earl
   vi.setSystemTime('2026-12-22T15:00:00Z');
   const page = mount();
   await page.shows('Done. 0 deposits read');
-  const fake = fakeWorld({ directory, sent: [{ tx: HASH, to: POOLED }, ...earlier], accounts: { [DEPOSITOR]: record() } });
+  const fake = fakeWorld({
+    directory,
+    sent: [{ tx: HASH, to: POOLED }, ...earlier],
+    accounts: { [DEPOSITOR]: record() },
+  });
   vi.stubGlobal('fetch', async (url: string) => {
     const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
     return Response.json(await response.json(), { status: response.status });

@@ -256,7 +256,9 @@ describe('memos --send-back', () => {
   });
 
   it('suggests crediting on four earlier memos, not on one', async () => {
-    const paid = (times: number) => ({ sent: [DEPOSIT, ...Array.from({ length: times }, () => ({ memo: '7', day: 10 }))] });
+    const paid = (times: number) => ({
+      sent: [DEPOSIT, ...Array.from({ length: times }, () => ({ memo: '7', day: 10 }))],
+    });
     expect((await run([], paid(1))).out).not.toContain('Crediting');
     expect((await run([], paid(4))).out).toContain('The sender used memo "7" before. Crediting');
   });
