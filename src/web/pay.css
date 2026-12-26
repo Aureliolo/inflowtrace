@@ -219,16 +219,17 @@
 
 .co .nets {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
   gap: var(--s2);
 }
 
 .co .nets button {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 6px 12px;
+  padding: 6px 8px;
   border: 1px solid var(--border-2);
   border-radius: var(--r);
   background: var(--surface);
@@ -236,6 +237,7 @@
   font: 600 var(--t-sm) var(--f);
   line-height: 1.2;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -258,12 +260,6 @@
   width: 20px;
   height: 20px;
   flex: none;
-}
-
-@media (width <= 480px) {
-  .co .nets {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .co .pane {
@@ -1130,8 +1126,11 @@
 }
 
 .co .nets button .ic {
-  margin-left: auto;
-  flex: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
   color: var(--accent);
 }
 

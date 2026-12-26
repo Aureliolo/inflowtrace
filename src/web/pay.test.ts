@@ -305,9 +305,11 @@ describe('pay page wallet request', () => {
     const page = await boot();
     await page.wait(0);
     expect(page.page()).toContain(
-      '<dt>Transfer fee</dt><dd>Up to 0.002 USDC (the limit, the network did not answer)</dd>',
+      '<dt>Transfer fee</dt><dd>Up to 0.002 USDC (the maximum, the current rate could not be read)</dd>',
     );
-    expect(page.page()).toContain('Up to 0.002 USDC fee (the limit, the network did not answer), under 5 min');
+    expect(page.page()).toContain(
+      'Up to 0.002 USDC fee (the maximum, the current rate could not be read), under 5 min',
+    );
     expect(page.page()).not.toContain('Calculating');
   });
 
