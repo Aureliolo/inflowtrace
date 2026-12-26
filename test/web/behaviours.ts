@@ -63,7 +63,7 @@ const searchedPickAndArrival = async (run: TestRun): Promise<void> => {
   const page = await testModePage(run, () => (arrived ? opened : opened.slice(1)));
   await page.goto(base + '#sandbox');
   const card = page.locator('#sandbox-card');
-  await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().click();
+  await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().press('Space');
   await card.locator('[data-f="q"]').fill('a');
   await page.keyboard.press('ArrowDown');
   const id = await card.locator('[role="option"][aria-selected="true"]').getAttribute('data-c');
@@ -96,7 +96,7 @@ const phoneNetworkFocus = async (run: TestRun): Promise<void> => {
     page.locator(`.netd:not([open]):has([data-net="${network}"][aria-pressed="true"])`),
     'pay: picking a network on a phone does not fold the picker.',
   );
-  if (!(await summary.evaluate((s) => s === document.activeElement)))
+  if (!(await page.evaluate(() => document.activeElement?.matches('.netd summary') === true)))
     problems.push('pay: picking a network on a phone loses the keyboard focus.');
   await page.close();
 };
@@ -111,7 +111,7 @@ const refundKeptAfterReload = async (run: TestRun): Promise<void> => {
   const refund = card.locator('input[value="refund"]');
   const approve = card.locator('[data-a="approve"]:not([aria-disabled="true"])', { hasText: 'Approve refund' });
   await card.locator('[data-a="approve"]').waitFor();
-  if ((await refund.count()) > 0) await refund.check();
+  if ((await refund.count()) > 0) await refund.press('Space');
   await approve.click();
   await page.waitForFunction(
     (hash) => (sessionStorage.getItem('inflowtrace.test-facts') ?? '').includes(hash),
@@ -174,7 +174,7 @@ const doubleTapAndNarrowPages = async (run: TestRun): Promise<void> => {
   await page.goto(base + '#sandbox');
   const card = page.locator('#sandbox-card');
   await card.locator('[data-f="amount"]', { hasText: '2.00' }).waitFor({ timeout: 60_000 });
-  await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().click();
+  await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().press('Space');
   await card.locator('[role="option"][data-c="7"]').click();
   await card.locator('[data-a="approve"]:not([aria-disabled="true"])', { hasText: 'Approve credit' }).dblclick();
   await seen(run, card.getByText('1 of 2 approvals').first(), 'desk: a first approval does not show 1 of 2 approvals.');
@@ -243,12 +243,17 @@ const narrowTooltips = async (run: TestRun): Promise<void> => {
 };
 
 export const behaviours = async (run: TestRun): Promise<void> => {
-  await moreMenu(run);
-  await searchedPickAndArrival(run);
-  await phoneNetworkFocus(run);
-  await refundKeptAfterReload(run);
-  await travellingPaymentAfterReload(run);
-  await doubleTapAndNarrowPages(run);
-  await searchExportAndHome(run);
-  await narrowTooltips(run);
+  for (const journey of [
+    moreMenu,
+    searchedPickAndArrival,
+    phoneNetworkFocus,
+    refundKeptAfterReload,
+    travellingPaymentAfterReload,
+    doubleTapAndNarrowPages,
+    searchExportAndHome,
+    narrowTooltips,
+  ])
+    await journey(run).catch((error: unknown) => {
+      run.problems.push(`${journey.name}: ${error instanceof Error ? error.message : String(error)}`);
+    });
 };
