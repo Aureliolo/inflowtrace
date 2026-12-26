@@ -308,7 +308,7 @@ describe('a withdrawal with inputs of the wrong type', () => {
   ])('names what is wrong in %j %j and reads nothing', async (asked, options, message) => {
     const { urls, options: io } = net({});
     const withdrawal = { address: binance.address, ...asked } as unknown as Withdrawal;
-    await expect(checkWithdrawal(withdrawal, { ...io, ...(options as object) })).rejects.toThrow(message);
+    await expect(checkWithdrawal(withdrawal, { ...io, ...options })).rejects.toThrow(message);
     expect(urls).toEqual([]);
   });
 });

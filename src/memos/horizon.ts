@@ -59,7 +59,30 @@ export interface Payment {
   readonly hash: string;
 }
 
-export interface Operation {
+export interface Unchecked {
+  readonly kind: 'otherAsset' | 'under1' | 'contract' | 'hashOrReturnMemo';
+  readonly time: string;
+  readonly sender: string | undefined;
+  readonly amount: bigint;
+  readonly asset: string;
+  readonly issuer: string | undefined;
+  readonly hash: string;
+}
+
+interface Asset {
+  asset_type?: string;
+  asset_code?: string;
+  asset_issuer?: string;
+}
+
+interface Change extends Asset {
+  from?: string;
+  to?: string;
+  amount: string;
+  destination_muxed_id?: string;
+}
+
+export interface Operation extends Asset {
   paging_token: string;
   type: string;
   transaction_successful: boolean;
@@ -73,9 +96,7 @@ export interface Operation {
   from_muxed?: string;
   to_muxed?: string;
   amount?: string;
-  asset_type?: string;
-  asset_code?: string;
-  asset_issuer?: string;
+  asset_balance_changes?: Change[] | null;
   transaction: { memo_type: string; memo?: string };
 }
 
@@ -99,7 +120,7 @@ const FEW_PAGES = 3;
 const PROGRESS_EVERY = 5;
 export const PAYMENT_TYPES = new Set(['payment', 'path_payment_strict_send', 'path_payment_strict_receive']);
 
-export function assetOf(op: Operation, network: Network): Payment['asset'] | undefined {
+export function assetOf(op: Asset, network: Network): Payment['asset'] | undefined {
   if (op.asset_type === 'native') return 'XLM';
   return op.asset_code === 'USDC' && op.asset_issuer === network.usdcIssuer ? 'USDC' : undefined;
 }
@@ -133,6 +154,50 @@ export function depositOf(op: Operation, account: string, network: Network, leas
   };
 }
 
+function uncheckedOf(op: Operation, account: string, network: Network): Unchecked[] {
+  if (!op.transaction_successful) return [];
+  const contract = op.type === 'invoke_host_function';
+  let moved: readonly Change[] = [];
+  if (contract) moved = (op.asset_balance_changes ?? []).filter((change) => change.destination_muxed_id === undefined);
+  else if (PAYMENT_TYPES.has(op.type) && op.to_muxed === undefined && op.amount !== undefined)
+    moved = [{ ...op, amount: op.amount }];
+  const { memo_type: type } = op.transaction;
+  const hashed = type === 'hash' || type === 'return';
+  if (!hashed && memoOf(op) !== null) return [];
+  return moved.flatMap((change) => {
+    if (change.to !== account || change.from === account) return [];
+    const known = assetOf(change, network);
+    const amount = parseUnits(change.amount, STELLAR_DECIMALS);
+    let kind: Unchecked['kind'];
+    if (hashed) kind = 'hashOrReturnMemo';
+    else if (contract) kind = 'contract';
+    else if (known === undefined) kind = 'otherAsset';
+    else if (amount < UNIT) kind = 'under1';
+    else return [];
+    return {
+      kind,
+      time: op.created_at,
+      sender: change.from,
+      amount,
+      asset: known ?? change.asset_code ?? '',
+      issuer: known === undefined ? change.asset_issuer : undefined,
+      hash: op.transaction_hash,
+    };
+  });
+}
+
+export const beforeHistory = (from: string | undefined): string =>
+  `Horizon keeps payments only ${from === undefined ? 'for a limited time' : `from ${from}`}, so this window cannot be read.`;
+
+export class BeforeHistory extends RangeError {
+  readonly from: string | undefined;
+
+  constructor(from: string | undefined) {
+    super(beforeHistory(from));
+    this.from = from;
+  }
+}
+
 export function horizon(
   network: Network,
   io: HorizonIo,
@@ -140,7 +205,7 @@ export function horizon(
 ) {
   let asked = Number.NEGATIVE_INFINITY;
 
-  async function get(path: string): Promise<unknown> {
+  async function get(path: string, gone?: () => Promise<never>): Promise<unknown> {
     for (let attempt = 0; ; attempt += 1) {
       const pause = asked + paceMs - io.now().getTime();
       if (pause > 0) await io.sleep(pause);
@@ -149,6 +214,7 @@ export function horizon(
       try {
         const response = await io.fetch(network.url + path, { method: 'GET', headers: {} });
         if (response.ok) return await response.json();
+        if (response.status === 410 && gone) return await gone();
         if (response.status === 404 || response.status === 410) return undefined;
         if (response.status !== 429 && response.status < 500)
           throw new RangeError(`Horizon answered ${String(response.status)} to ${path}.`);
@@ -162,6 +228,16 @@ export function horizon(
         throw new Error(`Horizon gave no answer after ${String(attempt + 1)} tries, ${failure}. Try again later.`);
       await io.sleep(wait);
     }
+  }
+
+  async function historyStart(): Promise<string | undefined> {
+    const first = (await get('/ledgers?order=asc&limit=1')) as
+      { _embedded: { records: { closed_at?: string }[] } } | undefined;
+    return first?._embedded.records[0]?.closed_at;
+  }
+
+  async function unreadable(): Promise<never> {
+    throw new BeforeHistory(await historyStart());
   }
 
   async function cursorAt(time: string): Promise<bigint | undefined> {
@@ -187,24 +263,28 @@ export function horizon(
     { cursor, since = '', maxPages = Number.POSITIVE_INFINITY, onPage, least }: ReadOptions,
   ): Promise<Read | undefined> {
     const found: Payment[] = [];
+    const left: Unchecked[] = [];
     let next = cursor;
     let oldest: Operation | undefined;
     for (let page = 1; page <= maxPages; page += 1) {
       const body = (await get(
         `/accounts/${of}/payments?order=desc&limit=${String(PAGE)}&join=transactions` +
           (next === undefined ? '' : `&cursor=${String(next)}`),
+        of === to ? unreadable : undefined,
       )) as { _embedded: { records: Operation[] } } | undefined;
       if (body === undefined) return undefined;
       const { records } = body._embedded;
       const before = found.length;
+      const leftBefore = left.length;
       for (const op of records) {
         if (op.created_at < since) break;
         const deposit = depositOf(op, to, network, least);
         if (deposit) found.push(deposit);
+        else left.push(...uncheckedOf(op, to, network));
       }
       const last = records.at(-1);
       oldest = last ?? oldest;
-      onPage?.(found.slice(before).reverse(), oldest?.created_at);
+      onPage?.(found.slice(before).reverse(), oldest?.created_at, left.slice(leftBefore));
       if (records.length < PAGE || last === undefined || last.created_at < since) break;
       next = BigInt(last.paging_token);
       if (page > FEW_PAGES && page % PROGRESS_EVERY === 0)
@@ -212,7 +292,7 @@ export function horizon(
     }
     // Horizon keeps about a year, so pages that run out may stop short of the account's start.
     const opened = oldest?.type === 'create_account' && oldest.account === of;
-    return { payments: found.reverse(), opened, oldestAt: oldest?.created_at };
+    return { payments: found.reverse(), left, opened, oldestAt: oldest?.created_at };
   }
 
   async function records(path: string): Promise<Operation[] | undefined> {
@@ -227,7 +307,7 @@ export function horizon(
   const paymentsIn = (hash: string): Promise<Operation[] | undefined> =>
     records(`/transactions/${hash}/payments?limit=${String(PAGE)}&join=transactions`);
 
-  return { cursorAt, deposits, account, recent, paymentsIn };
+  return { historyStart, cursorAt, deposits, account, recent, paymentsIn };
 }
 
 export function netLedger(network: Network, { fetch: fetchFn = netFetch, sleep }: NetIo = {}) {
@@ -263,11 +343,12 @@ interface ReadOptions {
   since?: string;
   maxPages?: number;
   least?: bigint;
-  onPage?: (payments: Payment[], oldestAt: string | undefined) => void;
+  onPage?: (payments: Payment[], oldestAt: string | undefined, left: Unchecked[]) => void;
 }
 
 interface Read {
   payments: Payment[];
+  left: Unchecked[];
   opened: boolean;
   oldestAt: string | undefined;
 }
