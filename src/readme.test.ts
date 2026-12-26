@@ -142,7 +142,7 @@ describe('approval limits', () => {
 
 describe('attack check claims', () => {
   it('names Rust tests that exist for what the live check cannot show', () => {
-    const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
+    const paragraph = reference.split('\n').find((line) => line.startsWith('`npm run attack`')) ?? '';
     const tests = read('../contracts/treasury/src/test/pq.rs');
     for (const name of [
       'a_listed_post_quantum_key_refunds_with_a_signature',
@@ -157,7 +157,7 @@ describe('attack check claims', () => {
 
 describe('attack check advice', () => {
   it('says how to make a Test mode deposit when none is open', () => {
-    const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
+    const paragraph = reference.split('\n').find((line) => line.startsWith('`npm run attack`')) ?? '';
     expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.paradisia.ch');
     expect(paragraph).not.toContain('few minutes');
   });

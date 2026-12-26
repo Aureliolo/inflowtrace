@@ -151,7 +151,7 @@ Two refunds of the first deposit were prepared a few seconds apart and both were
 
 ## Keep the contracts alive
 
-Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of the current, the previous and the current Test mode receivers and treasuries in `data/deployments.json` by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It leaves out replaced Test mode pairs under `sandbox.history`. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them. The receiver's own instance lifetime is extended only by `pay`, so without this script an operator extends it with `stellar contract extend`.
+Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of the current main pair, every earlier main pair and the current Test mode pair in `data/deployments.json` by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It leaves out replaced Test mode pairs under `sandbox.history`. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them. The receiver's own instance lifetime is extended only by `pay`, so without this script an operator extends it with `stellar contract extend`.
 
 ## Verify the contract wasm
 

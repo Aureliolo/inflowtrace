@@ -31,9 +31,9 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys, or replaces one that is there with `--force`. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` it reads nothing from a network. With it, it can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read. On the forwarder route it also refuses the USDC token contract as recipient (`HOOK_RECIPIENT_IS_USDC`), id bytes after a G address (`CUSTOMER_ID_IGNORED`) and id bytes that differ from the number in a muxed address (`CUSTOMER_ID_MISMATCH`). Without `--live` a plan file is checked with no network read. With `--live` the guard can also refuse a missing account, a missing, unauthorized or full USDC trustline and, on testnet, a missing contract. A lookup that fails exits 2.
 
-The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address`, `deploy-factory` and `deploy` also take another file with `--deployments <file>`.
+The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address`, `deploy-factory`, `deploy` and `guard check --tx` also take another file with `--deployments <file>`.
 
 ### Live use
 
@@ -59,6 +59,10 @@ npm run mutants
 ```
 
 It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 67 changes in the receiver and 97 in the treasury. None survived and none timed out. 24 did not compile.
+
+### Attack check
+
+`npm run attack` needs no secret and submits nothing. The post-quantum attacks need an open unmatched deposit in Test mode. If there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
 ## Approval limits
 
