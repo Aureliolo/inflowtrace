@@ -62,6 +62,10 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 
 A further test, `contracts/treasury/src/test/sequence.rs`, runs 2,000 random steps on the treasury, 400 from each of 5 seeds.
 
+### Verify the docs on chain
+
+`npm run verify` checks every transaction that `README.md` and `docs/*.md` link. It needs no key and sends nothing. Each one is looked up on Horizon or a public EVM RPC and must have succeeded. A link under a heading or in a table row that speaks of refused attacks must have failed instead. Any failed transaction counts as a refusal there, whatever error it gave. It also checks that each contract of the current main and Test mode pairs in `data/deployments.json` is on testnet with the recorded wasm hash. It prints one line each and exits 0 only when all are confirmed. A node that does not answer is reported as unread, not as failed. A reset of Stellar testnet would make the testnet links fail.
+
 ### Attack check
 
 `npm run attack` needs no secret and submits nothing. The post-quantum attacks need an open unmatched deposit in Test mode. If there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
