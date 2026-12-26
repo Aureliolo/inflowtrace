@@ -20,7 +20,7 @@ it('has a 404 page that links back to the desk and the pay page from any path de
 it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
   const missing = merchantName.transformIndexHtml(read('./404.html'));
   expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
-  expect(missing).toContain('<span class="badge tm">Testnet</span>');
+  expect(missing).toMatch(/<span class="badge tm"><svg class="ic" [^>]*><path [^>]*\/><\/svg>Testnet<\/span>/);
   expect(missing).toContain('src="./favicon.svg"');
 });
 
@@ -122,7 +122,12 @@ it('keeps the Testnet badge readable in every theme', () => {
 it.each([
   ['ends the Updated line of Unmatched at the page edge', '#page-more:empty {\n  display: none;'],
   ['pads the Result column like its heading', '.resolved tr.ex td {\n  padding: 0;'],
-  ['levels a Result badge with the words after it', '.resolved td:nth-child(2) .badge {\n  vertical-align: baseline;'],
+  [
+    'levels a Result badge with the words after it',
+    '.resolved td:nth-child(2) .badge {\n  align-items: baseline;\n  line-height: 20px;',
+  ],
+  ['greys a choice radio that cannot be picked', "input[type='radio']:disabled {\n  border-color: var(--border-2);"],
+  ['keeps the pay link reason off its button', '#pay-link-why {\n  margin-bottom: var(--s3);'],
   ['levels labels with their values', ':is(.cust, .tre) .kv {\n  align-items: baseline;'],
   ['levels the Explorer link with its amount on a phone', '.tre .ext {\n    vertical-align: middle;'],
   ['keeps the Payments title and time on one line on a phone', '.titlerow .upd {\n    margin-left: auto;'],

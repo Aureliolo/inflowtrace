@@ -2969,6 +2969,12 @@ tr:has(.xb) {
   border: 5px solid var(--accent);
 }
 
+.dc-o input[type='radio']:disabled {
+  border-color: var(--border-2);
+  background: var(--neu-bg);
+  cursor: not-allowed;
+}
+
 .dc-o input[type='radio']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -3502,7 +3508,17 @@ tr:has(.xb) {
 }
 
 .resolved td:nth-child(2) .badge {
+  align-items: baseline;
+  line-height: 20px;
   vertical-align: baseline;
+}
+
+.resolved td:nth-child(2) .badge .ic {
+  align-self: center;
+}
+
+#pay-link-why {
+  margin-bottom: var(--s3);
 }
 
 .tbl:has(.resolved) .table-wrap {
