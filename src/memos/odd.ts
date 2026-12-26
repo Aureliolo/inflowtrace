@@ -1,5 +1,5 @@
 import type { Payment } from './horizon.ts';
-import { historyOf } from './owner.ts';
+import { historyOf, type History } from './owner.ts';
 import { historiesBySender, unlessNewMemos, type SenderRead } from './rows.ts';
 
 const ENOUGH_MEMOS = 20;
@@ -45,10 +45,11 @@ function numberRow(
   length: number,
   sent: SenderRead,
   deposits: readonly Payment[],
+  account: History,
 ): OddMemo {
   const memo = bare(deposit.memo);
   const row = { deposit, digits: { has: memo.length, usual: length } };
-  if (sent === undefined) return row;
+  if (!sent?.opened) return row;
   const earlier = [...deposits, ...sent.payments]
     .filter(hasMemo)
     .filter((d) => d.sender === deposit.sender && d.token < deposit.token)
@@ -58,7 +59,7 @@ function numberRow(
   const [usual, another] = memos;
   if (usual === undefined || another !== undefined) return row;
   const found = { answer: 'possible', owner: usual, earlier: transactions.size, memos: 1 } as const;
-  const { owner } = unlessNewMemos(found, historyOf(deposits));
+  const { owner } = unlessNewMemos(found, account);
   if (owner === undefined) return row;
   return { ...row, usual: owner, ...(oneTypo(memo, owner) && { oneTypo: true }) };
 }
@@ -76,7 +77,7 @@ export function oddMemos(
   return memoed.flatMap((deposit) => {
     if (isNumber(deposit.memo)) {
       if (length === undefined || bare(deposit.memo).length === length) return [];
-      return [numberRow(deposit, length, sentBy.get(deposit.token), deposits)];
+      return [numberRow(deposit, length, sentBy.get(deposit.token), deposits, account)];
     }
     const sent = senders.get(deposit.sender);
     const [usual, another] = new Set([...(sent?.memos ?? [])].map(bare));

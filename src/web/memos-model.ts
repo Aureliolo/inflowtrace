@@ -164,7 +164,11 @@ export async function readMemos(
   const oddSent = new Map<bigint, SenderRead>();
   for (const { deposit, digits } of oddMemos(week) ?? []) {
     if (!current()) return read;
-    if (!digits || requests >= budget) continue;
+    if (!digits) continue;
+    if (requests >= budget) {
+      read = { ...read, limited: true };
+      continue;
+    }
     try {
       oddSent.set(deposit.token, await readSender(ledger, account, deposit, STROOP));
     } catch {

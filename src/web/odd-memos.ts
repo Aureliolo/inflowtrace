@@ -33,10 +33,11 @@ export function oddMemosHtml(
   const found = oddMemos(deposits, sentBy);
   if (found === undefined) return '';
   const length = usualLength(deposits);
+  const unseen = length === undefined ? '' : ' A wrong digit that keeps the length is not seen.';
   const title = length === undefined ? 'Memos that are not a number' : 'Memos that do not fit';
   if (found.length === 0) {
     const digits = length === undefined ? '' : ` with ${digitsText(length)}`;
-    return panel(title, `None. Every text or ID memo read is a number${digits}.`);
+    return panel(title, `None. Every text or ID memo read is a number${digits}.${unseen}`);
   }
   const rows = found
     .toSorted((a, b) => Number(b.deposit.token - a.deposit.token))
@@ -55,7 +56,7 @@ export function oddMemosHtml(
   const unusual = length === undefined ? '' : ', or have an unusual number of digits';
   return panel(
     title,
-    `Almost every memo here is a number. These are not${unusual}. This account's owner may already have credited these deposits.`,
+    `Almost every memo here is a number. These are not${unusual}. This account's owner may already have credited these deposits.${unseen}`,
     `<table><thead><tr><th class="hide-sm">Received</th><th>Amount</th><th class="hide-sm">From</th><th>Memo</th>` +
       `<th class="hide-sm">Transaction</th></tr></thead><tbody>${rows.join('')}</tbody></table>`,
   );
