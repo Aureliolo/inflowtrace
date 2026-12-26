@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,12 +8,12 @@ import { filesIn, freshBuild, root } from '../built.ts';
 const dist = join(root, 'dist');
 const scratch = join(dist, 'package-test');
 const doc = readFileSync(join(root, 'docs', 'guard.md'), 'utf8');
-const example = /## Use the guard in your own sender[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
-const ownAccount = /## On the account you already have[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
+const blocks = [...doc.matchAll(/```(?:ts|js)\n([\s\S]*?)```/gu)].map(([, code = '']) => code);
+const [example = '', lookup = '', ownAccount = '', burn = '', attest = ''] = blocks;
 const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
 
 function run(source: string, ...args: string[]): string {
-  const file = join(scratch, 'example.mjs');
+  const file = join(scratch, 'example.mts');
   writeFileSync(file, source);
   return execFileSync(process.execPath, [file, ...args], { encoding: 'utf8' }).trim();
 }
@@ -55,6 +55,27 @@ describe('the guard as a package', () => {
     expect(run(ownAccount.replace("'43'", "'443'"), account).split('\n')).toEqual(['UNKNOWN_CUSTOMER_ID', unchecked]);
     const trusted = ownAccount.replace('issuedCustomerIds:', 'hasTrustline: true, issuedCustomerIds:');
     expect(run(trusted, account)).toBe('safe to burn');
+  });
+
+  it('type-checks every block of docs/guard.md as the reader pastes them', () => {
+    expect(blocks).toHaveLength(5);
+    const pasted = { 'example.mts': example + lookup, 'check.mts': ownAccount + burn, 'attest.mts': attest };
+    for (const [name, code] of Object.entries(pasted)) writeFileSync(join(scratch, name), code);
+    const config = { extends: '../../tsconfig.json', include: [], files: Object.keys(pasted) };
+    writeFileSync(join(scratch, 'tsconfig.json'), JSON.stringify(config));
+    const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+    expect(spawnSync(process.execPath, [tsc, '-p', scratch], { encoding: 'utf8' }).stdout).toBe('');
+  }, 120_000);
+
+  it('runs the live lookup pasted under the first block as far as the network', () => {
+    const offline = "globalThis.fetch = () => Promise.reject(new Error('offline'));\n";
+    expect(() => run(offline + example + lookup)).toThrow(/Error: offline/u);
+  });
+
+  it('prints the message and attestation for mint_and_forward once Iris has them', () => {
+    const message = { status: 'complete', message: '0xaa', attestation: '0xbb' };
+    const iris = `globalThis.fetch = async () => Response.json({ messages: [${JSON.stringify(message)}] });\n`;
+    expect(run(iris + attest, '0x01').split('\n')).toEqual(['MESSAGE=aa', 'ATTESTATION=bb']);
   });
 
   it('runs the verify function of docs/webhooks.md', () => {
