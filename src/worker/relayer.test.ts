@@ -1202,7 +1202,7 @@ describe('the webhook routes and step', () => {
     { name: 'delivers once endpoints are set', urls: 'https://hooks.example/a', calls: 1 },
     { name: 'skips delivery with no endpoint', urls: undefined, calls: 0 },
   ])('$name when no sandbox is recorded', async ({ urls, calls }) => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(
       Object.assign(withGate(), { WEBHOOK_URLS: urls }),
