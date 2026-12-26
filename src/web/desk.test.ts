@@ -351,13 +351,18 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     expect(byId('app').innerHTML).toContain('Test mode deposits are not listed or counted here.');
   });
 
-  it('shows the first source read while a newer one is still out', async () => {
+  async function homeReadingSources() {
     vi.resetModules();
     desk.transits = [];
     const byId = await open('#home');
     await vi.waitFor(() => {
       expect(desk.transits).toHaveLength(1);
     });
+    return byId;
+  }
+
+  it('shows the first source read while a newer one is still out', async () => {
+    const byId = await homeReadingSources();
     hooks().lookAgain();
     await vi.waitFor(() => {
       expect(desk.transits).toHaveLength(2);
@@ -369,12 +374,7 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
   });
 
   it('keeps the newer source read when an older one answers last', async () => {
-    vi.resetModules();
-    desk.transits = [];
-    const byId = await open('#home');
-    await vi.waitFor(() => {
-      expect(desk.transits).toHaveLength(1);
-    });
+    const byId = await homeReadingSources();
     const [older] = desk.transits;
     hooks().lookAgain();
     await vi.waitFor(() => {
