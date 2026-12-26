@@ -101,7 +101,6 @@ import {
   byId,
   irisFetch,
   control,
-  focusHeading,
   initCopy,
   initMenus,
   initExpand,
@@ -1108,6 +1107,7 @@ const rereadNow = (idleMs: number, returned = false): void => {
   };
   if (!rereadDue(state)) return;
   rereadAt = Date.now();
+  if (view === 'home') void sandboxRefresh?.(true);
   if (view === 'sandbox') void sandboxRefresh?.(returned);
   else if (!(returned ? waits.waiting() : waits.skips())) void reread();
 };

@@ -229,16 +229,16 @@ function inflowPanel(
   const open = `<section class="panel inflow${updating ? ' stale' : ''}" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>${seg}</div>`;
   if (none && !updating) return `${open}${noneText(all, now, period, dated, offline)}</section>`;
   const ticks = Array.from({ length: parts + 1 }, (_, i) => Number(((peak * (parts - i)) / parts).toPrecision(3)));
-  const scale = none ? '' : ticks.map((tick) => `<span>${String(tick)}</span>`).join('');
+  const scale = none || updating ? '' : ticks.map((tick) => `<span>${String(tick)}</span>`).join('');
   return (
     open +
-    `<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div>` +
+    `<div class="ifig"><div><div class="kpi-v">${updating ? bone('96px', 28) : `${amountHtml(flow.total)}<small>USDC</small>`}</div>` +
     `<div class="kpi-c">${updating ? '&nbsp;' : arrivals}</div></div>` +
     `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
     `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>
 <div class="cbox${period === 'today' ? ' dense' : ''}"><div class="yl" aria-hidden="true">${scale}` +
-    `</div><div class="bars" style="--parts:${String(parts)}" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
-    `USDC">${none ? '' : flow.bars.map(bar).join('')}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
+    `</div><div class="bars" style="--parts:${String(parts)}" role="group" aria-label="Inflow, ${name}${updating ? '' : `, ${formatRounded(flow.total)} USDC`}">` +
+    `${none ? '' : flow.bars.map(updating ? () => '<div class="bk"></div>' : bar).join('')}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
     `</div></div></section>`
   );
 }
@@ -362,7 +362,8 @@ export function homeHeadHtml(): string {
 }
 
 export type Example =
-  | { state: 'reading' | 'failed' | 'none' }
+  | { state: 'reading' }
+  | { state: 'failed' | 'none' }
   | {
       state: 'waiting';
       tx: string;
@@ -387,7 +388,7 @@ function exampleBody(example: Exclude<Example, { state: 'reading' }>): [string, 
   if (example.state === 'settled')
     return [
       'Last settled in Test mode',
-      `<p><b class="amt">${escapeHtml(example.amount)}</b> ${escapeHtml(example.outcome)}. ` +
+      `<p><b class="amt">${escapeHtml(example.amount)}</b>: ${escapeHtml(example.outcome.charAt(0).toLowerCase() + example.outcome.slice(1))}. ` +
         `<a href="${escapeHtml(example.url)}" target="_blank" rel="noreferrer noopener">View transaction</a></p>`,
       SEND,
     ];
@@ -422,7 +423,10 @@ export function exampleHtml(example: Example): string {
     `${open}<div class="ph"><h2>${title}</h2>${badge}</div>${body}<div class="go">${primary}` +
     `<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>` +
     `<a href="#memos" data-go="memos">Missing memos on mainnet</a></div>` +
-    `<p class="muted sm">A test deposit. It is not part of the treasury balance.</p></section>`
+    (example.state === 'waiting' || example.state === 'settled'
+      ? '<p class="muted sm">A test deposit. It is not part of the treasury balance.</p>'
+      : '') +
+    `</section>`
   );
 }
 
@@ -494,10 +498,6 @@ export function homeHtml({
         : t.waiting > 0
           ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}`
           : 'No payments in transit';
-  const asOf =
-    transit?.at === undefined || updating
-      ? ''
-      : `<div class="kpi-c"><span class="asof">As of ${clock(transit.at)} UTC</span></div>`;
   const empty = rows.length === 0;
   const barred = t.credited + t.unmatched > 0n;
   const bar =
@@ -519,7 +519,7 @@ export function homeHtml({
     ? ''
     : `<div class="transit" role="group" aria-label="In transit"><span class="kpi-h">In transit</span><b>` +
       (transit === undefined ? bone('64px', 16) : reading ? '—' : `${amountHtml(t.moving)} <small>USDC</small>`) +
-      `</b>${still ? '' : `<span class="kpi-c">${caption}</span>`}${asOf}</div>`;
+      `</b>${still ? '' : `<span class="kpi-c">${caption}</span>`}</div>`;
   const strip =
     `<div class="home-top${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
     `<section class="panel" aria-label="Treasury balance">` +
@@ -533,7 +533,7 @@ export function homeHtml({
   const quiet = list.every((r) => r.state === 'idle');
   const health = offline
     ? ''
-    : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2>${asOf}</div>` +
+    : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div>` +
       (quiet ? `<p class="all-quiet show-sm">All ${String(list.length)} quiet</p>` : '') +
       `<ul class="routes${quiet ? ' hide-sm' : ''}">${list
         .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="when">${r.time}</span></li>`)
