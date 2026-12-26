@@ -897,7 +897,7 @@ describe('inflowtrace CLI', () => {
       DEPLOYMENTS.treasury.id,
       DEPLOYMENTS.treasury.id,
     ]);
-    expect(say).toHaveBeenCalledTimes(2);
+    expect(say).toHaveBeenCalledTimes(3);
   });
 
   it.each([
