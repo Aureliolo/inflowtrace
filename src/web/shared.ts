@@ -1,10 +1,15 @@
-import { escapeHtml } from '../demo/page.ts';
+import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
+import { escapeHtml } from '../desk/html.ts';
+import { BOM } from '../recovery/format.ts';
 import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { pacedFetch } from './iris.ts';
 
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
+
+export const installWallet = (): string =>
+  `<a class="btn wget" href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
 
 export const THEME_SWITCH =
   `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">` +
@@ -32,16 +37,39 @@ export function initTheme(): void {
   });
 }
 
+export async function onLatest<V, R>(latest: () => V, work: (view: V) => Promise<R>): Promise<[V, R]> {
+  const from = latest();
+  const result = await work(from);
+  return latest() === from ? [from, result] : onLatest(latest, work);
+}
+
 const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
+const EXPLORER_HOSTS = new Set(
+  [STELLAR_EXPLORER, ...Object.values(CHAINS).map((c) => c.explorer)].map((url) => new URL(url).hostname),
+);
+
+export function hashInLink(input: string): string {
+  if (!/^https:\/\//i.test(input) || !URL.canParse(input)) return input;
+  const { hostname, pathname } = new URL(input);
+  if (!EXPLORER_HOSTS.has(hostname)) return input;
+  const [hash, ...more] = pathname.split('/').filter((part) => isTxHash(part) || isStellarHash(part));
+  return hash !== undefined && more.length === 0 ? hash : input;
+}
+
+export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
+
+export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
+
 const csvCell = (value: string): string => {
-  const safe = FORMULA.test(value) && !NUMBER.test(value) ? `'${value}` : value;
+  const start = FORMULA.test(value) && !NUMBER.test(value) ? `'${value}` : value;
+  const safe = start.replaceAll(/[;\r\n]"*(?=[=+\-@\t\r])/g, "$&'");
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
 export const csvText = (head: readonly string[], rows: readonly (readonly string[])[]): string =>
-  [head, ...rows].map((cells) => cells.map(csvCell).join(',')).join('\n');
+  BOM + [head, ...rows].map((cells) => cells.map(csvCell).join(',')).join('\n');
 
 const ROW_WIDTHS = [100, 80, 60, 90];
 
@@ -64,6 +92,9 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
   return element;
 }
 
+export const grouped = (text: string): string =>
+  text.replace(/(?<![.\d])\d{4,}/g, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','));
+
 export function shortId(text: string): string {
   const lead = text.startsWith('0x') ? 6 : 4;
   return text.length <= lead + 5 ? text : `${text.slice(0, lead)}…${text.slice(-4)}`;
@@ -80,10 +111,34 @@ export const browserGet = (url: string): Promise<Response> => fetch(url, { signa
 
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
-export const copyHtml = (value: string, what: string): string =>
-  `<span class="mono">${escapeHtml(value)}</span>` +
+export const copyHtml = (
+  value: string,
+  what: string,
+  shown = `<span class="mono">${escapeHtml(value)}</span>`,
+): string =>
+  shown +
   `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
   `</button>`;
+
+export function initMenus(): void {
+  const close = (pressed?: EventTarget | null): void => {
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu-pop[open]')) {
+      if (pressed && menu.contains(pressed as Node)) continue;
+      menu.open = false;
+      if (pressed === undefined && menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+    }
+  };
+  document.addEventListener(
+    'click',
+    ({ target }) => {
+      close(target);
+    },
+    true,
+  );
+  document.addEventListener('keydown', ({ key }) => {
+    if (key === 'Escape') close();
+  });
+}
 
 export function debounce(run: () => void, ms: number): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,25 +194,34 @@ const MARKS = [
   'data-copy',
   'data-go',
   'data-waiting',
+  'data-open',
+  'data-hist',
   'data-review',
   'data-per',
   'data-try-send',
   'data-try-dismiss',
   'data-day',
+  'data-act',
+  'data-net',
+  'data-method',
+  'data-memo-check',
+  'data-memo-retry',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 
 const markOf = (element: Element): string => {
-  const around = element.parentElement?.closest('section, tr[id]');
+  const around = element.parentElement?.closest('section, tr[id], details[id]');
   return [
     element.tagName,
     around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
-    ...MARKS.map((name) => element.getAttribute(name) ?? ''),
+    ...MARKS.map((name) => element.getAttribute(name) ?? '-'),
   ].join(' ');
 };
 
 const marked = (host: Element, mark: string): HTMLElement[] =>
   [...host.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => markOf(element) === mark);
+
+const detailsKey = (details: Element, i: number): string => details.getAttribute('id') ?? String(i);
 
 const rowButtons = (host: Element): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.xb')];
 
@@ -203,7 +267,7 @@ export function redraw(host: Element, html: string, asked = false): void {
   const before = rowButtons(host);
   const known = new Set(before.map((button) => button.getAttribute('aria-controls')));
   const opened = before.filter((button) => button.getAttribute('aria-expanded') === 'true');
-  const unfolded = [...host.querySelectorAll('details')].map((details) => details.open);
+  const unfolded = new Set([...host.querySelectorAll('details')].flatMap((d, i) => (d.open ? [detailsKey(d, i)] : [])));
   const scrolled = [...host.querySelectorAll('.table-wrap')].map((wrap) => wrap.scrollLeft);
   const inside = focused && host.contains(focused) ? focused : undefined;
   const mark = inside ? markOf(inside) : '';
@@ -231,14 +295,18 @@ export function redraw(host: Element, html: string, asked = false): void {
     button.setAttribute('aria-expanded', 'true');
     detail.hidden = false;
   }
-  for (const [i, details] of [...host.querySelectorAll('details')].entries()) if (unfolded[i]) details.open = true;
+  for (const [i, details] of [...host.querySelectorAll('details')].entries())
+    if (unfolded.has(detailsKey(details, i))) details.open = true;
   for (const [i, wrap] of [...host.querySelectorAll('.table-wrap')].entries()) wrap.scrollLeft = scrolled[i] ?? 0;
   if (!inside || place < 0) return;
   const target =
     marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
   // A heading is only focusable once it is told to be.
-  if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
-  target?.focus({ preventScroll: true });
+  if (tabindex === '-1' && target?.getAttribute('tabindex') === null) target.setAttribute('tabindex', '-1');
+  const disabled = (target?.getAttribute('disabled') ?? null) !== null;
+  const reachable =
+    disabled && target ? target.parentElement?.querySelector<HTMLElement>('button:not([disabled])') : target;
+  reachable?.focus({ preventScroll: true });
 }
 
 export function focusHeading(host: Element): void {
@@ -247,16 +315,29 @@ export function focusHeading(host: Element): void {
   heading?.focus();
 }
 
+export function announce(text: string): void {
+  const box = document.getElementById('said');
+  if (box) box.textContent = text;
+}
+
+function unsay(text: string): void {
+  const box = document.getElementById('said');
+  if (box?.textContent === text) box.textContent = '';
+}
+
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
     if (!button) return;
-    const label = button.dataset['label'] ?? button.innerHTML;
+    const part = button.querySelector('span') ?? button;
+    const label = button.dataset['label'] ?? part.innerHTML;
     button.dataset['label'] = label;
     const say = (text: string): void => {
-      button.textContent = text;
+      part.textContent = text;
+      announce(text);
       setTimeout(() => {
-        button.innerHTML = label;
+        unsay(text);
+        part.innerHTML = label;
       }, 1500);
     };
     const value = button.dataset['copy'] ?? '';

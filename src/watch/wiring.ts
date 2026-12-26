@@ -1,4 +1,4 @@
-import { Keypair, rpc } from '@stellar/stellar-sdk';
+import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import { http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { ChainName } from '../burn/chains.ts';
@@ -13,12 +13,18 @@ import { setting } from '../stellar-cli.ts';
 import { evmReader, receiverBytes32 } from './reader.ts';
 import type { Live } from '../live/live.ts';
 
-const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
-
 export const watchRpcName = (chain: ChainName): string => `EVM_RPC_URL_${chain.toUpperCase().replaceAll('-', '_')}`;
 
 export const watchRpc = (env: Record<string, string | undefined>, chain: ChainName): string =>
   setting(env, watchRpcName(chain)) ?? CHAINS[chain].rpc;
+
+function signerOf(secret: string): Keypair {
+  try {
+    return Keypair.fromSecret(secret);
+  } catch (error) {
+    throw new Error('STELLAR_SECRET_KEY is not a Stellar secret key (S...).', { cause: error });
+  }
+}
 
 export function stellarAccess(
   env: Record<string, string | undefined>,
@@ -27,8 +33,8 @@ export function stellarAccess(
   let signer: Keypair | undefined;
   return () => ({
     server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
-    signer: (signer ??= Keypair.fromSecret(secret())),
-    networkPassphrase: TESTNET_PASSPHRASE,
+    signer: (signer ??= signerOf(secret())),
+    networkPassphrase: Networks.TESTNET,
   });
 }
 

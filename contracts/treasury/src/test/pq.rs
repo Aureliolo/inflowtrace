@@ -1,6 +1,9 @@
 extern crate std;
 
-use super::{DOMAIN, Fixture, MINIMUM, Outcome, age_ledger, assert_kept, burner, nonce, refused};
+use super::{
+    DOMAIN, Fixture, MINIMUM, Outcome, age_ledger, age_part_way, assert_instance_full, assert_kept,
+    burner, nonce, refused,
+};
 use crate::{
     ACTION_CREDIT, ACTION_REFUND, CreditedPq, Error, Key, PQ_CONTEXT, PqKey, PqSignature,
     RefundedPq, Settlement, Treasury, approval_message,
@@ -92,7 +95,7 @@ fn bad_signature() -> Outcome {
 fn listed() -> (Fixture, PqKey) {
     let f = Fixture::new();
     let key = key_of(&f.env, SEED);
-    f.treasury.add_pq_approver(&key);
+    f.treasury.add_pq_approver(&key, &i128::MAX);
     f.arrive(1, 300, None);
     f.arrive(2, 200, None);
     (f, key)
@@ -108,6 +111,7 @@ fn a_listed_post_quantum_key_refunds_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &refund_of(&f, 300));
     pq_refund(&f, 1, &key, &signature).unwrap();
+    assert_eq!(f.env.auths().len(), 0);
     let event = RefundedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
@@ -129,6 +133,7 @@ fn a_listed_post_quantum_key_credits_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &credit_of(&f, 300, 43));
     pq_credit(&f, 1, &signature, 43).unwrap();
+    assert_eq!(f.env.auths().len(), 0);
     let event = CreditedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
@@ -226,6 +231,13 @@ fn a_removed_or_unlisted_key_settles_nothing() {
 }
 
 #[test]
+fn nobody_but_the_admin_removes_a_post_quantum_key() {
+    let (f, key) = listed();
+    f.env.set_auths(&[]);
+    assert!(f.treasury.try_remove_pq_approver(&key).is_err());
+}
+
+#[test]
 fn a_bad_signature_is_refused() {
     let (f, key) = listed();
     let mut bytes = sign(&f.env, 1, &refund_of(&f, 300)).to_array();
@@ -266,6 +278,15 @@ fn a_listed_key_survives_the_default_ttl() {
 }
 
 #[test]
+fn a_post_quantum_settlement_extends_the_instance() {
+    let (f, key) = listed();
+    age_part_way(&f);
+    let signature = sign(&f.env, 1, &refund_of(&f, 300));
+    pq_refund(&f, 1, &key, &signature).unwrap();
+    assert_instance_full(&f);
+}
+
+#[test]
 #[should_panic(expected = "Unauthorized")]
 fn nobody_but_the_admin_lists_a_post_quantum_key() {
     let env = Env::default();
@@ -280,7 +301,7 @@ fn nobody_but_the_admin_lists_a_post_quantum_key() {
             (&admin, &usdc, &Address::generate(&env), &MINIMUM),
         ),
     );
-    treasury.add_pq_approver(&key_of(&env, SEED));
+    treasury.add_pq_approver(&key_of(&env, SEED), &0);
 }
 
 #[test]

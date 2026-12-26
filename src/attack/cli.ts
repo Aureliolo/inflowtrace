@@ -2,22 +2,27 @@ import { nativeToScVal } from '@stellar/stellar-sdk';
 import { approverOf, parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { pqApproverMatches, SANDBOX_PQ_KEY_FILE } from '../refund/pq.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { scan } from '../scan/scan.ts';
 import {
   failed,
-  openDeposit,
+  openDeposits,
+  payoutByOne,
   plan,
   PROVED_IN_RUST,
   report,
   runAttacks,
   type MainPair,
+  type Held,
   type Pinned,
   type PqKey,
   type Simulate,
+  type TwoApprovers,
+  type Vote,
 } from './attack.ts';
+import { SANDBOX_KEY_FILE } from '../deploy/sandbox-key.ts';
 import { MADE_UP, SIGNATURE_FILE, verifiedSignatures } from './signatures.ts';
 
 export const ATTACK_USAGE = 'inflowtrace attack [--deployments <file>]';
@@ -48,6 +53,11 @@ const STATE: Record<Role, string | undefined> = {
   refunded: 'Refunded',
   credited: 'Credited',
 };
+
+interface Decision {
+  approver: [string, unknown];
+  choice: [string, unknown];
+}
 
 async function read(simulate: Simulate, contract: string, method: string, at: Pinned): Promise<unknown> {
   const args = [
@@ -81,6 +91,61 @@ async function checkMadeUp(simulate: Simulate, receivers: string[]): Promise<voi
         'The made-up deposit of the committed signatures is recorded on chain, so they cannot be presented.',
       );
   }
+}
+
+async function voteOf(
+  simulate: Simulate,
+  treasury: string,
+  approver: string,
+  waiting: readonly Held[],
+): Promise<Vote | undefined> {
+  for (const at of waiting) {
+    const decisions = ((await read(simulate, treasury, 'decisions', at)) ?? []) as Decision[];
+    const mine = decisions.find(({ approver: [kind, who] }) => kind === 'Stellar' && who === approver);
+    if (mine === undefined) continue;
+    const [choice, target] = mine.choice;
+    return choice === 'Credit'
+      ? { ...at, method: 'settle_credit', customerId: target as bigint }
+      : { ...at, method: 'settle_refund' };
+  }
+  return undefined;
+}
+
+async function firstWithoutOtherRefund(
+  simulate: Simulate,
+  treasury: string,
+  approver: string,
+  waiting: readonly Held[],
+): Promise<Held | undefined> {
+  for (const at of waiting) {
+    const decisions = ((await read(simulate, treasury, 'decisions', at)) ?? []) as Decision[];
+    const othersRefund = decisions.some(
+      ({ approver: [kind, who], choice: [choice] }) => choice === 'Refund' && !(kind === 'Stellar' && who === approver),
+    );
+    if (!othersRefund) return at;
+  }
+  return undefined;
+}
+
+async function twoApprovers(
+  simulate: Simulate,
+  sandbox: NonNullable<Deployments['sandbox']>,
+  approver: string,
+  open: readonly Held[],
+): Promise<TwoApprovers> {
+  const limit = BigInt(sandbox.approverLimit ?? 0);
+  const above = open.filter(({ amount }) => amount > limit);
+  const payout = await simulate(payoutByOne(sandbox.treasury.id, approver));
+  const target = await firstWithoutOtherRefund(simulate, sandbox.treasury.id, approver, above);
+  return {
+    limit,
+    approver,
+    admin: sandbox.deployer,
+    above: target,
+    aboveWaiting: target === undefined && above.length > 0,
+    voted: await voteOf(simulate, sandbox.treasury.id, approver, above),
+    unrecorded: payout.error?.includes('Error(Contract, #10)') !== true,
+  };
 }
 
 export async function runAttack(args: string[], io: AttackIo): Promise<CliResult> {
@@ -125,14 +190,23 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     };
     await checkPinned(simulate, main);
     await checkMadeUp(simulate, [sandbox.receiver.id, record.receiver.id]);
-    const open = openDeposit(await io.deposits(rpcUrl, sandbox), sandbox.customerIds ?? []);
-    const { attacks, skipped } = plan(main, { treasury: sandbox.treasury.id, open }, key, signatures);
+    const open = openDeposits(await io.deposits(rpcUrl, sandbox), sandbox.customerIds ?? []);
+    const two =
+      sandbox.approverLimit === undefined
+        ? undefined
+        : await twoApprovers(
+            simulate,
+            sandbox,
+            (JSON.parse(io.read(io.root(SANDBOX_KEY_FILE))) as { publicKey: string }).publicKey,
+            open,
+          );
+    const { attacks, skipped } = plan(main, { treasury: sandbox.treasury.id, open: open[0], two }, key, signatures);
     const results = await runAttacks(attacks, simulate);
     return {
       code: failed(results) ? 1 : 0,
       out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${PROVED_IN_RUST}\n${report(results, skipped)}`,
     };
   } catch (error) {
-    return { code: 1, out: `Attack check failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Attack check failed: ${messageOf(error)}` };
   }
 }

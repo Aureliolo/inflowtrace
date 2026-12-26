@@ -54,6 +54,8 @@ describe('connectButton', () => {
     );
     expect(html).toContain('Can approve');
     expect(html).toContain('GAAA…WXYZ');
+    expect(html).toContain('title="Press to read your Varial account again. Nothing is sent without your signature."');
+    expect(html).not.toContain('Connect Varial');
     expect(connectButton(undefined, false)).toContain('Connect wallet');
     expect(connectButton(undefined, false)).toMatch(/>Connect wallet<\/button>$/);
   });
@@ -62,16 +64,15 @@ describe('connectButton', () => {
     const html = connectButton(undefined, undefined);
     expect(html).toContain('disabled');
     expect(html).not.toContain('primary');
-    expect(html).not.toContain('Connect wallet');
     expect(html).not.toContain('Install wallet');
+    expect(html).toContain('Connect wallet</button>');
   });
 
-  it('offers Install wallet as a link to Varial when there is no wallet', () => {
+  it('keeps the button that asks again, with Install wallet beside it, when no wallet is found', () => {
     for (const html of [connectButton(undefined, true), connectButton({ status: 'missing' }, false)]) {
+      expect(html).toMatch(/<button [^>]*id="connect"[^>]*>(?:(?!<\/button>).)*Connect wallet<\/button><a /);
       expect(html).toContain('Install wallet');
       expect(html).toContain('href="https://varialwallet.com"');
-      expect(html).not.toContain('primary');
-      expect(html).not.toContain('Connect wallet');
     }
   });
 });
@@ -88,7 +89,7 @@ describe('connectApprover', () => {
     const wallet = await connectApprover(fake(outsiderKey), listed, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey(), listedAs: 'Other approver' });
     expect(walletLine(wallet)).toBe(
-      `This treasury does not accept the listed key ${outsiderKey.publicKey()}, Other approver, so this desk only reads.`,
+      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then press Connect wallet.`,
     );
   });
 
@@ -115,7 +116,7 @@ describe('connectApprover', () => {
   it('keeps an account that is not a listed approver read-only', async () => {
     const wallet = await connectApprover(fake(outsiderKey), approvers, Networks.TESTNET);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey() });
-    expect(walletLine(wallet)).toContain('is not a listed approver. This desk only reads.');
+    expect(walletLine(wallet)).toContain('is not a listed approver. You can look but not approve.');
   });
 
   it('says so when there is no Freighter, whether it reports so or throws', async () => {
@@ -125,20 +126,22 @@ describe('connectApprover', () => {
       const wallet = await connectApprover(freighter, approvers, Networks.TESTNET, [approverKey.publicKey()]);
       expect(wallet).toEqual({ status: 'missing' });
       expect(walletLine(wallet)).toContain(
-        'Varial (formerly Freighter) was not found in this browser. This desk only reads.',
+        'Varial (formerly Freighter) was not found in this browser. You can look but not approve.',
       );
       expect(walletLine(wallet)).not.toContain('command line');
       expect(walletHtml(wallet, true)).toMatch(
-        /connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
+        /press Connect wallet\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
       );
       expect(walletHtml(wallet, false)).not.toContain('Test mode');
     }
   });
 
-  it('escapes the reason Freighter gives and links the sandbox only when it is missing', () => {
+  it('escapes the reason Freighter gives and links the sandbox for every wallet that cannot approve', () => {
     const refused = { status: 'refused', reason: '<b>no</b>' } as const;
     expect(walletHtml(refused, true)).toContain('&lt;b&gt;no&lt;/b&gt;');
-    expect(walletHtml(refused, true)).not.toContain('Test mode');
+    expect(walletHtml(refused, true)).toContain('Test mode');
+    expect(walletHtml({ status: 'outsider', address: 'GOTHER' }, true)).toContain('Test mode');
+    expect(walletHtml(refused, false)).not.toContain('Test mode');
   });
 
   it('keeps the desk read-only when the user refuses access', async () => {
@@ -179,7 +182,7 @@ describe('the Freighter signer', () => {
   it('sends the same settle_credit call the command line makes, signed by Freighter', async () => {
     const sign = signing(approverKey);
     const { sent, settle } = await settler(fake(approverKey, {}, sign));
-    await expect(settle.settleCredit(0, NONCE, 43n)).resolves.toBe('h'.repeat(64));
+    await expect(settle.settleCredit(0, NONCE, 43n)).resolves.toEqual({ hash: 'h'.repeat(64), settled: true });
     const op = sent[0]?.operations[0];
     if (op?.type !== 'invokeHostFunction') throw new Error('expected a contract call');
     const call = op.func.value as xdr.InvokeContractArgs;

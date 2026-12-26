@@ -28,12 +28,13 @@ export interface BurnDeps {
   visitorBurns: (from: bigint, to: bigint) => Promise<bigint[]>;
   feeBps: () => Promise<number>;
   balance: () => Promise<bigint>;
-  send: (call: BurnCall) => Promise<Hex>;
+  send: (call: BurnCall, sent?: () => Promise<void>) => Promise<Hex>;
 }
 
 export interface RefillDeps extends BurnDeps {
   waiting: () => Promise<boolean>;
   unarrived?: () => Promise<boolean>;
+  justApproved?: () => Promise<boolean>;
 }
 
 export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime % HOUR_MS < CRON_MS;
@@ -69,6 +70,8 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
   if (await deps.unarrived?.()) return 'Test mode refill: an earlier payment has not arrived yet, nothing to send.';
   if (await deps.waiting())
     return `Test mode refill: a deposit for ID ${String(EXAMPLE_ID)} is waiting, nothing to send.`;
+  if (await deps.justApproved?.().catch(() => false))
+    return 'Test mode refill: an approval was sent under 10 minutes ago, waiting so that visitor can send first.';
   const { head, burns } = await recentBurns(deps);
   if (burns.length >= REFILL_DAY_LIMIT)
     return 'Test mode refill: its share of today is used up, the rest is kept for visitors.';
@@ -93,6 +96,7 @@ export function liveRefill(
   env: Record<string, string | undefined>,
   strays: SharedStrays,
   receiptTimeoutMs?: number,
+  limit?: string,
 ): RefillDeps {
   const account = privateKeyToAccount(evmKey(env));
   const transport = http(watchRpc(env, 'ethereum-sepolia'));
@@ -100,7 +104,7 @@ export function liveRefill(
   const client = createPublicClient({ chain: viemChain, transport });
   return {
     openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),
-    waiting: async () => (await strays.list()).some(isExample),
+    waiting: async () => (await strays.list()).some((item) => isExample(item, limit)),
     head: () => client.getBlockNumber(),
     feeBps: () => fetchFastFeeBps((url) => fetch(url), domain, STELLAR_DOMAIN),
     visitorBurns: (from, to) =>
@@ -122,6 +126,7 @@ export function liveRefill(
         functionName: 'balanceOf',
         args: [account.address],
       }),
-    send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs, approveAmount: APPROVAL_UNITS }),
+    send: (call, sent) =>
+      submitBurn(call, account, { transport, receiptTimeoutMs, approveAmount: APPROVAL_UNITS, sent }),
   };
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Treasury } from '../recovery/types.ts';
-import type { DeskItem } from './demo.ts';
-import { DESK_TITLE, deskBody } from './page.ts';
+import type { DeskItem } from './items.ts';
+import { DESK_TITLE, deskBody } from './html.ts';
 
 const sheet = (name: string): string => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
 

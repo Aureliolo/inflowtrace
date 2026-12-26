@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
-import { deskItems } from '../demo/demo.ts';
+import { deskItems } from '../desk/items.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
 import type { TimedReader } from '../watch/reader.ts';
 import { homeHtml, routes } from './home.ts';
@@ -50,7 +50,7 @@ async function desk(lookup: IrisLookup, burnTx?: Hex) {
   );
   const transit = await readTransit(readers, arrivedVia(items, lookup));
   const rows = paymentRows(items, treasury, [alice, bob], transit, now);
-  return { transit, rows, home: homeHtml(rows, transit, now, '7d'), routes: routes(rows, transit, now) };
+  return { transit, rows, home: homeHtml({ rows, transit, now, period: '7d' }), routes: routes(rows, transit, now) };
 }
 
 describe('a burn that already arrived while Iris does not answer', () => {

@@ -8,7 +8,8 @@ import {
   type ChainLink,
   type DeskItem,
   type DeskState,
-} from './demo.ts';
+  approvalLines,
+} from './items.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -57,7 +58,7 @@ const APPROVED_TAGS = {
   review: 'Approved',
 };
 const DONE_TAGS = {
-  credit: 'Settled: credited',
+  credit: 'Settled: matched by hand',
   refund: 'Settled: refunded',
   hold: 'Settled: held',
   review: 'Settled',
@@ -65,7 +66,7 @@ const DONE_TAGS = {
   payout: 'Settled: paid out',
 };
 
-const decided = (item: StrayItem): StrayItem['choice'] =>
+export const decided = (item: StrayItem): StrayItem['choice'] =>
   item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
 
 const shownKind = (item: StrayItem): keyof typeof DONE_TAGS =>
@@ -111,23 +112,26 @@ export const DESK_TITLE = '<h1>Inflowtrace desk</h1>';
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
   treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
 
-function settledText({ kind, customerId }: Settled, approval: StrayItem['approval']): string {
+export function approvalMatches({ kind, customerId }: Settled, approval: StrayItem['approval']): boolean {
+  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
+  if (kind === 'refund') return signed?.kind === 'refund';
+  return (
+    (kind === 'credit' || kind === 'release') && signed?.kind === 'credit' && String(signed.customerId) === customerId
+  );
+}
+
+function settledText(settled: Settled, approval: StrayItem['approval']): string {
+  const { kind, customerId } = settled;
   const customer = escapeHtml(customerId ?? '');
   const text = {
     refund: 'Refunded on chain by the treasury.',
-    credit: `Credited on chain by the treasury to customer ${customer}.`,
+    credit: `Matched by hand to customer ${customer} and settled on chain by the treasury.`,
     release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };
-  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
-  const matches =
-    signed &&
-    (kind === 'refund'
-      ? signed.kind === 'refund'
-      : (kind === 'credit' || kind === 'release') &&
-        signed.kind === 'credit' &&
-        String(signed.customerId) === customerId);
-  return approval && matches ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.` : text[kind];
+  return approval && approvalMatches(settled, approval)
+    ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.`
+    : text[kind];
 }
 
 export type StrayItem = DeskItem & { status: 'stray' };
@@ -164,6 +168,7 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
     ? `<ol class="owners">${item.candidates.map((c) => owner(c, named)).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const settled = d.chain?.settled;
+  const lines = approvalLines(item);
   const approved = settled
     ? ''
     : approval
@@ -175,7 +180,10 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
             ? 'Signed by a key not on the approvers list.'
             : 'Signature does not match.') +
           `</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
-      : '<p class="muted">Not approved yet.</p>';
+      : lines.length
+        ? ''
+        : '<p class="muted">Not approved yet.</p>';
+  const waiting = lines.length ? `<p>${lines.map(escapeHtml).join('<br>')}</p>\n` : '';
   const changedText = decidedDifferently(item);
   const kind = shownKind(item);
   return (
@@ -192,7 +200,7 @@ ${links(item)}
       ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.`
       : escapeHtml(changedText)) +
     ` Today the desk suggests ${escapeHtml(item.verdict)}.</p>
-${approved}
+${waiting}${approved}
 ${extra(item)}</article>`
   );
 }

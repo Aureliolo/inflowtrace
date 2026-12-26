@@ -78,7 +78,7 @@ describe('refund rerun after a rejected send', () => {
         onSigned?.('w1', 100);
         return Promise.reject(new Error('timed out'));
       })
-      .mockResolvedValue('w2');
+      .mockResolvedValue({ hash: 'w2', settled: true });
     const settle = vi.fn<RefundClient['settle']>().mockResolvedValueOnce('unknown').mockResolvedValueOnce('failed');
     const client: RefundClient = { ...fakeLive().refundClient(), settleRefund: withdraw, settle };
     await runRefund(ARGS, io, fakeLive({ refundClient: () => client, preflight: () => approver.publicKey() }));

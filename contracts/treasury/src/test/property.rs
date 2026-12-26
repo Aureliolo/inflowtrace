@@ -4,7 +4,7 @@ use super::pq::{SEED, credit_of, key_of, pq_credit, pq_refund, refund_of, sign};
 use super::{DOMAIN, Fixture, MINIMUM, nonce};
 use crate::{Key, Settlement};
 use proptest::prelude::*;
-use soroban_sdk::testutils::Address as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, token};
 use std::vec::Vec;
 
@@ -12,13 +12,32 @@ const OPENING: i128 = 1_000;
 const ISSUED: u64 = 43;
 const UNISSUED: u64 = 44;
 const NEVER_ARRIVED: u8 = 255;
+const STELLAR: usize = 0;
+const SECOND: usize = 1;
+const PQ: usize = 2;
 
 #[derive(Clone, Copy, Debug)]
 enum Route {
-    Refund,
-    Credit(u64),
+    Refund(usize),
+    Credit(usize, u64),
     RefundPq,
     CreditPq(u64),
+}
+
+impl Route {
+    fn who(self) -> usize {
+        match self {
+            Self::Refund(who) | Self::Credit(who, _) => who,
+            Self::RefundPq | Self::CreditPq(_) => PQ,
+        }
+    }
+
+    fn outcome(self) -> Settlement {
+        match self {
+            Self::Refund(_) | Self::RefundPq => Settlement::Refunded,
+            Self::Credit(_, c) | Self::CreditPq(c) => Settlement::Credited(c),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +51,7 @@ struct Entry {
     amount: i128,
     customer: Option<u64>,
     state: Option<Settlement>,
+    decided: [Option<Settlement>; 3],
 }
 
 impl Entry {
@@ -46,9 +66,10 @@ impl Entry {
 
 fn route() -> impl Strategy<Value = Route> {
     let customer = prop_oneof![Just(ISSUED), Just(UNISSUED)];
+    let stellar = prop_oneof![Just(STELLAR), Just(SECOND)];
     prop_oneof![
-        Just(Route::Refund),
-        customer.clone().prop_map(Route::Credit),
+        stellar.clone().prop_map(Route::Refund),
+        (stellar, customer.clone()).prop_map(|(who, c)| Route::Credit(who, c)),
         Just(Route::RefundPq),
         customer.prop_map(Route::CreditPq),
     ]
@@ -80,13 +101,32 @@ fn settle(
     entries: &[Entry],
     pick: usize,
     route: Route,
-) -> (bool, Option<usize>, bool) {
+    limits: [i128; 3],
+) -> (bool, Option<usize>, bool, bool) {
     let (last, at) = last_of(entries, pick);
     let amount = at.map_or(1, |i| entries[i].amount);
     let key = key_of(&f.env, SEED);
     let outcome = match route {
-        Route::Refund => f.refund(last),
-        Route::Credit(customer) => f.credit(last, customer),
+        Route::Refund(who) => {
+            let approver = if who == STELLAR {
+                &f.approver
+            } else {
+                &f.second
+            };
+            f.treasury
+                .try_settle_refund(approver, &DOMAIN, &nonce(&f.env, last))
+                .map(Result::unwrap)
+        }
+        Route::Credit(who, customer) => {
+            let approver = if who == STELLAR {
+                &f.approver
+            } else {
+                &f.second
+            };
+            f.treasury
+                .try_settle_credit(approver, &DOMAIN, &nonce(&f.env, last), &customer)
+                .map(Result::unwrap)
+        }
         Route::RefundPq => pq_refund(f, last, &key, &sign(&f.env, last, &refund_of(f, amount))),
         Route::CreditPq(customer) => pq_credit(
             f,
@@ -95,10 +135,20 @@ fn settle(
             customer,
         ),
     };
-    let customer_ok = !matches!(route, Route::Credit(c) | Route::CreditPq(c) if c != ISSUED);
+    let customer_ok = !matches!(route, Route::Credit(_, c) | Route::CreditPq(c) if c != ISSUED);
     let predicted =
         customer_ok && at.is_some_and(|i| entries[i].state.is_none() && !entries[i].paid());
-    (outcome.is_ok(), at, predicted)
+    let agreed = at.is_some_and(|i| {
+        let entry = &entries[i];
+        entry.amount <= limits[route.who()]
+            || (0..3).any(|who| {
+                who != route.who() && entry.decided[who].as_ref() == Some(&route.outcome())
+            })
+    });
+    if let Ok(settled) = outcome {
+        assert_eq!(settled, agreed, "{route:?}");
+    }
+    (outcome.is_ok(), at, predicted, agreed)
 }
 
 fn check(f: &Fixture, entries: &[Entry], burned: i128, released: i128) {
@@ -139,9 +189,15 @@ fn check(f: &Fixture, entries: &[Entry], burned: i128, released: i128) {
     }
 }
 
-fn play(ops: &[Op]) {
+fn play(ops: &[Op], limits: [i128; 3]) {
     let f = Fixture::new();
-    f.treasury.add_pq_approver(&key_of(&f.env, SEED));
+    f.treasury.add_approver(&f.approver, &limits[STELLAR]);
+    f.treasury.add_approver(&f.second, &limits[SECOND]);
+    f.treasury
+        .add_pq_approver(&key_of(&f.env, SEED), &limits[PQ]);
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
     let mut entries: Vec<Entry> = Vec::new();
     let (mut burned, mut released) = (0, 0);
     for op in ops {
@@ -153,18 +209,19 @@ fn play(ops: &[Op]) {
                     amount,
                     customer,
                     state: None,
+                    decided: [None, None, None],
                 });
             }
             Op::Settle { pick, route } => {
-                let (ok, at, predicted) = settle(&f, &entries, pick, route);
+                let (ok, at, predicted, agreed) = settle(&f, &entries, pick, route, limits);
                 assert_eq!(ok, predicted, "{op:?}");
                 if let (true, Some(i)) = (ok, at) {
-                    entries[i].state = Some(match route {
-                        Route::Refund | Route::RefundPq => Settlement::Refunded,
-                        Route::Credit(c) | Route::CreditPq(c) => Settlement::Credited(c),
-                    });
-                    if matches!(route, Route::Refund | Route::RefundPq) {
-                        burned += entries[i].amount;
+                    entries[i].decided[route.who()] = Some(route.outcome());
+                    if agreed {
+                        entries[i].state = Some(route.outcome());
+                        if route.outcome() == Settlement::Refunded {
+                            burned += entries[i].amount;
+                        }
                     }
                 }
             }
@@ -193,8 +250,9 @@ proptest! {
 
     #[test]
     fn any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once(
-        ops in proptest::collection::vec(op(), 1..14)
+        ops in proptest::collection::vec(op(), 1..14),
+        limits in proptest::array::uniform3(0i128..300)
     ) {
-        play(&ops);
+        play(&ops, limits);
     }
 }

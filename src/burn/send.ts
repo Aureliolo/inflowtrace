@@ -29,6 +29,27 @@ export class BurnSentError extends Error {
   override name = 'BurnSentError';
 }
 
+export const receiptUnread =
+  (what: string, hash: Hex) =>
+  (cause: unknown): never => {
+    throw new BurnSentError(
+      `The ${what} transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`,
+      { cause },
+    );
+  };
+
+export const sendSigned = (
+  what: string,
+  client: { sendRawTransaction: (args: { serializedTransaction: Hex }) => Promise<Hex> },
+  signed: Hex,
+): Promise<Hex> =>
+  client.sendRawTransaction({ serializedTransaction: signed }).catch((cause: unknown) => {
+    throw new BurnSentError(
+      `The ${what} transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`,
+      { cause },
+    );
+  });
+
 export interface SendOptions {
   env?: Record<string, string | undefined>;
   rpcUrl?: string | undefined;
@@ -43,6 +64,7 @@ export interface SubmitOptions {
   approveAmount?: bigint | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
   onAllowance?: ((enough: boolean) => void) | undefined;
+  sent?: (() => Promise<void>) | undefined;
 }
 
 const ALLOWANCE_READS = 20;
@@ -78,8 +100,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   let approvalNonce: number | undefined;
   if (!enough) {
     approvalNonce = local ? await pendingCount() : undefined;
-    const approval = await wallet.writeContract({
-      address: chain.usdc,
+    const approve = {
       abi: erc20,
       functionName: 'approve',
       args: [
@@ -88,10 +109,25 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
           ? options.approveAmount
           : call.amount,
       ],
-      ...(approvalNonce !== undefined && { nonce: approvalNonce }),
-    });
+    } as const;
+    const approval = local
+      ? await sendSigned(
+          'approval',
+          publicClient,
+          await wallet.signTransaction(
+            await wallet.prepareTransactionRequest({
+              account,
+              to: chain.usdc,
+              data: encodeFunctionData(approve),
+              ...(approvalNonce !== undefined && { nonce: approvalNonce }),
+            }),
+          ),
+        )
+      : await wallet.writeContract({ address: chain.usdc, ...approve });
     options.onStep?.('approve', approval);
-    await publicClient.waitForTransactionReceipt({ hash: approval, timeout: options.receiptTimeoutMs });
+    await publicClient
+      .waitForTransactionReceipt({ hash: approval, timeout: options.receiptTimeoutMs })
+      .catch(receiptUnread('approval', approval));
     // A load-balanced RPC can answer the next simulation from a node that has not seen the approval yet.
     for (let read = 0; (await readAllowance()) < call.amount; read += 1) {
       if (read === ALLOWANCE_READS) throw new Error('The approval was mined but the RPC still shows no allowance.');
@@ -130,12 +166,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
             ...(nonce !== undefined && { nonce }),
           }),
         );
-        hash = await publicClient.sendRawTransaction({ serializedTransaction: signed }).catch((cause: unknown) => {
-          throw new BurnSentError(
-            `The burn transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`,
-            { cause },
-          );
-        });
+        hash = await sendSigned('burn', publicClient, signed);
       }
       break;
     } catch (error) {
@@ -144,14 +175,10 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     }
   }
   options.onStep?.('burn', hash);
+  await options.sent?.();
   const receipt = await publicClient
     .waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs })
-    .catch((cause: unknown) => {
-      throw new BurnSentError(
-        `The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`,
-        { cause },
-      );
-    });
+    .catch(receiptUnread('burn', hash));
   if (receipt.status !== 'success') throw new BurnRevertedError(`The burn transaction ${hash} reverted.`);
   return hash;
 }

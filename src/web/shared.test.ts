@@ -1,15 +1,60 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, focusHeading, redraw, rpcFetch, untilDrawn } from './shared.ts';
+import {
+  copyHtml,
+  csvText,
+  debounce,
+  focusHeading,
+  initCopy,
+  initMenus,
+  onLatest,
+  redraw,
+  rpcFetch,
+  untilDrawn,
+} from './shared.ts';
+import { FakeElement } from './testing.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
-describe('rpcFetch', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('csvText', () => {
+  it('starts with a byte order mark, so that a spreadsheet reads umlauts', () => {
+    expect([...new TextEncoder().encode(csvText(['Name'], [['Zürich']]))].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
+  });
+});
+
+describe('onLatest', () => {
+  it('works again when a newer view arrived while it was working', async () => {
+    let shown = 'older read';
+    const [from, result] = await onLatest(
+      () => shown,
+      (view) => {
+        shown = 'newer read';
+        return Promise.resolve(`arranged ${view}`);
+      },
+    );
+    expect([from, result]).toEqual(['newer read', 'arranged newer read']);
+  });
+});
+
+describe('csvText formulas', () => {
+  it('defuses a formula that a semicolon split would open, and leaves other semicolons', () => {
+    expect(csvText(['Memo'], [['r;=1+1;@a'], ['a; b']])).toContain("r;'=1+1;'@a\na; b");
   });
 
+  it('defuses a formula on a new line inside a cell', () => {
+    expect(csvText(['Memo'], [['x\n=1+2;']])).toContain(`"x\n'=1+2;"`);
+  });
+
+  it('defuses a formula behind quotes after a semicolon', () => {
+    expect(csvText(['Memo'], [['a;"=1+2;']])).toContain(`"a;""'=1+2;"`);
+  });
+});
+
+describe('rpcFetch', () => {
+  beforeEach(() => vi.useFakeTimers());
   it('asks a refused call once more', async () => {
     const fetchFn = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ status: 200 });
     vi.stubGlobal('fetch', fetchFn);
@@ -52,7 +97,6 @@ describe('rpcFetch', () => {
 
 describe('debounce', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
 
   it('runs a search once, after the typing pauses', () => {
     const run = vi.fn();
@@ -72,6 +116,68 @@ describe('copyHtml', () => {
     const html = copyHtml('CABC<1>', 'treasury contract ID');
     expect(html).toContain('<span class="mono">CABC&lt;1&gt;</span>');
     expect(html).toContain('data-copy="CABC&lt;1&gt;" aria-label="Copy treasury contract ID"');
+  });
+});
+
+describe('initCopy', () => {
+  beforeEach(() => vi.useFakeTimers());
+  const copied = async (): Promise<{ textContent: string }> => {
+    const box = { textContent: '' };
+    class Button extends FakeElement {
+      override dataset = { copy: 'x' };
+      closest(): this {
+        return this;
+      }
+    }
+    let click: (event: { target: unknown }) => void = () => undefined;
+    vi.stubGlobal('Element', Button);
+    vi.stubGlobal('document', {
+      getElementById: () => box,
+      addEventListener: (_type: string, listener: typeof click) => {
+        click = listener;
+      },
+    });
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    initCopy();
+    click({ target: new Button() });
+    await Promise.resolve();
+    return box;
+  };
+
+  it('says Copied to a screen reader, since the label hides the new button text', async () => {
+    expect((await copied()).textContent).toBe('Copied');
+  });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    const box = await copied();
+    box.textContent = 'Payment received.';
+    vi.advanceTimersByTime(1500);
+    expect(box.textContent).toBe('Payment received.');
+  });
+});
+
+describe('initMenus', () => {
+  it('closes an open More menu on a press elsewhere or Escape, not on a press inside', () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const inside = {};
+    const summary = { focus: vi.fn() };
+    const menu = { open: true, contains: (node: unknown) => node === inside, querySelector: () => summary };
+    vi.stubGlobal('document', {
+      activeElement: inside,
+      querySelectorAll: () => [menu],
+      addEventListener: (type: string, listen: (event: unknown) => void) => listeners.set(type, listen),
+    });
+    initMenus();
+    listeners.get('click')?.({ target: inside });
+    expect(menu.open).toBe(true);
+    listeners.get('click')?.({ target: {} });
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    listeners.get('keydown')?.({ key: 'a' });
+    expect(menu.open).toBe(true);
+    listeners.get('keydown')?.({ key: 'Escape' });
+    expect(menu.open).toBe(false);
+    expect(summary.focus).toHaveBeenCalledOnce();
   });
 });
 
@@ -109,11 +215,6 @@ describe('untilDrawn', () => {
     );
     untilDrawn({} as Node, look);
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('looks again on each change until it is drawn', () => {
     change();
     found = true;
@@ -140,7 +241,7 @@ describe('redraw', () => {
     hidden: boolean;
     open = false;
     scrollLeft = 0;
-    parentElement: { closest: () => Node | undefined } | null = null;
+    parentElement: { closest: () => Node | undefined; querySelector: (selector: string) => Node | null } | null = null;
     readonly tagName: string;
     private readonly attributes: Map<string, string>;
     constructor(tagName: string, attributes: string) {
@@ -176,7 +277,13 @@ describe('redraw', () => {
         ([, tag = '', attributes = '']) => {
           const node = new Node(tag, attributes);
           const around = section;
-          node.parentElement = { closest: () => around };
+          node.parentElement = {
+            closest: () => around,
+            querySelector: (selector) =>
+              selector === 'button:not([disabled])'
+                ? (nodes.find((n) => n.tagName === 'button' && n.getAttribute('disabled') === null) ?? null)
+                : null,
+          };
           if (tag === 'section') section = node;
           return node;
         },
@@ -212,8 +319,6 @@ describe('redraw', () => {
     });
   });
   afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
     pressed = false;
   });
 
@@ -241,6 +346,18 @@ describe('redraw', () => {
     expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
   });
 
+  const keepsItsControl = (name: string): void => {
+    const at = (value: string): string => `<button type="button" ${name}="${value}"></button>`;
+    draw(at('old'));
+    by(name, 'old')?.focus();
+    draw(at('new') + at('old'));
+    expect(page.activeElement?.getAttribute(name)).toBe('old');
+  };
+
+  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', keepsItsControl);
+
+  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', keepsItsControl);
+
   it('puts the focus on the next heading, and keeps it there over a redraw', () => {
     const html = '<section aria-label="Inflow"><h2></h2></section>';
     draw(html);
@@ -249,6 +366,14 @@ describe('redraw', () => {
     draw(html);
     expect(page.activeElement).toBe(element('h2'));
     expect(page.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('leaves the chosen tab in the Tab order when the focused one was not', () => {
+    const tab = (index: string): string => `<button type="button" data-method="wallet" tabindex="${index}"></button>`;
+    draw(tab('-1'));
+    by('data-method', 'wallet')?.focus();
+    draw(tab('0'));
+    expect(page.activeElement?.getAttribute('tabindex')).toBe('0');
   });
 
   it('waits while a date field or select has the focus, and draws once it is left', () => {
@@ -310,6 +435,25 @@ describe('redraw', () => {
     expect(element('.table-wrap')?.scrollLeft).toBe(40);
     expect(page.activeElement?.getAttribute('data-copy')).toBe('b-address');
     expect(nodes).toContain(page.activeElement);
+  });
+
+  it('keeps a named answer open when a new one is added above it', () => {
+    const answer = (id: string): string => `<details id="${id}"></details>`;
+    draw(answer('old'));
+    const old = by('id', 'old');
+    if (old) old.open = true;
+    draw(answer('new') + answer('old'));
+    expect(by('id', 'old')?.open).toBe(true);
+    expect(by('id', 'new')?.open).toBe(false);
+  });
+
+  it('moves the focus to Previous when the redrawn Next is disabled', () => {
+    const pager = (next: string): string =>
+      `<button type="button" data-ppage="0"></button><button type="button" data-ppage="2"${next}></button>`;
+    draw(pager(''));
+    by('data-ppage', '2')?.focus();
+    draw(pager(' disabled'));
+    expect(page.activeElement).toBe(by('data-ppage', '0'));
   });
 
   it('takes no focus it did not hold', () => {

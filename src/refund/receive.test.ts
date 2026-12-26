@@ -1,15 +1,27 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
-import { fakeLive } from '../live/fake.ts';
+import { DEPLOYMENTS, fakeLive } from '../live/fake.ts';
 import type { Live } from '../live/live.ts';
+import { STELLAR_TOKEN_MESSENGER_MINTER } from '../scan/message.ts';
 import { RECEIVE_REFUND_USAGE, runReceiveRefund } from './receive.ts';
 
 const BURN = 'b'.repeat(64);
 
-function setup(settle: 'success' | 'failed' | 'unknown' = 'success', overrides: Partial<Live> = {}) {
+function burnBy(contract: string): string {
+  const message = Buffer.alloc(376);
+  message.set(STELLAR_TOKEN_MESSENGER_MINTER, 44);
+  message.set(StrKey.decodeContract(contract), 248);
+  return `0x${message.toString('hex')}`;
+}
+
+const MESSAGE = burnBy(DEPLOYMENTS.treasury.id);
+
+function setup(settle: 'success' | 'recorded' | 'failed' | 'unknown' = 'success', overrides: Partial<Live> = {}) {
   const client = {
     settle: vi.fn(() => Promise.resolve(settle)),
-    settleRefund: vi.fn(() => Promise.resolve('x')),
-    attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
+    settleRefund: vi.fn(() => Promise.resolve({ hash: 'x', settled: true })),
+    attest: vi.fn(() => Promise.resolve({ message: MESSAGE, attestation: '0x03' })),
+    received: vi.fn(() => Promise.resolve(false)),
     receive: vi.fn(() => Promise.resolve(`0x${'e'.repeat(64)}`)),
   };
   return {
@@ -24,10 +36,29 @@ describe('inflowtrace receive-refund', () => {
     const result = await run(['--chain', 'ethereum-sepolia', BURN]);
     expect(result.code).toBe(0);
     expect(client.receive).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', {
-      message: '0x0102',
+      message: MESSAGE,
       attestation: '0x03',
     });
     expect(result.out).toContain(`https://sepolia.etherscan.io/tx/0x${'e'.repeat(64)}`);
+  });
+
+  it('reports a refund that already arrived and does not receive it again', async () => {
+    const { client, run } = setup();
+    client.received.mockResolvedValue(true);
+    const result = await run(['--chain', 'base-sepolia', BURN]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('The refund had already been received on base-sepolia');
+    expect(client.receive).not.toHaveBeenCalled();
+  });
+
+  it('refuses a burn the treasury did not send', async () => {
+    const { client, run } = setup();
+    client.attest.mockResolvedValue({ message: burnBy(DEPLOYMENTS.receiver.id), attestation: '0x03' });
+    client.received.mockResolvedValue(true);
+    const result = await run(['--chain', 'base-sepolia', BURN]);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('is not a burn by the treasury');
+    expect(client.receive).not.toHaveBeenCalled();
   });
 
   it('refuses a hash that did not settle and receives nothing', async () => {

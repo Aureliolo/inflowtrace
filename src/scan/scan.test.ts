@@ -45,6 +45,9 @@ function replay(recorded: readonly Recorded[]): {
   const calls: { method: string; params: Record<string, unknown> | undefined }[] = [];
   const fetchFn: RpcFetch = (_url, init) => {
     const { method, params } = JSON.parse(init.body) as { method: string; params?: Record<string, unknown> };
+    // A scan reads what the treasury holds for its open deposits. These recordings hold nothing.
+    if (method === 'getLedgerEntries')
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { entries: [] } }) });
     calls.push({ method, params });
     const next = recorded[calls.length - 1];
     if (next?.method !== method) throw new Error(`Unexpected ${method} call number ${String(calls.length)}`);
@@ -112,6 +115,43 @@ const receiveCall = (message: Buffer) =>
   );
 const payment = Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' });
 
+describe('scan with a treasury that holds decisions', () => {
+  it('puts them on the open deposit, or says they could not be read', async () => {
+    const event = transferEvent(1, target.treasury, amount(5_000_000n));
+    const found = { ...event, contractId: target.usdc };
+    const answering = (entries: () => unknown): RpcFetch => {
+      const results: Record<string, () => unknown> = {
+        getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
+        getEvents: () => ({ events: [found], cursor: cursorAt(1000), latestLedger: 1000 }),
+        getTransaction: () => ({ envelopeXdr: envelope(plainCall) }),
+        getLedgerEntries: entries,
+      };
+      return (_url, init) => {
+        const { method } = JSON.parse(init.body) as { method: string };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ result: results[method]?.() }),
+        });
+      };
+    };
+    const [unread] = (
+      await scan(
+        answering(() => ({})),
+        target,
+      )
+    ).deposits;
+    expect(unread).toMatchObject({ txHash: event.txHash, approvalsUnread: true });
+    const [read] = (
+      await scan(
+        answering(() => ({ entries: [] })),
+        target,
+      )
+    ).deposits;
+    expect(read).not.toHaveProperty('approvalsUnread');
+  });
+});
+
 describe('scan with a limit on lookups', () => {
   it('reads the named transaction first, then arrivals, and keeps the rest as plain transfers', async () => {
     const toTreasury = (index: number, from: string) => transferEvent(index, target.treasury, amount(5n), from);
@@ -140,6 +180,15 @@ describe('scan with a limit on lookups', () => {
 
     const two = await read(2, [arrival, arrival]);
     expect(two.read).toEqual([events[0]?.txHash, events[2]?.txHash]);
+  });
+});
+
+describe('a direct transfer past the limit on lookups', () => {
+  it('is marked as not read', async () => {
+    const events = [transferEvent(1, target.treasury, amount(5n))];
+    const { fetchFn } = replay([health(10), eventsPage(events, 1000), eventsPage([], 1000)]);
+    const { deposits } = await scan(fetchFn, { ...target, lookups: { first: '', max: 0 } });
+    expect(deposits[0]?.chain.unread).toBe(true);
   });
 });
 
@@ -296,9 +345,22 @@ describe('scan with synthetic RPC answers', () => {
   describe('settle events from the treasury', () => {
     const NONCE = Buffer.alloc(32, 0x12);
     const message = () => burnMessage((m) => NONCE.copy(m, 12));
-    const settleEvent = (index: number, name: string, extra: Record<string, bigint | string>) => {
+    const fromTreasury = (index: number, name: string, data: ReturnType<typeof nativeToScVal>, inTopic = false) => ({
+      ...transferEvent(index, target.treasury, data),
+      contractId: target.treasury,
+      topic: [nativeToScVal(name, { type: 'symbol' }), ...(inTopic ? [nativeToScVal(NONCE)] : [])].map((t) =>
+        t.toXdr('base64'),
+      ),
+    });
+    const settleEvent = (index: number, name: string, extra: Record<string, bigint | string>, inTopic = false) => {
       const data = nativeToScVal(
-        { amount: 9n, ...(name === 'released' ? {} : { approver: payer }), nonce: NONCE, source_domain: 0, ...extra },
+        {
+          amount: 9n,
+          ...(name === 'released' ? {} : { approver: payer }),
+          ...(!inTopic && { nonce: NONCE }),
+          source_domain: 0,
+          ...extra,
+        },
         {
           type: {
             amount: ['symbol', 'i128'],
@@ -310,11 +372,7 @@ describe('scan with synthetic RPC answers', () => {
           },
         },
       );
-      return {
-        ...transferEvent(index, target.treasury, data),
-        contractId: target.treasury,
-        topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')],
-      };
+      return fromTreasury(index, name, data, inTopic);
     };
     const onChain = { at: 1_797_336_000, amount: 9n };
     const proof = { approver: payer, ...onChain };
@@ -328,16 +386,16 @@ describe('scan with synthetic RPC answers', () => {
       return (await scan(fetchFn, target)).deposits;
     };
 
-    it('marks the unmatched deposit whose arrival the treasury refunded, with the settle transaction', async () => {
-      const [deposit] = await scanned([settleEvent(2, 'refunded', {})]);
+    it.each([false, true])('marks a refunded deposit with the settle transaction, nonce topic %s', async (inTopic) => {
+      const [deposit] = await scanned([settleEvent(2, 'refunded', {}, inTopic)]);
       expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
-    it('marks a refund or a credit that a post-quantum key approved, naming the key by its id', async () => {
+    it.each([false, true])('names the post-quantum key of a refund or a credit, nonce topic %s', async (inTopic) => {
       const id = Buffer.alloc(32, 7);
       const pqEvent = (index: number, name: string, extra: Record<string, bigint>) => {
         const data = nativeToScVal(
-          { amount: 9n, approver: id, nonce: NONCE, source_domain: 0, ...extra },
+          { amount: 9n, approver: id, ...(!inTopic && { nonce: NONCE }), source_domain: 0, ...extra },
           {
             type: {
               amount: ['symbol', 'i128'],
@@ -348,11 +406,7 @@ describe('scan with synthetic RPC answers', () => {
             },
           },
         );
-        return {
-          ...transferEvent(index, target.treasury, data),
-          contractId: target.treasury,
-          topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')],
-        };
+        return fromTreasury(index, name, data, inTopic);
       };
       const pq = { ...onChain, approver: id.toString('hex'), postQuantum: true };
       const [refunded] = await scanned([pqEvent(2, 'refunded_pq', {})]);
@@ -366,7 +420,7 @@ describe('scan with synthetic RPC answers', () => {
       });
       const [released] = await scanned([
         pqEvent(3, 'credited_pq', { customer_id: 43n }),
-        settleEvent(4, 'released', { customer_id: 43n }),
+        settleEvent(4, 'released', { customer_id: 43n }, inTopic),
       ]);
       expect(released?.chain.settled).toMatchObject({
         kind: 'release',
@@ -407,17 +461,12 @@ describe('scan with synthetic RPC answers', () => {
           },
         },
       );
-      const event = {
-        ...transferEvent(2, target.treasury, data),
-        contractId: target.treasury,
-        topic: [nativeToScVal('released_pq', { type: 'symbol' }).toXdr('base64')],
-      };
-      const [deposit] = await scanned([event]);
+      const [deposit] = await scanned([fromTreasury(2, 'released_pq', data)]);
       expect(deposit?.chain.settled).toBeUndefined();
     });
 
-    it('marks a credited deposit with the customer it went to', async () => {
-      const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
+    it.each([false, true])('marks a credited deposit with its customer, nonce topic %s', async (inTopic) => {
+      const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n }, inTopic)]);
       expect(deposit?.chain.settled).toEqual({
         kind: 'credit',
         txHash: '3'.padStart(64, '0'),
@@ -426,8 +475,8 @@ describe('scan with synthetic RPC answers', () => {
       });
     });
 
-    it('marks an arrival the admin released, and a release after a credit replaces the credit', async () => {
-      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n })]);
+    it.each([false, true])('marks a release, also one after a credit, nonce topic %s', async (inTopic) => {
+      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n }, inTopic)]);
       expect(released?.chain.settled).toEqual({
         kind: 'release',
         txHash: '4'.padStart(64, '0'),
@@ -435,8 +484,8 @@ describe('scan with synthetic RPC answers', () => {
         ...onChain,
       });
       const [after] = await scanned([
-        settleEvent(3, 'credited', { customer_id: 43n }),
-        settleEvent(4, 'released', { customer_id: 43n }),
+        settleEvent(3, 'credited', { customer_id: 43n }, inTopic),
+        settleEvent(4, 'released', { customer_id: 43n }, inTopic),
       ]);
       expect(after?.chain.settled).toEqual({
         kind: 'release',
@@ -498,13 +547,19 @@ describe('scan with synthetic RPC answers', () => {
       { amount: 9n, to_muxed_id: 43n },
       { type: { amount: ['symbol', 'i128'], to_muxed_id: ['symbol', 'u64'] } },
     );
-    const arrivalEvent = (index: number, fields: { source_domain: number; customer_id: bigint; amount: bigint }) => ({
+    const arrivalEvent = (
+      index: number,
+      fields: { source_domain: number; customer_id: bigint; amount: bigint },
+      inTopic = false,
+    ) => ({
       ...transferEvent(index, target.treasury, amount(0n)),
       contractId: target.receiver,
       txHash: '1'.padStart(64, '0'),
-      topic: [nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')],
+      topic: [nativeToScVal('arrival', { type: 'symbol' }), ...(inTopic ? [nativeToScVal(NONCE)] : [])].map((t) =>
+        t.toXdr('base64'),
+      ),
       value: nativeToScVal(
-        { ...fields, nonce: NONCE },
+        { ...fields, ...(!inTopic && { nonce: NONCE }) },
         {
           type: {
             source_domain: ['symbol', 'u32'],
@@ -526,8 +581,21 @@ describe('scan with synthetic RPC answers', () => {
     };
     const paid = { source_domain: 27, customer_id: 43n, amount: 9n };
 
-    it('lists the payment as a Stellar deposit from the payer, with the arrival it was booked under', async () => {
-      const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid)]);
+    it('keeps the domain and nonce of a cross-chain payment it does not look up', async () => {
+      const events = [
+        transferEvent(1, target.treasury, muxed, target.receiver),
+        arrivalEvent(2, { ...paid, source_domain: 6 }),
+      ];
+      const { fetchFn } = replay([health(10), eventsPage(events, 1000), eventsPage([], 1000)]);
+      const [deposit] = (await scan(fetchFn, { ...target, lookups: { first: '', max: 0 } })).deposits;
+      expect(deposit).toMatchObject({ sourceChain: 6, sender: `unknown (arrived through ${target.receiver})` });
+      expect(deposit?.chain.cctp).toEqual({ sourceDomain: 6, nonce: NONCE_HEX, sender: '' });
+      expect(deposit?.chain.unread).toBeUndefined();
+    });
+
+    it.each([false, true])('lists a payment with the arrival it was booked under, nonce topic %s', async (inTopic) => {
+      const events = [transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid, inTopic)];
+      const [deposit] = await scanned(events);
       expect(deposit).toMatchObject({ sourceChain: 'stellar', sender: payer, amount: 9n, hookCustomerId: 43n });
       expect(deposit?.chain.cctp).toEqual({ sourceDomain: 27, nonce: NONCE_HEX, sender: payer });
     });
@@ -720,6 +788,8 @@ describe('scan with synthetic RPC answers', () => {
     ]);
     expect(params.filters[0]?.topics[0]?.[2]).toBe(new Address(target.treasury).toScVal().toXdr('base64'));
     expect(params.filters[1]?.topics[0]?.[1]).toBe(new Address(target.receiver).toScVal().toXdr('base64'));
+    const arrival = nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64');
+    expect(params.filters[4]?.topics).toEqual([[arrival], [arrival, '*']]);
   });
 
   it('honours a later --from-ledger and clamps an earlier one to what the RPC still holds', async () => {

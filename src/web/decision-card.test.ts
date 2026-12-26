@@ -2,28 +2,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   claimLine,
   clockText,
+  searchCustomers,
   decisionCard,
   decisionView,
   defaultPick,
   evidenceTicks,
-  refusalCode,
   refusalText,
   whyText,
   type Choice,
   type DecisionUi,
   type DecisionView,
 } from './decision-card.ts';
-import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { CHECK_WAIT_MS, CODE_RETRY_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
-import { config, stray } from './testing.ts';
-import { deskItems } from '../demo/demo.ts';
+import { FakeElement, config, stray } from './testing.ts';
+import { deskItems } from '../desk/items.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
 const OK: Simulation = { ok: true };
-const ISSUED = 'Error(Contract, #5)';
+const ISSUED = { ok: false, message: 'Error(Contract, #5)', code: '5' } as const;
 
 const alice = {
   id: '43',
@@ -86,7 +86,7 @@ function read(view: DecisionView, ui: DecisionUi = { picked: defaultPick(view), 
 
 type Row = [string, DecisionView, DecisionUi | undefined, string, string | undefined, string | undefined, boolean];
 
-const checked = 'Checked. 1.35 USDC is booked to Alice Ltd. Cannot be undone.';
+const checked = 'Checked. 1.35 USDC will be credited to Alice Ltd. Cannot be undone.';
 const pickOne = 'Pick one. It is checked before anything is sent.';
 
 const STATES: Row[] = [
@@ -96,7 +96,7 @@ const STATES: Row[] = [
     'refund picked',
     { ...strong, amount: '1.50' },
     { picked: 'refund', check: OK },
-    'Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.',
+    'Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.',
     'refund',
     'Approve refund',
     false,
@@ -122,6 +122,15 @@ const STATES: Row[] = [
     false,
   ],
   [
+    'looking for a wallet',
+    { ...strong, wallet: { kind: 'none', looking: true } },
+    undefined,
+    'Only a listed wallet can approve here. Try it in Test mode',
+    ALICE,
+    'Looking for a wallet',
+    true,
+  ],
+  [
     'wallet not on the list',
     { ...strong, wallet: { kind: 'outsider', address: `GDEM${'A'.repeat(48)}O71A` } },
     undefined,
@@ -142,7 +151,7 @@ const STATES: Row[] = [
   [
     'treasury refuses',
     strong,
-    { picked: 'credit:258', check: { ok: false, message: ISSUED } },
+    { picked: 'credit:258', check: ISSUED },
     'The treasury refuses this credit: Dana BV is not set up on it yet. Pick someone else.',
     'credit:258',
     'Approve credit',
@@ -188,7 +197,7 @@ const STATES: Row[] = [
     '1 of 2, you are the second',
     { ...strong, approvals: { ...approvals, second: 'you' } },
     undefined,
-    'Checked. If you approve, 1.35 USDC is booked to Alice Ltd. Cannot be undone.',
+    'Checked. If you approve, 1.35 USDC will be credited to Alice Ltd. Cannot be undone.',
     ALICE,
     'Approve credit',
     false,
@@ -206,7 +215,7 @@ const STATES: Row[] = [
     '1 of 2, you signed',
     { ...strong, link: '#tx', approvals: { ...approvals, second: 'other' } },
     undefined,
-    'You approved this credit. One more approver must agree.',
+    'No money has moved. Send the link to the second approver.',
     ALICE,
     'Copy link for the second approver',
     false,
@@ -215,7 +224,16 @@ const STATES: Row[] = [
     'a second approver needed',
     { ...strong, needsSecond: true },
     undefined,
-    'Checked. 1.35 USDC is booked to Alice Ltd. A second approver must agree.',
+    'Checked. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
+    ALICE,
+    'Approve credit',
+    false,
+  ],
+  [
+    'a second approver needed by the post-quantum key alone',
+    { ...strong, needsSecond: false, pqNeedsSecond: true, pqSwitch: true },
+    { picked: ALICE, check: OK, postQuantum: true },
+    'Checked with the Stellar test key. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -233,7 +251,7 @@ const STATES: Row[] = [
     'another customer picked',
     strong,
     { picked: 'credit:7', check: OK },
-    'Checked. 1.35 USDC is booked to Bob GmbH. Cannot be undone.',
+    'Checked. 1.35 USDC will be credited to Bob GmbH. Cannot be undone.',
     'credit:7',
     'Approve credit',
     false,
@@ -251,7 +269,7 @@ const STATES: Row[] = [
     'out of funds',
     { ...strong, noFunds: true },
     { picked: ALICE },
-    'Test mode cannot sign right now. It is restored within a day.',
+    'Test mode cannot settle anything right now. Please try again later.',
     ALICE,
     'Approve credit',
     true,
@@ -286,6 +304,10 @@ const STATES: Row[] = [
   ['resolved', { ...strong, progress: { ...sent, state: 'resolved' } }, {}, '', undefined, undefined, false],
 ];
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the decision card', () => {
   it.each(STATES)('%s', (_name, view, ui, status, picked, button, off) => {
     const got = read(view, ui);
@@ -297,10 +319,16 @@ describe('the decision card', () => {
     });
   });
 
+  it('keeps the button when no wallet is found, with Install wallet beside it', () => {
+    const view: DecisionView = { ...strong, wallet: { kind: 'none', missing: true } };
+    const html = decisionCard(view, { picked: defaultPick(view), check: OK }, NOW);
+    expect(html).toMatch(/Install wallet<\/a><button [^>]*data-a="connect"/);
+  });
+
   it('says one status line, the first that applies', () => {
     const unsent: DecisionView = { ...strong, saved: true, wallet: { kind: 'none' } };
     const all: DecisionView = { ...unsent, approval: 'unanswered' };
-    const refused: DecisionUi = { picked: ALICE, check: { ok: false, message: ISSUED } };
+    const refused: DecisionUi = { picked: ALICE, check: ISSUED };
     expect(read(all, refused).status).toMatch(/^No answer yet/);
     expect(read({ ...all, approval: 'signing' }, refused).status).toMatch(/^Sign it/);
     expect(read(unsent, refused).status).toMatch(/^The treasury refuses/);
@@ -309,25 +337,83 @@ describe('the decision card', () => {
   });
 
   it('shows the resolved and sending states in words with the approver', () => {
-    const sending = read({ ...strong, progress: { ...sent, state: 'sending' } }, {});
+    const sending = read({ ...strong, progress: { ...sent, state: 'sending', refund: 'Refund sent' } }, {});
     expect(text(sending.html)).toContain('Refund to the sender Approved by Treasury approver GCKL…CILM, 24 Dec, 08:58');
-    expect(sending.html).toContain('Sending refund');
+    expect(sending.html).toContain('Refund sent</span>');
+    const { choice, by, at } = sent;
+    const unsent = read({ ...strong, progress: { choice, by, at, state: 'sending' } }, {});
+    expect(unsent.html).toContain('Sending refund');
     const done = read({ ...strong, progress: { ...sent, state: 'resolved', choice: approvals.choice } }, {});
     expect(text(done.html)).toContain('Credited to Alice Ltd, Customer 43');
+  });
+
+  it('names the finished step Confirmed and never says it took 0 s', () => {
+    const done = read({ ...strong, progress: { ...sent, state: 'arrived', doneAt: sent.at } });
+    expect(text(done.html)).toContain('Confirmed Took under a second');
+    expect(done.status).toBe('Refund arrived.');
+    expect(text(done.html)).not.toContain('Confirming');
+  });
+
+  it('tells a visitor who plays both approvers that the second press is theirs', () => {
+    const both: DecisionView = { ...strong, bothYours: true, needsSecond: true };
+    expect(read(both).status).toContain('Two approvers must agree. In Test mode you press for both.');
+    for (const [second, key] of [
+      ['postQuantum', 'the post-quantum key'],
+      ['stellar', 'the Stellar test key'],
+    ] as const) {
+      const got = read({ ...both, approvals: { ...approvals, second, tx: 'e'.repeat(64) } });
+      expect(text(got.html)).toContain(`Your turn again: press as the second approver, with ${key}`);
+      expect(got.button).toBe('Approve as second approver');
+      const flipped = read(
+        { ...both, approvals: { ...approvals, second } },
+        { picked: defaultPick({ ...both, approvals: { ...approvals, second } }), check: OK, postQuantum: true },
+      );
+      expect(flipped.status).not.toContain('Checked with the Stellar test key');
+      expect(got.html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${'e'.repeat(64)}"`);
+    }
+  });
+
+  it('says a settled ID was never issued and who was credited', () => {
+    const progress = { ...sent, state: 'arrived', choice: approvals.choice } as const;
+    const got = text(read({ ...strong, progress }, {}).html);
+    expect(got).toContain('Customer ID 443 was never issued. Credited to Alice Ltd.');
+    expect(got).not.toContain('does not exist');
+    expect(text(read({ ...strong, progress: { ...sent, state: 'arrived' } }, {}).html)).toContain(
+      'Customer ID 443 was never issued. From',
+    );
+  });
+
+  it('explains an exact amount above the rounded one', () => {
+    const back = 'This includes what was left of the bridge fee. A refund sends back all of it.';
+    expect(text(read({ ...strong, leftover: true }).html)).toContain(back);
+    expect(text(read(strong).html)).not.toContain(back);
+    expect(text(read({ ...strong, leftover: true, noRefund: 'x' }).html)).not.toContain('A refund sends back');
+  });
+
+  it('keeps the link to the source payment the page sent', () => {
+    const item = stray({ hookCustomerId: 443n });
+    const view = decisionView(item, {
+      customers: config.customers,
+      treasury: config.treasury,
+      issued: ['43'],
+      paidTx: '0xpaid',
+    });
+    expect(view.sent?.url).toMatch(/\/tx\/0xpaid$/);
   });
 
   it('writes the two approval lines and locks the switch', () => {
     const view: DecisionView = { ...strong, pqSwitch: true, approvals: { ...approvals, second: 'postQuantum' } };
     const { html } = read(view);
-    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC The post-quantum key is the second approver');
+    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC Your turn again');
     expect(html).toContain('role="switch" data-f="pq" aria-describedby="dc-pqh" checked disabled');
+    expect(text(html)).toContain('A newer kind of key, built to resist quantum computers.');
   });
 
   it('offers a refund as text when nobody is a likely owner', () => {
     const got = read(noOwner);
     expect(text(got.html)).toContain('No likely owner. Refund it. Credit a customer instead');
     expect(got).toMatchObject({ button: 'Approve refund', off: false });
-    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.');
+    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.');
   });
 
   it('turns a blocked refund off with its reason and warns on a shared sender', () => {
@@ -344,7 +430,7 @@ describe('the decision card', () => {
     expect(read(strong).html).toContain('Strong match');
     expect(read({ ...weak, claim: '43' }).html).toContain('Claimed by sender');
     expect(read(weak).html).toContain('Possible match');
-    const refused = read(strong, { picked: ALICE, check: { ok: false, message: ISSUED } }).html;
+    const refused = read(strong, { picked: ALICE, check: ISSUED }).html;
     expect(refused).toContain('Refused');
     expect(refused).not.toContain('Strong match');
     expect(read({ ...weak, claim: '7' }).html.indexOf('p-credit:7')).toBeLessThan(
@@ -380,17 +466,19 @@ describe('the decision card', () => {
     expect(evidenceTicks(owner, '443', true)).toEqual([
       'The sending wallet signed a claim for this customer',
       'Paid 5 times before',
-      'ID 443 is one digit away from 43',
+      'ID 443 is one typo away from 43',
     ]);
     expect(evidenceTicks(alice, '443', false)[1]).toBe('Amount fits invoice INV-4302 (1.35 USDC)');
+    expect(evidenceTicks({ ...alice, kinds: ['nearMemo'] }, '443', false)).toEqual([
+      "The memo is one typo away from this customer's",
+    ]);
     expect(claimLine('wrong-signer')).toBe('This claim was not signed by the sending wallet.');
     expect(lateText(NOW - 86_400, NOW)).toBeUndefined();
     expect(lateText(NOW - 90_000, NOW)).toBe('Late, 1 day');
     expect(lateText(NOW - 7 * 86_400, NOW)).toBe('Late, 7 days');
-    expect(refusalCode('The treasury refused: the arrival was already settled.')).toBe('3');
     expect(refusalText('refund', '12', '')).toBe('The treasury refuses this refund: this key is not an approver.');
-    expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know.');
-    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42 of about 5 min');
+    expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know. Reload the page and try again.');
+    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42, usually 1 to 5 minutes');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 370 }, NOW)).toBe('Taking longer than usual, 6:10');
   });
 
@@ -420,18 +508,14 @@ describe('the decision card', () => {
   });
 });
 
-class Slot {
+class Slot extends FakeElement {
   className = '';
-  private html = '';
-  get innerHTML(): string {
-    return this.html;
+  override get innerHTML(): string {
+    return super.innerHTML;
   }
-  set innerHTML(value: string) {
+  override set innerHTML(value: string) {
     if (active?.slot === this) active = undefined;
-    this.html = value;
-  }
-  querySelector(): null {
-    return null;
+    super.innerHTML = value;
   }
 }
 
@@ -559,8 +643,6 @@ describe('a card while an approval is failed or running', () => {
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     page.card.show(view);
     expect(page.status()).toMatch(/^Checked\./);
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 });
 
@@ -569,18 +651,13 @@ describe('the decision card on a page', () => {
     vi.useFakeTimers();
     active = undefined;
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it('checks a strong choice by itself and then turns the button on', async () => {
     const check = vi.fn(() => Promise.resolve(OK));
     const page = mount({ check });
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
+    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, strong.id);
     expect(page.status()).toBe(checked);
     expect(page.html()).not.toContain('aria-disabled');
   });
@@ -604,7 +681,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenLastCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
+    expect(check).toHaveBeenLastCalledWith({ kind: 'credit', customerId: 43n }, strong.id);
     expect(page.status()).toBe(checked);
   });
 
@@ -620,7 +697,7 @@ describe('the decision card on a page', () => {
     expect(check).toHaveBeenCalledTimes(1);
     page.choose(ALICE);
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    answers[0]?.({ ok: false, message: ISSUED });
+    answers[0]?.(ISSUED);
     await vi.advanceTimersByTimeAsync(0);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     answers[1]?.(OK);
@@ -630,7 +707,7 @@ describe('the decision card on a page', () => {
 
   it('turns the button off for a refused choice and on again after another is checked', async () => {
     const page = mount({
-      check: (action) => Promise.resolve(action.kind === 'credit' ? { ok: false, message: ISSUED } : OK),
+      check: (action) => Promise.resolve(action.kind === 'credit' ? ISSUED : OK),
     });
     page.card.show(strong);
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
@@ -646,7 +723,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     page.card.show({ ...strong, id: 'b'.repeat(64) });
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check.mock.calls.map((call: unknown[]) => call[2])).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
+    expect(check.mock.calls.map((call: unknown[]) => call[1])).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
   });
 
   it('shows the steps from the press on, before there is a transaction', () => {
@@ -694,10 +771,173 @@ describe('what the Unmatched page asks of the card', () => {
     expect(read(view, { picked: undefined }).status).toBe(claimLine('unknown-customer', '999'));
   });
 
+  it.each([
+    ['resolved', 'Refunded', 'Refunded to the sender'],
+    ['resolved', 'Refund sent', 'Refund sent to the sender'],
+    ['sending', 'Refunded', 'Refunded to the sender'],
+    ['sending', 'Refund sent', 'Refund to the sender'],
+  ] as const)('says one thing on a %s card that reads %s', (state, refund, sentence) => {
+    const { html, status } = read({ ...strong, progress: { ...sent, state, unconfirmed: true, refund } });
+    const done = refund === 'Refunded';
+    expect(html).toContain(`>${sentence}<`);
+    expect(html).toContain(`${refund}</span>`);
+    expect(html.includes('Arrival not confirmed yet')).toBe(!done);
+    expect(html.includes('<b>Confirmed</b>')).toBe(done);
+    expect(status.includes('Confirming')).toBe(!done && state === 'sending');
+  });
+
   it('does not tick a refund as arrived before the arrival is confirmed', () => {
-    const view: DecisionView = { ...strong, progress: { ...sent, state: 'resolved', unconfirmed: true } };
+    const view: DecisionView = {
+      ...strong,
+      progress: { ...sent, state: 'resolved', unconfirmed: true, refund: 'Refund sent' },
+    };
     const shown = text(read(view).html);
     expect(shown).toContain('Arrival not confirmed yet');
+    expect(read(view).html).toContain('Refund sent</span>');
+    expect(read(view).html).not.toContain('Refunded</span>');
     expect(read(view).html).toContain('<li class=""><span class="sd"></span><b>Arrived</b>');
+  });
+});
+
+describe('the faults a trial of the Unmatched page found', () => {
+  const view = (change: Partial<DecisionView> = {}): DecisionView => ({ ...noOwner, ...change });
+  const html = (v: DecisionView, ui?: DecisionUi): string => text(read(v, ui).html);
+
+  it('says a deposit someone else settled was already settled, and how', () => {
+    const progress = { state: 'resolved', choice: { kind: 'credit', customerId: 43n } } as const;
+    const got = read(view({ progress, stayed: true }));
+    expect(got.status).toBe('This deposit was already settled. There is nothing to approve.');
+    expect(text(got.html)).toContain('Credited to Alice Ltd, Customer 43');
+  });
+
+  it('says a refund goes to exactly the paying address, on the list and on the lone refund', () => {
+    const said = 'The money goes back to exactly the paying address. A contract or exchange may not pass it on.';
+    expect(html(view())).toContain(said);
+    expect(html(strong)).toContain(said);
+    expect(html(view({ noRefund: 'it came through a deposit address' }))).not.toContain(said);
+  });
+
+  it('warns once the sender is known to hold contract code', async () => {
+    vi.useFakeTimers();
+    const source = 'ethereum-sepolia' as const;
+    const holdsCode = vi.fn(() => Promise.resolve(true));
+    const page = mount({ holdsCode });
+    page.card.show(view({ source }));
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
+    expect(holdsCode).toHaveBeenCalledExactlyOnceWith(source, noOwner.sender);
+  });
+
+  it('says the sender code was not read, tries a few times and reads again on the next show', async () => {
+    vi.useFakeTimers();
+    const unread = 'Could not check whether the paying address is a contract.';
+    const source = 'ethereum-sepolia' as const;
+    let down = true;
+    const holdsCode = vi.fn(() => (down ? Promise.reject(new Error('down')) : Promise.resolve(true)));
+    const page = mount({ holdsCode });
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(page.status()).toContain(`Cannot be undone. ${unread}`);
+    await vi.advanceTimersByTimeAsync(CODE_RETRY_MS * 5);
+    expect(holdsCode).toHaveBeenCalledTimes(3);
+    down = false;
+    page.card.show(view({ source }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.html()).not.toContain(unread);
+    expect(page.html()).toContain('is a contract on Ethereum Sepolia');
+  });
+
+  it('keeps a credit approvable when the sender code was not read', () => {
+    const got = read(strong, { picked: ALICE, check: OK, contract: 'unread' });
+    expect(got.status).not.toContain('Could not check');
+    expect(got.off).toBe(false);
+  });
+
+  it('says a sender is known, not that it paid, when no payment has been read', () => {
+    const known = { ...alice, kinds: ['sender'] as const, paid: 0 };
+    expect(evidenceTicks(known, undefined, false)).toEqual(['Known sender of this customer']);
+    const item = {
+      ...stray({ hookCustomerId: 999n }),
+      candidates: [{ customerId: 43n, label: 'Alice Ltd', kinds: ['sender' as const], score: 50, evidence: [] }],
+    };
+    const got = decisionView(item, { customers: config.customers, treasury: config.treasury, issued: ['43'] });
+    expect(got.owners[0]?.paid).toBe(0);
+  });
+
+  it('counts every customer a sender pays for, not the three shown', () => {
+    const five = ['1', '2', '3', '4', '5'].map((n) => ({
+      id: BigInt(n),
+      label: `C${n}`,
+      knownSenders: [stray().deposit.sender],
+      usualAmounts: [],
+      openInvoices: [],
+    }));
+    const [item] = deskItems({
+      deposits: [stray({ hookCustomerId: 999n }).deposit],
+      records: [],
+      customers: five,
+      treasury: config.treasury,
+    });
+    if (item?.status !== 'stray') throw new Error('expected a stray');
+    const got = decisionView(item, { customers: five, treasury: config.treasury, issued: ['1', '2', '3', '4', '5'] });
+    expect(got.owners).toHaveLength(3);
+    expect(got.shared).toBe(5);
+  });
+
+  it('never suggests or calls a strong match a customer not set up on the treasury', () => {
+    const deposit = stray({ hookCustomerId: 999n });
+    const item = {
+      ...deposit,
+      candidates: [{ customerId: 43n, label: 'Alice Ltd', kinds: ['invoice' as const], score: 90, evidence: [] }],
+      choice: { kind: 'credit' as const, customerId: 43n },
+    };
+    const got = decisionView(item, { customers: config.customers, treasury: config.treasury, issued: ['258'] });
+    expect(got.suggested).toBeUndefined();
+    expect(defaultPick(got)).toBeUndefined();
+    const card = decisionCard(got, {}, NOW);
+    expect(card).toContain('Not set up');
+    expect(card).not.toContain('Strong match');
+    expect(card).toMatch(/value="credit:43"[^>]* disabled/);
+  });
+
+  it.each(['043', 'Customer 43', '#43', '43'])('finds customer 43 by %s', (query) => {
+    expect(searchCustomers(weak.customers, query).hits.map((c) => c.id)).toEqual(['43']);
+  });
+
+  it('puts the exact ID first, so Enter takes it', () => {
+    const customers = [
+      { id: '120', name: 'Kappa AG' },
+      { id: '7', name: 'Studio 12 Ltd' },
+      { id: '12', name: 'Omega SA' },
+    ];
+    expect(searchCustomers(customers, '12').hits[0]?.id).toBe('12');
+  });
+
+  it.each([
+    [300, '5 minutes apart'],
+    [60, '1 minute apart'],
+    [5, 'less than a minute apart'],
+  ])('names the other open deposit of the same amount %s seconds away', (seconds, apart) => {
+    const first = stray();
+    const second = stray({ txHash: 'c'.repeat(64), ledgerTime: first.deposit.ledgerTime + seconds });
+    const context = { customers: config.customers, treasury: config.treasury, issued: [] };
+    for (const [item, other] of [
+      [first, second],
+      [second, first],
+    ] as const)
+      expect(decisionCard(decisionView(item, { ...context, open: [item, other] }), {}, NOW)).toContain(
+        `Another open deposit of the same amount from this sender, ${apart}.`,
+      );
+  });
+
+  it('asks for Approve again when signing took too long, and never to retry a settled deposit', () => {
+    const failed = (failure: string): string => read({ ...strong, approval: 'failed', failure }).status;
+    expect(failed(`Stellar rejected the transaction ${'ab'.repeat(32)} (txTooLate)`)).toBe(
+      'Signing took longer than a minute. Press Approve again.',
+    );
+    expect(failed('The treasury refused: the arrival was already settled.')).toBe(
+      'It did not go through. No money moved. The treasury refused: the arrival was already settled.',
+    );
   });
 });

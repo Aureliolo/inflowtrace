@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskView } from './desk-model.ts';
 import type { ChainBalance } from './payments.ts';
-import { backoff, owedRefresh, readAgreeing, rereadTurn, shownTime, type Reads, type Shown } from './reread.ts';
+import { backoff, readAgreeing, rereadTurn, shownTime, type Reads, type Shown } from './reread.ts';
 import type { Transit, TransitBurn } from './transit.ts';
 
 const viewAt = (...times: number[]): DeskView =>
@@ -115,26 +115,11 @@ describe('after a failed turn', () => {
       return minutes;
     };
     expect([gap(), gap(), gap(), gap(), gap()]).toEqual([1, 2, 4, 8, 8]);
+    waits.ran(false);
+    expect([waits.waiting(), waits.waiting()]).toEqual([true, true]);
     waits.ran(true);
     expect(waits.skips()).toBe(false);
     expect(gap()).toBe(1);
-  });
-});
-
-describe('a full refresh after falling behind', () => {
-  it('stays owed while it fails and counts each failure, then is done', async () => {
-    let failures = 0;
-    const answers = [false, false, true];
-    const full = owedRefresh(
-      () => Promise.resolve(answers.shift() === true),
-      () => (failures += 1),
-    );
-    expect(full.owed()).toBe(false);
-    await full.run();
-    await full.run();
-    expect([full.owed(), failures]).toEqual([true, 2]);
-    await full.run();
-    expect([full.owed(), failures]).toEqual([false, 2]);
   });
 });
 

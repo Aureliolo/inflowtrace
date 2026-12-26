@@ -1,7 +1,8 @@
-import { depositFactoriesOf } from '../deploy/record.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
-import type { Approver } from '../demo/demo.ts';
+import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
+import type { Approver } from '../desk/items.ts';
 import type { Decision } from '../recovery/decide.ts';
+import { withDecisions } from '../scan/decisions.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { afterCredit, depositsJson, scan, type Lookups } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
@@ -9,7 +10,8 @@ import type { Deposit, Treasury } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
-import { dateOf, dayOf } from './payments.ts';
+import { dateOf, dayOf, settlingTreasury } from './payments.ts';
+import { issuedBy } from './unmatched.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup, type KeyValueStore } from './iris.ts';
 
@@ -23,6 +25,7 @@ export interface DeskView {
   recordedOnly?: true;
   savedAt?: number;
   movedFrom?: number;
+  unread?: boolean;
 }
 
 export interface Signed {
@@ -44,6 +47,7 @@ export async function arrange(
     approvals,
     approvers,
     depositFactories: depositFactoriesOf(deployments),
+    issued: (d) => issuedBy(deployments, settlingTreasury(d, deployments)),
   });
   return lookup ? addSourceLinks(items, lookup) : items;
 }
@@ -69,15 +73,39 @@ export async function snapshotDesk(
   };
 }
 
+// The scan counts approvals only for the deposits inside its event window.
+async function recounted(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  deployments: Deployments,
+  deposits: Deposit[],
+  live: ReadonlySet<string>,
+): Promise<Deposit[]> {
+  let all = deposits;
+  for (const record of [deployments, ...(deployments.history ?? [])]) {
+    if ((record.approverLimit ?? record.pqApproverLimit) === undefined) continue;
+    const treasury = record.treasury.id;
+    const old = all.filter((d) => !live.has(d.txHash) && settlingTreasury(d, deployments) === treasury);
+    if (old.length === 0) continue;
+    const read = new Map((await withDecisions(fetchFn, rpcUrl, treasury, old)).map((d) => [d.txHash, d]));
+    all = all.map((d) => read.get(d.txHash) ?? d);
+  }
+  return all;
+}
+
+interface LoadOptions {
+  rpcUrl?: string | undefined;
+  signed?: Signed | undefined;
+  snapshot?: readonly Deposit[];
+  recentLedgers?: number | undefined;
+  lookups?: Lookups | undefined;
+  fromLedger?: number;
+}
+
 export async function loadDesk(
   fetchFn: RpcFetch,
   config: WebConfig,
-  rpcUrl: string = TESTNET_RPC,
-  signed?: Signed,
-  snapshot: readonly Deposit[] = [],
-  recentLedgers?: number,
-  lookups?: Lookups,
-  fromLedger?: number,
+  { rpcUrl = TESTNET_RPC, signed, snapshot = [], recentLedgers, lookups, fromLedger }: LoadOptions = {},
 ): Promise<DeskView> {
   const { deployments, treasury } = config;
   const read = await scan(fetchFn, {
@@ -98,13 +126,16 @@ export async function loadDesk(
       ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } }
       : deposit;
   });
-  const deposits = mergeDeposits(recorded, read.deposits);
+  const recordedTo = Math.max(...snapshot.map((d) => d.chain?.ledger ?? 0));
+  const live = new Set(read.deposits.map((d) => d.txHash));
+  const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(recorded, read.deposits), live);
   return {
     items: await arrange(deposits, config, signed),
     treasury,
     deposits,
     fromLedger: read.fromLedger,
     latestLedger: read.latestLedger,
+    unread: read.fromLedger > recordedTo + 1,
     ...(read.movedFrom !== undefined && { movedFrom: read.movedFrom }),
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
@@ -135,9 +166,9 @@ export async function readNewer(
   signed?: Signed,
 ): Promise<{ view: DeskView; changed: boolean }> {
   const from = view.latestLedger - OVERLAP;
-  const next = await loadDesk(fetchFn, config, undefined, signed, view.deposits, undefined, undefined, from);
+  const next = await loadDesk(fetchFn, config, { signed, snapshot: view.deposits, fromLedger: from });
   return {
-    view: { ...next, fromLedger: view.fromLedger },
+    view: { ...next, fromLedger: view.fromLedger, unread: view.unread ?? false },
     changed: !sameDeposits(view.deposits, next.deposits),
   };
 }
@@ -216,6 +247,11 @@ export const offlineHtml = (message: string): string =>
   `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
 export const staleNotice = (readAt = 0): string => offlineHtml(savedLine(readAt));
 
+export const noDataHtml = (online: boolean): string =>
+  `<div class="empty" role="status">${icon('alert')}<b>Test mode ${online ? 'data did not load' : 'needs a connection'}</b>` +
+  '<span>There is no saved data to show yet. The page tries again by itself.</span>' +
+  '<button class="btn" type="button" data-retry>Retry</button></div>';
+
 export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(savedLine(recordedAt(view)));
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
@@ -237,13 +273,20 @@ export function approvalsNote(
     item.status === 'stray' && item.state !== 'done'
       ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}`
       : '';
+  const split = after.filter(
+    (item) => item.status === 'stray' && item.state !== 'done' && item.disagreement !== undefined,
+  ).length;
+  const disagree =
+    split > 0 ? ` On ${String(split)} unmatched ${split === 1 ? 'deposit' : 'deposits'} the approvers disagree.` : '';
   const changed = after.filter(
     (item) =>
       item.status === 'stray' &&
+      item.disagreement === undefined &&
       look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item),
   ).length;
   if (changed > 0)
-    return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.`;
+    return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.${disagree}`;
+  if (disagree !== '') return `${head}${disagree}`;
   const settled = new Set(
     after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])),
   );

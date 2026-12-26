@@ -1,7 +1,8 @@
 import { custom, decodeFunctionData, parseAbi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
-import { NODE_STUBS } from '../deposit/rpc-stubs.ts';
+import { BurnSentError } from '../burn/send.ts';
+import { answerRpc, NODE_STUBS } from '../deposit/rpc-stubs.ts';
 import { receiveOnEvm } from './evm.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
@@ -26,18 +27,19 @@ const receipt = (status: string) => ({
   contractAddress: null,
 });
 
-function fakeChain(status = '0x1') {
+function fakeChain(status = '0x1', readable = true, fails = '') {
   const calls: { to: string; data: Hex }[] = [];
   const answers: Record<string, unknown> = {
     ...NODE_STUBS,
     eth_sendRawTransaction: HASH,
-    eth_getTransactionReceipt: receipt(status),
+    eth_blockNumber: '0x1',
+    ...(readable ? { eth_getTransactionReceipt: receipt(status) } : { eth_getTransactionByHash: { hash: HASH } }),
     eth_call: ok,
   };
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
       if (method === 'eth_call') calls.push((params as { to: string; data: Hex }[])[0] ?? { to: '', data: '0x' });
-      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+      return answerRpc(answers, method, fails);
     },
   });
   return { transport, calls };
@@ -55,11 +57,32 @@ describe('receiveOnEvm', () => {
 
   it('throws when the receive reverts', async () => {
     await expect(
-      receiveOnEvm('base-sepolia', '0x01', '0x02', {
+      receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
         env: { EVM_PRIVATE_KEY: KEY },
         transport: fakeChain('0x0').transport,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('reverted');
+  });
+
+  it('says the receive may have been sent when its receipt cannot be read', async () => {
+    await expect(
+      receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
+        env: { EVM_PRIVATE_KEY: KEY },
+        transport: fakeChain('0x1', false).transport,
+      }),
+    ).rejects.toBeInstanceOf(BurnSentError);
+  });
+
+  it.each([
+    ['eth_sendRawTransaction', true],
+    ['eth_estimateGas', false],
+  ])('says the receive may have been sent only when the send itself fails (%s)', async (method, maybe) => {
+    const failed = await receiveOnEvm('ethereum-sepolia', '0x01', '0x02', {
+      env: { EVM_PRIVATE_KEY: KEY },
+      transport: fakeChain('0x1', true, method).transport,
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed instanceof BurnSentError).toBe(maybe);
   });
 
   it('needs EVM_PRIVATE_KEY', async () => {

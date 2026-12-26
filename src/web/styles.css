@@ -475,7 +475,7 @@ nav.menu {
   font-weight: 600;
 }
 
-.menu h4 {
+.menu p {
   margin: var(--s4) 10px 4px;
   font-size: var(--t-xs);
   color: var(--muted);
@@ -585,9 +585,12 @@ nav.menu {
 }
 
 .wal {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
+  display: contents;
+}
+
+.top .tsend,
+.top #connect {
+  order: 1;
 }
 
 .page {
@@ -835,6 +838,9 @@ nav.menu {
 .fchip .fclear {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -884,6 +890,14 @@ nav.menu {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.drange input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.drange .bad {
+  color: var(--bad);
 }
 
 .drange input {
@@ -1396,7 +1410,8 @@ tr:last-child td {
   white-space: nowrap;
 }
 
-#sandbox-desk .det + .det {
+#sandbox-desk .det + .det,
+#sandbox-top:has(.pending) + #sandbox-card:not([hidden]) {
   border-top: 1px solid var(--border);
 }
 
@@ -1476,6 +1491,10 @@ details.dt .kv {
   margin-top: 2px;
 }
 
+.kpi-c.off {
+  visibility: hidden;
+}
+
 dialog {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1529,6 +1548,14 @@ dialog :is(form, .plink) {
 
 .fld .hint {
   font-weight: 400;
+}
+
+.fld input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.fld .hint.bad {
+  color: var(--bad);
 }
 
 .dfoot {
@@ -1678,6 +1705,7 @@ dialog :is(form, .plink) {
   gap: 6px;
   padding: 0;
   text-align: left;
+  min-height: 24px;
 }
 
 .xb .ic {
@@ -1857,10 +1885,6 @@ details.dt pre {
   align-items: flex-end;
 }
 
-.ifig .t {
-  text-align: right;
-}
-
 .ifig .t b {
   display: block;
   font-size: var(--t-lg);
@@ -1870,10 +1894,6 @@ details.dt pre {
 
 .ifig + .ifig {
   margin-top: var(--s3);
-}
-
-.ifig + .ifig .t:first-child {
-  text-align: left;
 }
 
 .cbox {
@@ -2054,7 +2074,7 @@ details.dt pre {
 }
 
 .was::before {
-  opacity: 0.25;
+  background: var(--was);
 }
 
 .routes + .hint {
@@ -2065,9 +2085,8 @@ details.dt pre {
   position: absolute;
   bottom: 0;
   width: 100%;
-  background: var(--accent);
+  background: var(--was);
   border-radius: 3px 3px 0 0;
-  opacity: 0.25;
 }
 
 .bk .bar {
@@ -2330,7 +2349,7 @@ tr:has(.xb) {
     order: -1;
   }
 
-  .panel.t {
+  .hgrid .panel.t {
     order: 1;
   }
 
@@ -2363,10 +2382,6 @@ tr:has(.xb) {
   .panel.t table th:last-child,
   .panel.t table td:last-child {
     padding-right: var(--s4);
-  }
-
-  .ifig .t {
-    text-align: left;
   }
 
   .bars {
@@ -2509,12 +2524,12 @@ tr:has(.xb) {
   outline-offset: -2px;
 }
 
-.bk:focus-visible .bar {
+.bk:focus .bar {
   opacity: 1;
 }
 
 .bk:hover::after,
-.bk:focus-visible::after {
+.bk:focus::after {
   content: attr(data-tip);
   white-space: pre;
   text-align: left;
@@ -2532,13 +2547,13 @@ tr:has(.xb) {
 }
 
 .bk:nth-child(-n + 2):hover::after,
-.bk:nth-child(-n + 2):focus-visible::after {
+.bk:nth-child(-n + 2):focus::after {
   left: 0;
   transform: none;
 }
 
 .bk:nth-last-child(-n + 2):hover::after,
-.bk:nth-last-child(-n + 2):focus-visible::after {
+.bk:nth-last-child(-n + 2):focus::after {
   left: auto;
   right: 0;
   transform: none;
@@ -2581,6 +2596,21 @@ tr:has(.xb) {
   }
 
   .top:has(#wal:not([hidden])) .tsend {
+    width: 32px;
+    padding: 0;
+  }
+}
+
+@media (width <= 360px) {
+  .xl span:first-child:nth-last-child(n + 4) + span {
+    visibility: hidden;
+  }
+
+  .top .tsend .tl {
+    display: none;
+  }
+
+  .top .tsend {
     width: 32px;
     padding: 0;
   }
@@ -2632,6 +2662,10 @@ tr:has(.xb) {
 
 .plink p {
   overflow-wrap: anywhere;
+}
+
+.plink .mono {
+  margin-bottom: var(--s4);
 }
 
 .plink .dt {
@@ -2707,6 +2741,30 @@ tr:has(.xb) {
 }
 
 @media (width <= 360px) {
+  #payments-body :is(table, tbody, tr.ex:not([hidden]), tr.ex td) {
+    display: block;
+  }
+
+  #payments-body thead {
+    position: absolute;
+    left: -9999px;
+  }
+
+  #payments-body tr:not(.ex, [hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--border);
+    padding-block: var(--s1);
+  }
+
+  #payments-body tr:not(.ex) td {
+    border: 0;
+  }
+
+  #payments-body tr:not(.ex) td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
   .tre th,
   .tre td {
     padding-left: var(--s1);
@@ -2732,7 +2790,7 @@ tr:has(.xb) {
 }
 
 .resolved :is(.badge, .xb) {
-  min-height: 20px;
+  min-height: 24px;
   vertical-align: top;
 }
 
@@ -2974,7 +3032,6 @@ tr:has(.xb) {
 }
 
 .dc-ev .dc-lnk {
-  min-height: 0;
   line-height: inherit;
 }
 
@@ -3141,6 +3198,20 @@ tr:has(.xb) {
   margin-left: auto;
   min-height: 36px;
   padding: 0 var(--s4);
+}
+
+.dc-foot .wget {
+  margin-left: auto;
+}
+
+.dc-foot .wget + .main-act {
+  margin-left: 0;
+}
+
+@media (width <= 1000px) {
+  #wal .wget {
+    display: none;
+  }
 }
 
 .dc .btn[aria-disabled='true'],
@@ -3324,6 +3395,28 @@ tr:has(.xb) {
   white-space: nowrap;
 }
 
+.dc-who {
+  grid-column: 1/-1;
+  padding-left: 22px;
+}
+
+.dc-hist > .btn {
+  margin-top: var(--s3);
+}
+
+#sandbox-top > .res + .res {
+  margin-top: var(--s2);
+}
+
+#sandbox-desk .empty + .hint {
+  padding: 0 var(--s5) var(--s6);
+  text-align: center;
+}
+
+#sandbox-rest > .res {
+  margin: var(--s3) var(--s5);
+}
+
 .dc-hr .kv {
   grid-column: 1/-1;
   padding: var(--s1) 0 var(--s1) 22px;
@@ -3347,6 +3440,10 @@ tr:has(.xb) {
 }
 
 .dc-back {
+  display: none;
+}
+
+.about {
   display: none;
 }
 
@@ -3379,6 +3476,7 @@ tr:has(.xb) {
   }
 
   .dc-foot {
+    flex-wrap: wrap;
     position: sticky;
     bottom: 0;
     z-index: 4;
@@ -3386,6 +3484,10 @@ tr:has(.xb) {
     padding: var(--s3) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
     background: var(--surface);
     border-radius: 0 0 8px 8px;
+  }
+
+  .dc-foot:not(:has(.main-act)) {
+    position: static;
   }
 
   .dc-foot .btn {
@@ -3459,8 +3561,22 @@ tr:has(.xb) {
 
   .table-wrap .resolved tr:not(.ex) {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: var(--s1) var(--s3);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s3);
+  }
+
+  .table-wrap .resolved tr:not(.ex) td {
+    white-space: normal;
+  }
+
+  .about {
+    display: block;
+    color: var(--head);
+  }
+
+  .table-wrap .resolved tr:not(.ex) td:is(:nth-child(2), :nth-child(5)) {
+    justify-self: end;
+    text-align: right;
   }
 
   .table-wrap .resolved tr.ex {

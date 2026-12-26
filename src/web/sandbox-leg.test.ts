@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import {
   legMemory,
   legWaiting,
@@ -13,7 +13,8 @@ import {
   type PendingPayment,
   type RefundLeg,
 } from './sandbox-model.ts';
-import { config, stray } from './testing.ts';
+import { config, fakeStorage, stray } from './testing.ts';
+import { refundState } from './badges.ts';
 
 const burn = 'f'.repeat(64);
 const receive = `0x${'ab'.repeat(32)}`;
@@ -33,6 +34,10 @@ const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the refund legs on a settled sandbox card', () => {
   it('shows the Stellar burn and the receive once the route answers', async () => {
     const received = await readRefundLeg(
@@ -46,6 +51,10 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('>Arrived</span>');
+    expect(panel(leg)).toContain('Refund sent</span>');
+    expect(panel(leg)).not.toContain('Refunded');
+    expect(panel({ ...leg, unavailable: true })).toContain('Refund sent</span>');
+    expect(panel(leg, leg.sentAt + 1801)).not.toContain('Refunded');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
@@ -60,7 +69,7 @@ describe('the refund legs on a settled sandbox card', () => {
     ]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
-    expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
+    expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually 1 to 5 minutes');
   });
 
   it('reports an unreachable or failing route as unavailable, and shows it on the card', async () => {
@@ -74,7 +83,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(unread).toMatch(
       /href="https:\/\/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x9eF2513068b57e791e193D9bB176216cA7182Fc6"[^>]*>Etherscan<\/a>/,
     );
-    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1801)).toMatch(
       /sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x/,
     );
     expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(
@@ -83,15 +92,23 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
-  it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
-    const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
+  it('says it is later than usual, with a next step, once the expected time has passed and the route has been asked', () => {
+    const html = panel({ ...leg, checked: true }, leg.sentAt + 1801);
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('Arriving on Ethereum Sepolia');
     expect(html).toContain(
-      'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ' +
+      'Later than the usual 5 minutes. We retry every minute, so check back shortly. ' +
         'The Stellar transaction shows the refund was sent.',
     );
     expect(html).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
+  });
+
+  it('says there is no arrival record, not Delayed, once the relayer has stopped looking', () => {
+    const html = panel({ ...leg, checked: true, unarrived: false }, leg.sentAt + 30_000);
+    expect(html).toContain('No arrival record. Check the refunded USDC on');
+    expect(html).toContain('Refunded</span>');
+    expect(html).not.toContain('Delayed');
   });
 
   it('says it is checking, not arriving or delayed, for an old refund the route has not been asked about yet', () => {
@@ -112,7 +129,9 @@ describe('the refund legs on a settled sandbox card', () => {
 
   it('notes a foreign or unreadable arrival beside the card, and nothing while it is on its way', () => {
     const item = done(leg);
-    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain('did not complete it');
+    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain(
+      'we did not deliver it, because its details do not match',
+    );
     expect(legNote(item, { ...leg, unavailable: true }, leg.sentAt)).toContain('could not be read');
     expect(legNote(item, leg, leg.sentAt)).toBe('');
     expect(legNote(item, { ...leg, answer: { kind: 'received' } }, leg.sentAt)).toBe('');
@@ -132,10 +151,29 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('sepolia.etherscan.io/token/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238?a=0x');
   });
 
+  it('opens the arrival from the History row and says when the page saw it', () => {
+    const answered: RefundLeg = { ...leg, answer: { kind: 'received', tx: receive } };
+    const item = done(answered);
+    const { txHash } = item.deposit;
+    const html = historyHtml([item], {
+      treasury: config.treasury,
+      legs: new Map([[txHash, answered]]),
+      approved: new Map([
+        [txHash, { choice: { kind: 'refund' }, at: leg.sentAt, postQuantum: false, tx: burn, doneAt: leg.sentAt + 60 }],
+      ]),
+      expanded: new Set([txHash]),
+    });
+    expect(html).toMatch(new RegExp(`sepolia\\.etherscan\\.io/tx/${receive}"[^>]*>View</a>`));
+    expect(html).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
+    expect(html).toContain(`Seen here at ${new Date((leg.sentAt + 60) * 1000).toISOString().slice(11, 16)} UTC.`);
+  });
+
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });
-    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain('The relayer did not complete it');
+    expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain(
+      'The refund left Stellar, but we did not deliver it, because its details do not match this deposit. Open the Stellar transaction to check it.',
+    );
     expect(legWaiting({ ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toBe(false);
   });
 });
@@ -179,10 +217,10 @@ describe('the refund watcher', () => {
     });
     return { calls, watcher };
   }
-  const settle = () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  const settle = () => vi.advanceTimersByTimeAsync(200);
 
   it('starts on track, asks the route for the burn, records the answer, redraws and stops', async () => {
     const { calls, watcher } = build(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }));
@@ -244,6 +282,17 @@ describe('the refund watcher', () => {
     await settle();
     expect(watcher.legs.get('card')?.checked).toBe(true);
     expect(calls.fetched).toHaveLength(1);
+  });
+
+  it.each([
+    [4000, 'Refund sent'],
+    [30_000, 'Refunded'],
+  ])('reads no record %i s after sending as %s', async (age, words) => {
+    const now = () => leg.sentAt + age;
+    const { watcher } = build(answer(404, 'x'), now);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(refundState(watcher.legs.get('card'), leg.sentAt, now())).toBe(words);
   });
 
   it('reports a rate-limited answer as limited, not as no answer', async () => {
@@ -339,13 +388,7 @@ describe('the refund watcher', () => {
   });
 
   it('remembers an arrival, so a later load that is rate-limited still shows it arrived', async () => {
-    const store = new Map<string, string>();
-    const memory = legMemory({
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => {
-        store.set(k, v);
-      },
-    });
+    const memory = legMemory(fakeStorage());
     const deps = {
       pending: () => [],
       refresh: () => Promise.resolve(),
@@ -415,7 +458,13 @@ describe('the refund glue in the sandbox page', () => {
   it('remembers when a refund of unknown result was signed and tracks nothing yet', () => {
     const { seen, track } = tracked();
     const signedAt = new Map<string, number>();
-    noteRefund(card, { ok: false, message: 'late', signed: { hash: burn, url: 'u' } }, signedAt, track, 500);
+    noteRefund(
+      card,
+      { ok: false, kind: 'failed', message: 'late', signed: { hash: burn, url: 'u' } },
+      signedAt,
+      track,
+      500,
+    );
     expect(seen).toEqual([]);
     expect(signedAt.get(card)).toBe(500);
   });

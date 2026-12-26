@@ -3,7 +3,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { customerOf, parse, usageError } from '../live/args.ts';
 import { chainOf } from '../live/commands.ts';
 import { chainLabel, joinList } from '../recovery/format.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { http } from 'viem';
 import { evmKey } from '../burn/send.ts';
@@ -18,9 +18,9 @@ const WORKING = joinList((Object.keys(CHAINS) as ChainName[]).map((name) => chai
 export const wrongNetworkWarning = (chain: ChainName): string =>
   `Deposit addresses work on ${WORKING}. This one is for ${chainLabel(CHAINS[chain].domain)}, and USDC sent to it on any other network is not swept.`;
 
-export const DEPOSIT_ADDRESS_USAGE = `inflowtrace deposit-address <customerId> [--network <${CHAIN_NAMES}>]`;
+export const DEPOSIT_ADDRESS_USAGE = `inflowtrace deposit-address <customerId> [--network <${CHAIN_NAMES}>] [--deployments <file>]`;
 
-export const DEPLOY_FACTORY_USAGE = `inflowtrace deploy-factory [--network <${CHAIN_NAMES}>] [--replace]`;
+export const DEPLOY_FACTORY_USAGE = `inflowtrace deploy-factory [--network <${CHAIN_NAMES}>] [--replace] [--deployments <file>]`;
 
 export async function runDeployFactory(
   args: string[],
@@ -53,7 +53,7 @@ export async function runDeployFactory(
     const deployed = depositFactoryOn(record, network);
     return { code: 0, out: `factory ${deployed?.address ?? ''}\ntransaction ${deployed?.deployTx ?? ''}` };
   } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Deploy failed: ${messageOf(error)}` };
   }
 }
 

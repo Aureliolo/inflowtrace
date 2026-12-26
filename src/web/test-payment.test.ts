@@ -9,6 +9,7 @@ import {
   testRefusal,
   sendNote,
   CHECKING,
+  STILL_CHECKING,
   HOLD_HINT,
   HOLD_MS,
   holdAfter,
@@ -28,6 +29,24 @@ import {
 
 const answer = (status: number, body: unknown) =>
   vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
+
+describe('a 2.00 USDC test payment', () => {
+  it('asks the service for a large one and says what it sends', async () => {
+    const bodies: string[] = [];
+    await requestTestPayment(
+      (_url, init) => {
+        bodies.push(init.body);
+        return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) });
+      },
+      'https://relayer.example/test-payment',
+      443n,
+      true,
+    );
+    expect(bodies).toEqual(['{"customerId":"443","large":true}']);
+    expect(testAmount(443n, true)).toBe('Sends 2.00 USDC from Ethereum Sepolia.');
+    expect(testPaymentDialog()).toContain('id="test-payment-large"');
+  });
+});
 
 describe('requestTestPayment', () => {
   it('posts the id as a string and returns the burn', async () => {
@@ -73,7 +92,8 @@ describe('testPaymentHint', () => {
   it('names a bad ID or an unknown customer, and nothing for a listed one', () => {
     expect(testPaymentHint(888n, true)).toBe(NO_SUCH_CUSTOMER);
     expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
-    expect(testPaymentHint(7n, false)).toBe('');
+    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Will be credited to Alice Ltd.');
+    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it goes to customer ID 7.');
   });
 });
 
@@ -89,7 +109,7 @@ describe('the test payment answer', () => {
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
     expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
     expect(html).toContain('arrives in about 2 minutes, at least 1.00 USDC');
-    expect(html).toContain('lands paid for customer 7');
+    expect(html).toContain('will be credited to customer 7');
   });
 
   it('sends no id when none is named and says it lands as a stray', async () => {
@@ -165,6 +185,7 @@ describe('the test payment answer', () => {
     expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(
       `<span class="bad">${SANDBOX_FULL}</span>`,
     );
+    expect(SANDBOX_FULL).toContain('Settle one of them first, or clear the customer ID to pay a real one.');
   });
 
   it('defaults to a customer the sandbox never issued, so the payment lands unmatched', () => {
@@ -177,7 +198,7 @@ describe('the test payment answer', () => {
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer ID</label>');
     expect(dialog).toContain('Sends 1.00 USDC from Ethereum Sepolia.');
-    expect(dialog).toContain('You can send 2 test payments a day.');
+    expect(dialog).toContain('Each internet connection can send 2 test payments a day.');
     expect(dialog).toContain('value="7"');
     expect(dialog.match(/class="hint"/g)).toHaveLength(4);
     expect(dialog).not.toContain('test-payment-block');
@@ -225,11 +246,15 @@ describe('asking before the press', () => {
     await expect(check(() => Promise.reject(new Error('offline')))).resolves.toEqual({
       refused: { status: 0, error: NO_CONNECTION, retryAfter: 60 },
     });
-    vi.unstubAllGlobals();
   });
 
   it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
     expect(sendNote(undefined, false, false, false)).toBe(`<span>${CHECKING}</span>`);
+    expect(sendNote(undefined, false, false, false, 4)).toBe(`<span>${STILL_CHECKING}</span>`);
+    expect(STILL_CHECKING).toBe('Still checking. This can take half a minute.');
+    expect(sendNote(undefined, false, false, false, 10)).toContain('>Try again</button>');
+    const unasked = { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
+    expect(sendNote(unasked, false, false, false)).toContain('>Try again</button>');
     expect(sendNote(undefined, false, false, true)).toContain('<a href="#sandbox">');
     expect(sendNote({}, true, false, true)).toContain(HOLD_HINT);
     expect(sendNote({}, true, false, true)).toContain('<a href="#sandbox">');
@@ -240,14 +265,17 @@ describe('asking before the press', () => {
     expect(testRefusal(full, true, true)).toContain(
       `<span><span class="bad">${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`,
     );
+    expect(testRefusal(full, true, true)).not.toContain('You send nothing');
     expect(testRefusal(full, true, false)).not.toContain('<a ');
     expect(testRefusal(full, false, true)).toBe('');
     expect(testRefusal(undefined, true, true)).toBe('');
   });
 
   it('counts the wait down', () => {
-    expect(testCountdown(599)).toBe('You can send in 9 min 59 s.');
-    expect(testCountdown(16_236)).toBe('You can send in 4 h 30 min.');
+    expect(testCountdown(599)).toBe('You can send in about 10 min.');
+    expect(testCountdown(540)).toBe('You can send in about 9 min.');
+    expect(testCountdown(59)).toBe('You can send in under a minute.');
+    expect(testCountdown(16_236)).toBe('You can send in about 4 h 31 min.');
   });
 });
 

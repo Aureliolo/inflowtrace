@@ -4,13 +4,14 @@ import { parseDeposits } from '../recovery/load.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
-import type { DeskItem } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import type { DeskItem } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import {
   bookedTreasuries,
   detailId,
   settlingTreasury,
-  exportWarning,
+  exportButton,
+  filterLine,
   filterPayments,
   freshPayments,
   paymentRows,
@@ -21,6 +22,8 @@ import {
   totals,
   type PaymentRow,
 } from './payments.ts';
+import { pickFacet } from './filters.ts';
+import { resolvedTable } from './stray-rows.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -47,19 +50,41 @@ const burn = (time: number) => ({
   time,
 });
 const csvRecords = (csv: string) => {
-  const [head = '', ...lines] = csv.split('\n');
+  const [head = '', ...lines] = csv.replace('\u{FEFF}', '').split('\n');
   const cells = (line: string): string[] =>
     [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map(([, cell = '']) => cell.replace(/^"|"$/g, ''));
   const names = cells(head);
   return { names, lines: lines.map((line) => Object.fromEntries(cells(line).map((c, i) => [names.at(i) ?? '', c]))) };
 };
+const recorded = async () => {
+  const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+  const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
+  const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+  return { held, rows };
+};
 const creditedThenReleased = (approver: string) =>
   stray(
     { ledgerTime: T - 60, amount: 4_000_000n },
-    { kind: 'release', txHash: 'ee'.repeat(32), creditTx: 'bb'.repeat(32), customerId: '43', approver, at: T },
+    {
+      kind: 'release',
+      txHash: 'ee'.repeat(32),
+      creditTx: 'bb'.repeat(32),
+      creditAt: T - 30,
+      customerId: '43',
+      approver,
+      at: T,
+    },
   );
-const rowsOf = (transit?: Transit) =>
-  paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
+const seen = new Map([[refunded.deposit.txHash, { burn: '', sentAt: 0, answer: { kind: 'received' as const } }]]);
+const rowsOf = (transit?: Transit, legs = seen) =>
+  paymentRows(
+    [paid(T - 100, 10_000_000n), refunded, credited, open],
+    config.treasury,
+    config.customers,
+    transit,
+    T,
+    legs,
+  );
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
@@ -113,9 +138,9 @@ describe('the export for reconciliation', () => {
     csvRecords(paymentsCsv(paymentRows(items, config.treasury, customers, undefined, T))).lines;
 
   it('adds the reconciliation columns after the ones a reader already has', () => {
-    const [head = ''] = paymentsCsv([]).split('\n');
+    const [head = ''] = paymentsCsv([]).replace('\u{FEFF}', '').split('\n');
     expect(head).toMatch(
-      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
+      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Credited to customer ID,Credited to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
     );
   });
 
@@ -125,7 +150,7 @@ describe('the export for reconciliation', () => {
       'Exact amount (USDC)': '1.0000200',
       'Source transaction': burnTx,
       'Customer ID first named': '999',
-      'Booked to customer ID': '43',
+      'Credited to customer ID': '43',
       'Unmatched reason': 'Unknown customer ID 999',
       Decision: 'Matched by hand',
       'Approved by': G,
@@ -144,8 +169,22 @@ describe('the export for reconciliation', () => {
         'Approved by': '',
         'Settlement transaction': 'ee'.repeat(32),
         'Credit transaction': 'bb'.repeat(32),
+        'Credit date (ISO 8601, UTC)': new Date((T - 30) * 1000).toISOString(),
         'Credit approved by': G,
       });
+  });
+
+  const releasedWith = (extra: object) => {
+    const released = creditedThenReleased(G);
+    const settled = { ...released.deposit.chain?.settled, ...extra };
+    return read([
+      { ...released, deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } } } as DeskItem,
+    ]);
+  };
+
+  it('gives both approvers of a released credit to the credit', () => {
+    for (const line of releasedWith({ firstApprover: 'GA' }))
+      expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `GA and ${G}` });
   });
 
   it('says an approval was post-quantum', () => {
@@ -155,13 +194,7 @@ describe('the export for reconciliation', () => {
   });
 
   it('says the approval of a released credit was post-quantum', () => {
-    const released = creditedThenReleased(G);
-    const settled = { ...released.deposit.chain?.settled, postQuantum: true };
-    const signed = {
-      ...released,
-      deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } },
-    } as DeskItem;
-    for (const line of read([signed]))
+    for (const line of releasedWith({ postQuantum: true }))
       expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `Post-quantum key ${G}` });
   });
 
@@ -179,14 +212,14 @@ describe('the export for reconciliation', () => {
 
   it('says who a paid and a released arrival were booked to', () => {
     const released = creditedThenReleased(G);
-    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Booked to customer ID']).toBe('7');
-    expect(read([released])[0]?.['Booked to customer ID']).toBe('43');
+    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Credited to customer ID']).toBe('7');
+    expect(read([released])[0]?.['Credited to customer ID']).toBe('43');
   });
 
   it('shows the credit of a released payment that was credited first', () => {
     const rows = paymentRows([creditedThenReleased(G)], config.treasury, config.customers, undefined, T);
     const html = paymentsHtml(rows);
-    expect(html).toContain('<p class="matchwhy">Matched by hand to customer ID 43 after review.</p>');
+    expect(html).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
     expect(html).toContain('<b>Matched by hand</b>');
     expect(html).toContain('<b>Release payout</b>');
   });
@@ -194,8 +227,8 @@ describe('the export for reconciliation', () => {
   it('leaves a value the desk does not know empty', () => {
     const [row] = read([open]);
     expect(row).toMatchObject({
-      'Booked to customer ID': '',
-      'Booked to customer name': '',
+      'Credited to customer ID': '',
+      'Credited to customer name': '',
       Decision: '',
       'Approved by': '',
       'Settlement transaction': '',
@@ -205,12 +238,12 @@ describe('the export for reconciliation', () => {
 
   it('never lets a cell run as a formula, and keeps signed amounts as numbers', () => {
     const named = config.customers.map((c) => ({ ...c, label: c.id === 43n ? '=1+1' : '@sum' }));
-    expect(read([item], named)[0]?.['Booked to customer name']).toBe("'=1+1");
+    expect(read([item], named)[0]?.['Credited to customer name']).toBe("'=1+1");
     const sigil = config.customers.map((c) => ({ ...c, label: '@sum' }));
-    expect(read([item], sigil)[0]?.['Booked to customer name']).toBe("'@sum");
+    expect(read([item], sigil)[0]?.['Credited to customer name']).toBe("'@sum");
     expect(read([refunded]).map((row) => row['Amount (USDC)'])).toContain('-0.3000');
     const tabbed = config.customers.map((c) => ({ ...c, label: '\t=1' }));
-    expect(read([item], tabbed)[0]?.['Booked to customer name']).toBe("'\t=1");
+    expect(read([item], tabbed)[0]?.['Credited to customer name']).toBe("'\t=1");
   });
 
   it('shows the exact value of a rounded amount in the opened row', () => {
@@ -239,7 +272,7 @@ describe('a date range over money that arrived and left in different months', ()
       ['2026-11-01..2026-11-30', 'In', ''],
     ] as const) {
       expect(exported(date)).toEqual([direction]);
-      expect(exportWarning(rows, state(date), T)).toBeUndefined();
+      expect(exportButton(rows, state(date), T).label).toBe('Export 1 row');
       const html = paymentsHtml(rows, state(date), T);
       expect(html).toContain('Showing 1-1 of 1');
       expect(html.includes('<tr class="out"')).toBe(direction === 'Out');
@@ -248,6 +281,26 @@ describe('a date range over money that arrived and left in different months', ()
     }
     expect(exported('2026-11-01..2026-12-31')).toEqual(['Out', 'In']);
     expect(exported('2027-01-01..')).toEqual([]);
+  });
+});
+
+describe('a reversed date range', () => {
+  it('lists no rows and turns the export off', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const state = { picks: {}, query: '', page: 0 };
+    pickFacet(state.picks, 'date', '2026-12-24..2026-12-20');
+    expect(exportButton(rows, state, T)).toEqual({ label: 'Export 0 rows', disabled: true });
+    expect(paymentsHtml(rows, state, T)).toContain('No payments match');
+  });
+});
+
+describe('a searched hash with no match', () => {
+  it('offers Find a deposit with the hash filled in', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const hash = `0x${'6d'.repeat(32)}`;
+    expect(paymentsHtml(rows, { query: hash, picks: {}, page: 0 }, T)).toContain(
+      `href="deposit.html?tx=${hash}">Look it up in Find a deposit</a>`,
+    );
   });
 });
 
@@ -276,7 +329,7 @@ describe('the Resolved export', () => {
     { kind: 'refund', txHash: 'aa'.repeat(32), at: T },
   );
   const table = (items: StrayItem[]) =>
-    csvRecords(resolvedCsv(items, config.treasury, config.customers, approvers, items));
+    csvRecords(resolvedCsv(items, config.treasury, config.customers, approvers, items, T));
 
   it('holds the audit columns and the facts of each deposit, with no column twice', () => {
     const { names, lines } = table([released]);
@@ -297,6 +350,15 @@ describe('the Resolved export', () => {
       });
     expect(lines[0]?.['Likely owner']).not.toBeUndefined();
     expect(lines[0]?.['Evidence']).not.toBeUndefined();
+    expect(names.slice(-2)).toEqual(['Gross sent (USDC)', 'CCTP fee (USDC)']);
+  });
+
+  it('calls both rows of a refund just sent Refund sent, as the page does', () => {
+    const { lines } = table([foreign]);
+    expect(lines.map((line) => [line['Decision'], line['Status']])).toEqual([
+      ['Refund', 'Refund sent'],
+      ['Refund', 'Refund sent'],
+    ]);
   });
 
   it('keeps a deposit in another asset and names that asset', () => {
@@ -312,6 +374,47 @@ describe('burn amounts', () => {
     );
     expect(row?.amount).toBe(65_000_000n);
     expect(paymentsHtml(rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }))).toContain('6.50');
+  });
+});
+
+describe('an approval that does not match what happened on chain', () => {
+  it('names no approver on the settled rows', () => {
+    const otherCustomer = {
+      signature: 'valid' as const,
+      by: 'A',
+      decision: { decidedBy: `G${'A'.repeat(55)}` },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'credit',
+      choice: { kind: 'credit' as const, customerId: 99n },
+    };
+    const item = { ...credited, approval: otherCustomer } as typeof credited;
+    const csv = resolvedCsv([item], config.treasury, config.customers, [], [], T);
+    expect(csv).not.toContain(otherCustomer.decision.decidedBy);
+    const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+    expect(paymentsCsv(rows)).not.toContain(otherCustomer.decision.decidedBy);
+  });
+});
+
+describe('a released payment with the credit approval in the loaded file', () => {
+  it('names nobody as the approver of the release', () => {
+    const decidedBy = `G${'B'.repeat(55)}`;
+    const creditSigned = {
+      signature: 'valid' as const,
+      by: 'A',
+      decision: { decidedBy },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'credit',
+      choice: { kind: 'credit' as const, customerId: 43n },
+    };
+    const released = stray(
+      { ledgerTime: T - 60, amount: 4_000_000n },
+      { kind: 'release', txHash: 'ee'.repeat(32), creditTx: 'bb'.repeat(32), customerId: '43', at: T },
+    );
+    const item = { ...released, approval: creditSigned } as typeof released;
+    const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+    expect(paymentsCsv(rows)).not.toContain(decidedBy);
+    expect(resolvedCsv([item], config.treasury, config.customers, [], [], T)).not.toContain(decidedBy);
+    expect(resolvedTable([item], config.treasury, config.customers, [])).not.toContain(decidedBy);
   });
 });
 
@@ -338,6 +441,12 @@ describe('payments filters, paging and export', () => {
     expect(html).toMatch(/data-ppage="1" disabled/);
   });
 
+  it('steps back from the page it drew after the list shrank', () => {
+    const state = { ...freshPayments, page: 9 };
+    paymentsHtml(many, state);
+    expect(state.page).toBe(3);
+  });
+
   it('filters by status and by search text', () => {
     expect(filterPayments(many, { ...freshPayments, picks: { status: 'Refunded' } }, T)).toHaveLength(11);
     expect(filterPayments(many, { ...freshPayments, query: 'customer 22' }, T)).toHaveLength(1);
@@ -356,11 +465,29 @@ describe('payments filters, paging and export', () => {
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
     expect(line).toBe(
-      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(13)}`,
+      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(16)}`,
     );
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );
+  });
+
+  it('ends with the gross amount sent and the CCTP fee, empty where the record holds no fee', async () => {
+    const { held, rows } = await recorded();
+    const { names, lines } = csvRecords(paymentsCsv(rows));
+    expect(names.slice(-3)).toEqual(['Credit approved by', 'Gross sent (USDC)', 'CCTP fee (USDC)']);
+    const units = (text = ''): bigint => BigInt(text.replace('.', ''));
+    let withFee = 0;
+    for (const line of lines) {
+      const deposit = held.find((d) => d.txHash === line['Stellar transaction']);
+      if (line['Movement'] === 'In' && deposit?.fee !== undefined) {
+        expect(units(line['Gross sent (USDC)']) - units(line['CCTP fee (USDC)'])).toBe(deposit.amount);
+        expect(units(line['CCTP fee (USDC)'])).toBe(deposit.fee);
+        withFee += 1;
+      } else expect([line['Gross sent (USDC)'], line['CCTP fee (USDC)']]).toEqual(['', '']);
+    }
+    expect(withFee).toBe(held.filter((d) => d.fee !== undefined).length);
+    expect(withFee).toBeGreaterThan(0);
   });
 
   it('exports the filtered rows as csv with quoting', () => {
@@ -413,7 +540,7 @@ describe('payments table', () => {
     expect(found).toContain('<p class="recon">1 result: <span title="1.00">1.00</span> USDC in.</p>');
     const none = paymentsHtml(rows, { query: '<zzz', picks: {}, page: 0 }, T);
     expect(none).toContain('No payments match "&lt;zzz"');
-    expect(none).toContain('Search by customer, amount, reference, network, sender or transaction.');
+    expect(none).toContain('Search by customer, amount, reference, invoice, network, sender or transaction.');
     expect(none).toContain('data-clear-search');
     expect(paymentsHtml(rows)).toContain('class="stmt"');
   });
@@ -448,7 +575,7 @@ describe('payments table', () => {
     expect(marks([waiting])).toHaveLength(1);
   });
 
-  it('says a released payment was matched by hand', () => {
+  it('says a released payment was matched to the customer', () => {
     expect(SETTLED_BADGES.Released).toContain('title="Matched to the customer, then sent out of the treasury."');
   });
 
@@ -516,8 +643,8 @@ describe('payments table', () => {
       paymentRows([item], config.treasury, config.customers, undefined, T)[0]?.why;
     expect(why(memo(reference))).toBe(`Matched by invoice ${reference} in the memo.`);
     expect(why(memo('7'))).toBe('Matched by customer ID 7 in the memo.');
-    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 minimum.</p>');
-    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Matched by hand to customer ID 43 after review.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 USDC minimum.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
   });
 
   it('shows the reference a payment carried, and finds the payment by it', () => {
@@ -640,7 +767,7 @@ describe('payments table', () => {
       .slice(1)
       .map((line) => line.split(','));
     const out = lines.filter((cells) => cells[2] === 'Out');
-    expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
+    expect(out.filter((cells) => cells[3] !== 'Refund sent').map((cells) => cells[5])).toEqual([to, to]);
     expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
     expect(out.map((cells) => cells[5])).toContain(rows.find((row) => row.status === 'Refunded')?.sender);
   });
@@ -690,6 +817,7 @@ describe('payments table', () => {
         config.customers,
         undefined,
         T,
+        seen,
       ),
     );
     expect(html).toMatch(/class="badge ok"><svg[^>]*><use href="#i-user"[^>]*\/><\/svg>Matched by hand/);
@@ -714,6 +842,10 @@ describe('payments table', () => {
     expect(html).not.toContain('class="tag"');
     expect(html).toContain('<td class="hide-sm">Ethereum Sepolia</td>');
     expect(html).not.toMatch(/0x[0-9a-fA-F…]+ \(/);
+  });
+
+  it('names the Refunded status Refunds in the Status filter', () => {
+    expect(paymentsHtml(rowsOf())).toContain('<option value="Refunded">Refunds</option>');
   });
 
   it('shows a payout as a negative amount, names what it paid out and mutes the row', () => {
@@ -865,8 +997,8 @@ describe('payments table', () => {
 
   it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
     const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
-    expect(html).toContain('In transit unknown, live read failed.');
-    expect(html).toContain('<span class="asof">As of 15 Dec</span>');
+    expect(html).toContain('Could not read payments in transit. Reload to try again.');
+    expect(html).toContain('<span class="asof">As of 15 Dec, 11:26 UTC</span>');
     expect(html).not.toContain('Nothing in transit');
   });
 
@@ -878,20 +1010,74 @@ describe('payments table', () => {
     ]);
   });
 
-  it('warns before an export that is filtered or empty, and not before a full one', () => {
+  it('says how many rows the export will hold, filtered or not', () => {
     const rows = rowsOf();
-    expect(exportWarning(rows, freshPayments, T)).toBeUndefined();
-    expect(exportWarning(rows, { ...freshPayments, query: 'bob' }, T)).toBe(
-      'Only 1 of 4 payments match the current search or filters. Export just those?',
-    );
-    expect(exportWarning(rows, { ...freshPayments, query: 'zzzz' }, T)).toMatch(/^No payments match .* no rows\./);
+    for (const state of [
+      freshPayments,
+      { ...freshPayments, query: 'bob' },
+      { ...freshPayments, picks: { status: 'Refunded' } },
+    ]) {
+      const file = paymentsCsv(filterPayments(rows, state, T))
+        .split('\n')
+        .slice(1);
+      const count = String(file.length);
+      expect(exportButton(rows, state, T).label).toBe(`Export ${count} ${file.length === 1 ? 'row' : 'rows'}`);
+      if (state !== freshPayments)
+        expect(paymentsHtml(rows, state, T)).toContain(`${count} ${file.length === 1 ? 'result' : 'results'}`);
+    }
+    expect(exportButton(rows, { ...freshPayments, query: 'zzzz' }, T)).toEqual({
+      label: 'Export 0 rows',
+      disabled: true,
+    });
   });
 
-  it('counts only the payments the file will hold, so an in-transit filter warns of an empty file', () => {
+  it('leaves an in-transit payment out of the count and says so beside the results', () => {
     const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
-    expect(exportWarning(open, { ...freshPayments, picks: { status: 'In transit' } }, T)).toMatch(
-      /^No payments match .* no rows\./,
+    const state = { ...freshPayments, query: '7' };
+    const html = paymentsHtml(open, state, T);
+    expect(html).toContain('1 still in transit, not exported.');
+    expect(exportButton(open, state, T).label).toBe(
+      `Export ${String(paymentsCsv(filterPayments(open, state, T)).split('\n').length - 1)} row`,
     );
+  });
+
+  it('names a row left out of an unfiltered export only when there is one', () => {
+    const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
+    expect(paymentsHtml(open, freshPayments, T)).toContain('<p class="recon">1 still in transit, not exported.</p>');
+    expect(paymentsHtml(rowsOf(), freshPayments, T)).not.toContain('not exported');
+  });
+
+  it('writes Refund sent on the outgoing half in the file, and finds it by those words', () => {
+    const statuses = csvRecords(paymentsCsv(rowsOf())).lines.map((line) => [line['Movement'], line['Status']]);
+    expect(statuses).toContainEqual(['Out', 'Refund sent']);
+    expect(statuses).toContainEqual(['In', 'Refunded']);
+    expect(statuses).not.toContainEqual(['Out', 'Refunded']);
+    expect(filterPayments(rowsOf(), { ...freshPayments, query: 'refund sent' }, T)).not.toEqual([]);
+  });
+
+  it('calls the money sent back Refund sent, and the arrival it belongs to Refunded', () => {
+    const html = paymentsHtml(rowsOf());
+    expect(html.match(/Refund sent<\/span>/g)).toHaveLength(1);
+    expect(html).toMatch(/<tr class="out"[^>]*>(?:(?!<\/tr>).)*Refund sent/);
+    expect(html.match(/Refunded<\/span>/g)).toHaveLength(1);
+  });
+
+  it('calls the arrival Refund sent too while the refund is not confirmed', () => {
+    const rows = rowsOf(undefined, new Map());
+    expect(paymentsHtml(rows)).not.toContain('Refunded</span>');
+    const statuses = csvRecords(paymentsCsv(rows)).lines.map((line) => line['Status']);
+    expect(statuses).not.toContain('Refunded');
+  });
+
+  it('finds the payment that paid an invoice by the invoice number', () => {
+    const credit = stray(
+      { ledgerTime: T - 60, amount: 11_000_220n, hookCustomerId: 999n },
+      { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' },
+    );
+    const rows = paymentRows([credit, open], config.treasury, config.customers, undefined, T);
+    expect(filterPayments(rows, { ...freshPayments, query: 'INV-4301' }, T).map((row) => row.customer)).toEqual([
+      'Customer 43',
+    ]);
   });
 
   it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {
@@ -992,9 +1178,7 @@ describe('payments table', () => {
   });
 
   it('matches the treasury USDC balance read from the chain on the recorded snapshot', async () => {
-    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
-    const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+    const { rows } = await recorded();
     const t = totals(rows);
     const onChain = 162_998_610n + 194_998_200n;
     expect(t.balance).toBe(onChain);
@@ -1004,5 +1188,13 @@ describe('payments table', () => {
       .slice(1)
       .reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
     expect(csv).toBe(onChain);
+  });
+});
+
+describe('what a filter says', () => {
+  it('counts the results, or says that nothing matches', () => {
+    const rows = paymentRows([paid(T, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    expect(filterLine(rows, freshPayments, T)).toBe('1 result');
+    expect(filterLine(rows, { ...freshPayments, query: 'nobody' }, T)).toBe('No payments match');
   });
 });

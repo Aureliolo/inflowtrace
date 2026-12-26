@@ -1,9 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { bytesToHex, decodeFunctionData, hexToBytes, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
+import {
+  bytesToHex,
+  decodeFunctionData,
+  hexToBytes,
+  pad,
+  parseAbi,
+  parseTransaction,
+  toEventSelector,
+  toHex,
+  type Hex,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
-import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
+import { liveRefill, recentBurns, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
 import { CHAINS } from '../burn/chains.ts';
@@ -44,8 +55,49 @@ describe('the live refill RPC', () => {
       sharedStrays(() => Promise.resolve([])),
     );
     await live.balance().catch(() => undefined);
-    vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
+  });
+});
+
+function stubRpc(answer: (method: string, params?: unknown[]) => object): void {
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const { id, method, params } = (await new Request(input, init).json()) as {
+      id: number;
+      method: string;
+      params?: unknown[];
+    };
+    return Response.json({ jsonrpc: '2.0', id, ...answer(method, params) });
+  });
+}
+
+describe('the live refill log query', () => {
+  it('asks for the fast burns of its own key on the TokenMessenger over the last 7200 blocks', async () => {
+    const key = `0x${'11'.repeat(32)}` as const;
+    const queries: { address: string; topics: unknown[]; fromBlock: Hex; toBlock: Hex }[] = [];
+    stubRpc((method, params) => {
+      if (method === 'eth_getLogs') queries.push(params?.[0] as (typeof queries)[number]);
+      return { result: method === 'eth_blockNumber' ? toHex(100_000n) : [] };
+    });
+    await recentBurns(
+      liveRefill(
+        { EVM_PRIVATE_KEY: key },
+        sharedStrays(() => Promise.resolve([])),
+      ),
+    );
+    const topics = [
+      toEventSelector('DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)'),
+      null,
+      pad(privateKeyToAccount(key).address).toLowerCase(),
+      pad(toHex(FAST_FINALITY)),
+    ];
+    let next = 92_800n;
+    for (const query of queries) {
+      expect(query.address).toBe(CHAINS['ethereum-sepolia'].tokenMessenger);
+      expect(query.topics).toEqual(topics);
+      expect(BigInt(query.fromBlock)).toBe(next);
+      next = BigInt(query.toBlock) + 1n;
+    }
+    expect(next).toBe(100_001n);
   });
 });
 
@@ -53,12 +105,7 @@ describe('the live refill approval', () => {
   it('approves 50 USDC for the TokenMessenger when the allowance is short', async () => {
     const sent: Hex[] = [];
     const hash = `0x${'ab'.repeat(32)}`;
-    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      const { id, method, params } = (await new Request(input, init).json()) as {
-        id: number;
-        method: string;
-        params?: unknown[];
-      };
+    stubRpc((method, params) => {
       if (method === 'eth_sendRawTransaction') sent.push(params?.[0] as Hex);
       const results: Record<string, unknown> = {
         eth_chainId: '0xaa36a7',
@@ -71,11 +118,7 @@ describe('the live refill approval', () => {
         eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x1', transactionHash: hash, logs: [] },
         eth_blockNumber: '0x2',
       };
-      return Response.json({
-        jsonrpc: '2.0',
-        id,
-        ...(method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } }),
-      });
+      return method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } };
     });
     const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n });
     if (!plan.ok) throw new Error('plan refused');
@@ -83,7 +126,6 @@ describe('the live refill approval', () => {
       { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` },
       sharedStrays(() => Promise.resolve([])),
     ).send(plan.call);
-    vi.unstubAllGlobals();
     const approve = decodeFunctionData({
       abi: parseAbi(['function approve(address spender, uint256 amount)']),
       data: parseTransaction(sent[0] ?? '0x').data ?? '0x',
@@ -141,6 +183,21 @@ describe('the sandbox refill', () => {
     const d = deps(over);
     await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain(line);
     expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('holds back after an approval and says why', async () => {
+    const d = deps({ justApproved: () => Promise.resolve(true) });
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('an approval was sent under 10 minutes ago');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the quiet time is over', () => Promise.resolve(false)],
+    ['the approval time cannot be read', () => Promise.reject(new Error('gate down'))],
+  ])('sends when %s', async (_name, justApproved) => {
+    const d = deps({ justApproved });
+    await refillSandbox(d, RECEIVER, FIRST_RUN);
+    expect(d.send).toHaveBeenCalledOnce();
   });
 
   it('still sends after nine sends today, once 10 minutes have passed', async () => {

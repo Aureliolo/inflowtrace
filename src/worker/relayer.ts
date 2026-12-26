@@ -1,44 +1,33 @@
 import deployments from '../../data/deployments.json' with { type: 'json' };
-import customersJson from '../../data/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
-import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
-import { liveStrays, SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET, type LiveStrays, type SharedStrays } from './strays.ts';
+import { liveStrays, SETTLE_LOOKUPS, type LiveStrays, type SharedStrays } from './strays.ts';
 import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { GIVE_UP_MS, parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
-import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
+import { completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
 import {
   APPROVER_LOCK,
   guarded,
   namespaceGate,
-  namespaceHooks,
   RECEIPT_TIMEOUT_MS,
   SendBusy,
   SendGateObject,
   type Gate,
   type GateNamespace,
 } from './send-lock.ts';
-import { relayNow } from './relay-now.ts';
-import { deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
+import { deliverPending, liveWebhooks, type WebhookDeps } from './webhooks.ts';
 import { noting } from './treasury-events.ts';
 import ownSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { sameAddress } from '../recovery/address.ts';
 import type { Burn } from '../watch/reader.ts';
-import { handleSettle, liveSettler } from './settle.ts';
-import { DELIVERIES_PATH, LEG_PATH, RECEIVER_PATH, RELAY_PATH, SETTLE_PATH, TEST_PATH } from './routes.ts';
-import {
-  ALLOWED_ORIGIN,
-  ALLOWED_ORIGINS,
-  foreignOrigin,
-  handleTestPayment,
-  liveTestPayment,
-  visitorKey,
-  type TestPaymentDeps,
-} from './test-payment.ts';
+import { limitOf } from '../web/approvals.ts';
+import { errorName } from '../result.ts';
+import { setting } from '../stellar-cli.ts';
+import { configOf, servePublic } from './http.ts';
 
 export { SendGateObject };
 
@@ -57,7 +46,7 @@ export interface Bindings {
   SETTLE_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 }
 
-type Wire = (env: Env, target: Deployments) => WatchWiring;
+export type Wire = (env: Env, target: Deployments) => WatchWiring;
 
 const recorded = (): Deployments => parseDeployments(JSON.stringify(deployments));
 
@@ -77,11 +66,9 @@ const LOOKBACK: Record<ChainName, bigint> = {
   'op-sepolia': 9000n,
   'avalanche-fuji': 9000n,
 };
-const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
+const LOG_RANGE = { 'base-sepolia': 10_000n, 'avalanche-fuji': 10_000n } as const;
 const MAX_PENDING = 5;
 const NO_SCAN = 2n ** 64n;
-
-const BURN_TX = /^0x[0-9a-f]{64}$/;
 
 export async function relayOnce(
   env: Env,
@@ -96,7 +83,7 @@ export async function relayOnce(
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
-      console.log(`refund legs: ${error instanceof Error ? error.name : 'Error'}`);
+      console.log(`refund legs: ${errorName(error)}`);
       return 1;
     });
   }
@@ -106,12 +93,11 @@ export async function relayOnce(
     );
 }
 
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');
-
 function readPending(text: string | undefined): WatchState {
   try {
     return parseState(text ?? '{}');
-  } catch {
+  } catch (error) {
+    console.log(`pending burns: ${errorName(error)}`);
     return {};
   }
 }
@@ -120,7 +106,8 @@ function readList(text: string | undefined): string[] {
   try {
     const list: unknown = JSON.parse(text ?? '[]');
     return Array.isArray(list) ? list.filter((tx) => typeof tx === 'string') : [];
-  } catch {
+  } catch (error) {
+    console.log(`pending burns: ${errorName(error)}`);
     return [];
   }
 }
@@ -248,23 +235,23 @@ async function relayTarget(wiring: WatchWiring, gate: Gate, target: Deployments)
   return problems;
 }
 
-const configOf = (record: Deployments): WebConfig => parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
-
 export async function runScheduled(
   env: Env & Pick<Bindings, 'SEND_GATE'>,
   scheduledTime: number,
   record: Deployments = recorded(),
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
-  refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
+  refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) =>
+    liveRefill(e, strays, RECEIPT_TIMEOUT_MS, limitOf(record.sandbox)),
   expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
   hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>, strays: LiveStrays) => WebhookDeps = (e, scan) =>
     liveWebhooks(e, e.SEND_GATE, scan, configOf(record)),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
-  const strays = liveStrays(configOf(record), env);
-  const steps = [
-    async () => {
+  const lookups = { first: '', max: SETTLE_LOOKUPS };
+  const strays = liveStrays(configOf(record), env, { lookups });
+  const steps = {
+    'sandbox expiry': async () => {
       if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
       try {
         const deps = expire(env, strays);
@@ -282,15 +269,19 @@ export async function runScheduled(
           console.log('Test mode expiry: another send holds the approver key, skipped.');
           return;
         }
-        throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox expiry failed: ${errorName(error)}`, {
           cause: error,
         });
       }
     },
-    async () => {
+    'sandbox refill': async () => {
       const { sandbox } = record;
       if (!sandbox) return;
-      const deps = { ...refill(env, strays), unarrived: () => unarrived(gate, sandbox.treasury.id) };
+      const deps = {
+        ...refill(env, strays),
+        unarrived: () => unarrived(gate, sandbox.treasury.id),
+        justApproved: () => gate.justApproved(),
+      };
       try {
         console.log(
           await refillSandbox(
@@ -304,146 +295,43 @@ export async function runScheduled(
           console.log('Test mode refill: another send holds the relayer key, skipped.');
           return;
         }
-        throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox refill failed: ${errorName(error)}`, {
           cause: error,
         });
       }
     },
-    () => relay(env),
+    relay: () => relay(env),
     // Delivery reads events anyone can emit, so a CPU kill there must come after the relay.
-    async () => {
-      if (!record.sandbox) return;
+    'webhook delivery': async () => {
+      if (!record.sandbox && setting(env, 'WEBHOOK_URLS') === undefined) return;
       try {
         console.log(await deliverPending(hooks(env, strays)));
       } catch (error) {
-        throw new Error(`The webhook delivery failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The webhook delivery failed: ${errorName(error)}`, {
           cause: error,
         });
       }
     },
-  ];
-  for (const step of steps) {
+  };
+  for (const [what, step] of Object.entries(steps)) {
     try {
       await step();
     } catch (error) {
+      console.error(`The ${what} failed: ${errorName(error instanceof Error ? (error.cause ?? error) : error)}`);
       failures.push(error instanceof Error ? error : new Error(String(error)));
     }
   }
   if (failures[0]) throw failures[0];
 }
 
-async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Response> {
-  const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
-  const tx = new URL(request.url).searchParams.get('tx')?.toLowerCase() ?? '';
-  if (foreignOrigin(request)) return new Response('This origin may not read refund legs.', { status: 403, headers });
-  if (request.method !== 'GET' || !/^[0-9a-f]{64}$/.test(tx))
-    return new Response('Not found.', { status: 404, headers });
-  if (
-    !(await bindings.REFUND_LEG_LIMIT.limit({ key: visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown') }))
-      .success
-  )
-    return new Response('Too many requests.', { status: 429, headers });
-  const saved = await namespaceGate(bindings.SEND_GATE).find(tx);
-  if (saved === FOREIGN) return Response.json({ foreign: true }, { headers });
-  const [chain, receiveTx] = saved?.split(' ') ?? [];
-  if (!chain || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
-  const done = receiveTx !== undefined;
-  return Response.json(
-    { chain, ...(done && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) },
-    { headers: { ...headers, 'cache-control': done ? 'public, max-age=3600, immutable' : 'no-store' } },
-  );
-}
-
-async function fetchRelay(
-  request: Request,
-  env: Env,
-  bindings: Bindings,
-  sandbox: Deployments,
-  wire: Wire,
-  keepAlive?: (work: Promise<unknown>) => void,
-): Promise<Response> {
-  const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
-  const params = new URL(request.url).searchParams;
-  const tx = params.get('tx')?.toLowerCase() ?? '';
-  const chain = params.get('chain') ?? '';
-  if (foreignOrigin(request)) return new Response('This origin may not relay.', { status: 403, headers });
-  if (request.method !== 'POST' || !BURN_TX.test(tx) || !(chain in CHAINS))
-    return new Response('Not found.', { status: 404, headers });
-  if (
-    !(
-      await bindings.REFUND_LEG_LIMIT.limit({
-        key: `relay:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}`,
-      })
-    ).success
-  )
-    return new Response('Too many requests.', { status: 429, headers });
-  const gate = namespaceGate(bindings.SEND_GATE);
-  const work = relayNow(noting(wire(env, sandbox), gate, sandbox.receiver.id), gate, chain as ChainName, tx);
-  keepAlive?.(work.catch(() => undefined));
-  try {
-    return Response.json({ done: (await work) === 'done' }, { headers });
-  } catch (error) {
-    console.error(`relay now: ${error instanceof Error ? error.name : 'Error'}`);
-    return new Response('The relay could not run right now.', { status: 502, headers });
-  }
-}
-
-export async function fetchPublic(...args: Parameters<typeof routePublic>): Promise<Response> {
-  const response = await routePublic(...args);
-  const origin = args[0].headers.get('origin') ?? '';
-  if (ALLOWED_ORIGINS.includes(origin) && response.headers.has('access-control-allow-origin'))
-    response.headers.set('access-control-allow-origin', origin);
-  return response;
-}
-
-function routePublic(
+export const fetchPublic = (
   request: Request,
   env: Env,
   bindings: Bindings,
   record: Deployments = recorded(),
   keepAlive?: (work: Promise<unknown>) => void,
   wire: Wire = wireFor,
-): Promise<Response> {
-  const { sandbox } = record;
-  const allowHooks = async (key: string): Promise<boolean> => (await bindings.REFUND_LEG_LIMIT.limit({ key })).success;
-  if (sandbox && new URL(request.url).pathname === RECEIVER_PATH)
-    return fetchReceiver(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === DELIVERIES_PATH)
-    return fetchDeliveries(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === RELAY_PATH)
-    return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
-  if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
-  if (sandbox && new URL(request.url).pathname === SETTLE_PATH) {
-    const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
-    return handleSettle(
-      request,
-      {
-        strays: (first) =>
-          liveStrays(config, env, undefined, SETTLE_SCAN_BUDGET, undefined, { first, max: SETTLE_LOOKUPS }).list(),
-        settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover),
-      },
-      {
-        treasury: sandbox.treasury.id,
-        issued: sandbox.customerIds ?? [],
-        allow: async (key) => (await bindings.SETTLE_LIMIT.limit({ key })).success,
-        lock: namespaceGate(bindings.SEND_GATE, APPROVER_LOCK),
-        visitors: namespaceGate(bindings.SEND_GATE),
-        ...(keepAlive && { keepAlive }),
-      },
-    );
-  }
-  if (!sandbox || new URL(request.url).pathname !== TEST_PATH)
-    return Promise.resolve(new Response('Not found.', { status: 404 }));
-  const live = (): TestPaymentDeps =>
-    liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
-  return handleTestPayment(request, live, {
-    receiver: sandbox.receiver.id,
-    issued: (sandbox.customerIds ?? []).map(BigInt),
-    gate: namespaceGate(bindings.SEND_GATE),
-    allow: async (key) => (await bindings.TEST_PAYMENT_LIMIT.limit({ key })).success,
-    ...(keepAlive && { keepAlive }),
-  });
-}
+): Promise<Response> => servePublic(request, env, bindings, record, wire, keepAlive);
 
 export default {
   fetch: (

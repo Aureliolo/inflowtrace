@@ -1,5 +1,5 @@
-import type { DeskItem } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import type { DeskItem } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { setting } from '../stellar-cli.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import type { Lookups } from '../scan/scan.ts';
@@ -46,10 +46,12 @@ export type LiveStrays = SharedStrays & { items: () => Promise<DeskItem[]> };
 export function liveStrays(
   config: WebConfig,
   env: Record<string, string | undefined>,
-  fetchFn: RpcFetch = (url, init) => fetch(url, init),
-  budget?: number,
-  recentLedgers?: number,
-  lookups?: Lookups,
+  {
+    fetchFn = (url, init) => fetch(url, init),
+    budget,
+    recentLedgers,
+    lookups,
+  }: { fetchFn?: RpcFetch; budget?: number; recentLedgers?: number; lookups?: Lookups } = {},
 ): LiveStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   let desk: ReturnType<typeof openSandboxStrays> | undefined;

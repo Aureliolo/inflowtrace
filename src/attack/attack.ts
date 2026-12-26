@@ -4,6 +4,7 @@ import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { signApproval, type ApprovalFields } from '../refund/pq.ts';
 import type { Deposit } from '../recovery/types.ts';
+import { formatExact } from '../recovery/format.ts';
 import { MADE_UP, type Signatures } from './signatures.ts';
 
 export interface Call {
@@ -20,6 +21,7 @@ export interface Attack {
   invariant: string;
   call: Call;
   expect: string;
+  waits?: true;
   accepted?: string;
 }
 
@@ -52,9 +54,25 @@ export interface Held extends Pinned {
   sender: string;
 }
 
+export interface Vote extends Pinned {
+  method: 'settle_refund' | 'settle_credit';
+  customerId?: bigint;
+}
+
+export interface TwoApprovers {
+  limit: bigint;
+  approver: string;
+  admin: string;
+  above: Held | undefined;
+  aboveWaiting?: boolean;
+  voted: Vote | undefined;
+  unrecorded: boolean;
+}
+
 export interface TestPair {
   treasury: string;
   open: Held | undefined;
+  two?: TwoApprovers | undefined;
 }
 
 export interface PqKey {
@@ -74,16 +92,18 @@ const NEVER_ARRIVED = '0x' + 'ff'.repeat(32);
 const NEVER_ISSUED = 999_999_999n;
 const HUGE = 10n ** 18n;
 
-export function openDeposit(deposits: readonly Deposit[], customerIds: readonly string[]): Held | undefined {
+export function openDeposits(deposits: readonly Deposit[], customerIds: readonly string[]): Held[] {
   const issued = new Set(customerIds);
-  for (const { amount, hookCustomerId, chain } of deposits) {
+  return deposits.flatMap(({ amount, hookCustomerId, chain }) => {
     const cctp = chain?.cctp;
-    if (cctp === undefined || chain?.settled !== undefined || cctp.sourceDomain === STELLAR_DOMAIN) continue;
-    if (hookCustomerId !== null && issued.has(String(hookCustomerId)) && amount >= MIN_ATTRIBUTABLE) continue;
-    return { domain: cctp.sourceDomain, nonce: cctp.nonce, amount, sender: cctp.sender };
-  }
-  return undefined;
+    if (cctp === undefined || chain?.settled !== undefined || cctp.sourceDomain === STELLAR_DOMAIN) return [];
+    if (hookCustomerId !== null && issued.has(String(hookCustomerId)) && amount >= MIN_ATTRIBUTABLE) return [];
+    return [{ domain: cctp.sourceDomain, nonce: cctp.nonce, amount, sender: cctp.sender }];
+  });
 }
+
+export const openDeposit = (deposits: readonly Deposit[], customerIds: readonly string[]): Held | undefined =>
+  openDeposits(deposits, customerIds)[0];
 
 const bytes = (hex: string) => nativeToScVal(Buffer.from(hex.replace(/^0x/, ''), 'hex'), { type: 'bytes' });
 const address = (value: string) => nativeToScVal(value, { type: 'address' });
@@ -264,6 +284,58 @@ function pqAttacks(
   };
 }
 
+export const payoutByOne = (treasury: string, approver: string): Call => ({
+  contract: treasury,
+  method: 'release_unrecorded',
+  args: [address(approver), i128(1n), address(approver), bytes(NEVER_ARRIVED)],
+});
+
+const TWO = {
+  above: { name: 'one approver settling a deposit above its limit', invariant: 'T17' },
+  voted: { name: 'the same approver voting twice on a waiting deposit', invariant: 'T17' },
+  payout: { name: 'a payout of unrecorded funds by one approver', invariant: 'T19' },
+  admin: { name: 'listing the admin as an approver', invariant: 'T2' },
+};
+
+function twoApproverAttacks(
+  treasury: string,
+  two: TwoApprovers | undefined,
+): { attacks: Attack[]; skipped: Skipped[] } {
+  if (two === undefined) {
+    const why = 'the Test mode treasury is an older build, which has no second approver';
+    return { attacks: [], skipped: Object.values(TWO).map((entry) => ({ ...entry, why })) };
+  }
+  const { approver, above, voted } = two;
+  const attacks: Attack[] = [];
+  const skipped: Skipped[] = [];
+  const settle = (method: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({
+    contract: treasury,
+    method,
+    args: [address(approver), u32(at.domain), bytes(at.nonce), ...more],
+  });
+  if (above === undefined)
+    skipped.push({
+      ...TWO.above,
+      why: two.aboveWaiting
+        ? 'every open unmatched deposit above the limit already has a refund vote from another approver'
+        : `no open unmatched deposit is above the limit of ${formatExact(two.limit)} USDC`,
+    });
+  else attacks.push({ ...TWO.above, call: settle('settle_refund', above), expect: '', waits: true });
+  if (voted === undefined) skipped.push({ ...TWO.voted, why: 'no deposit is waiting on the Stellar approver' });
+  else {
+    const more = voted.customerId === undefined ? [] : [u64(voted.customerId)];
+    attacks.push({ ...TWO.voted, call: settle(voted.method, voted, ...more), expect: '', waits: true });
+  }
+  if (two.unrecorded) attacks.push({ ...TWO.payout, call: payoutByOne(treasury, approver), expect: '', waits: true });
+  else skipped.push({ ...TWO.payout, why: 'the Test mode treasury holds no unrecorded funds' });
+  attacks.push({
+    ...TWO.admin,
+    call: { contract: treasury, method: 'add_approver', args: [address(two.admin), i128(two.limit)] },
+    expect: 'Error(Contract, #13)',
+  });
+  return { attacks, skipped };
+}
+
 export function mainAttacks(pair: MainPair): Attack[] {
   return [...treasuryAttacks(pair, Keypair.random().publicKey()), ...replayAttacks(pair)];
 }
@@ -275,7 +347,11 @@ export function plan(
   signatures: Signatures,
 ): { attacks: Attack[]; skipped: Skipped[] } {
   const pq = pqAttacks(test, key, signatures);
-  return { attacks: [...mainAttacks(main), ...pq.attacks], skipped: pq.skipped };
+  const two = twoApproverAttacks(test.treasury, test.two);
+  return {
+    attacks: [...mainAttacks(main), ...pq.attacks, ...two.attacks],
+    skipped: [...pq.skipped, ...two.skipped],
+  };
 }
 
 export const PROVED_IN_RUST = `Both committed signatures verify against the listed key for their own message: deposit ${MADE_UP.nonce.slice(0, 10)}... of source domain ${String(MADE_UP.domain)}, which is not on chain. The correct-signature control and the larger-amount attack need the secret. The Rust tests a_listed_post_quantum_key_refunds_with_a_signature and a_signature_for_another_deposit_amount_or_customer_is_refused in contracts/treasury/src/test/pq.rs prove them. The other-treasury signature also differs in deposit, so a_signature_for_another_contract_is_refused there is what proves the treasury binding.`;
@@ -284,10 +360,18 @@ const reason = (error: string): string => /Error\([^)]*\)/.exec(error)?.[0] ?? e
 
 export async function runAttacks(attacks: readonly Attack[], simulate: Simulate): Promise<Result[]> {
   const results: Result[] = [];
-  for (const { name, invariant, call, expect, accepted = 'no error' } of attacks) {
-    const { error } = await simulate(call);
-    const outcome: Outcome = error === undefined ? 'accepted' : error.includes(expect) ? 'refused' : 'unexpected';
-    results.push({ name, invariant, outcome, detail: error === undefined ? accepted : reason(error) });
+  for (const { name, invariant, call, expect, waits, accepted = 'no error' } of attacks) {
+    const { error, value } = await simulate(call);
+    if (error === undefined) {
+      results.push(
+        waits && value === false
+          ? { name, invariant, outcome: 'refused', detail: 'only recorded, no money moved' }
+          : { name, invariant, outcome: 'accepted', detail: accepted },
+      );
+      continue;
+    }
+    const outcome: Outcome = !waits && error.includes(expect) ? 'refused' : 'unexpected';
+    results.push({ name, invariant, outcome, detail: reason(error) });
   }
   return results;
 }

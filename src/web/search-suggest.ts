@@ -1,21 +1,54 @@
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import type { Customer } from '../recovery/types.ts';
 import { idQuery, type Picks } from './filters.ts';
-import { detailId, dayOf, filterPayments, freshPayments, shownAmount, type PaymentRow } from './payments.ts';
+import {
+  customerInvoices,
+  detailId,
+  dayOf,
+  filterPayments,
+  freshPayments,
+  shownAmount,
+  type PaymentRow,
+} from './payments.ts';
 import { customerLabel } from './stray-rows.ts';
 
 export interface Suggestion {
-  group: 'Customers' | 'Payments' | 'Pages';
+  group: 'Customers' | 'Invoices' | 'Payments' | 'Pages';
   label: string;
   view?: string;
   href?: string;
   find?: string;
   open?: string;
+  exact?: readonly string[];
 }
 
 export type Page = { label: string } & ({ view: string } | { href: string });
 
 const PER_GROUP = 4;
+const REFERENCE_MIN = 3;
+
+const names = (s: Suggestion, typed: string): boolean => s.exact?.some((key) => key.toLowerCase() === typed) === true;
+
+const customerRow = (id: bigint): string => `#customers-body tr[data-cid="${String(id)}"] .xb`;
+
+function invoiceSuggestions(needle: string, customers: readonly Customer[], rows: readonly PaymentRow[]): Suggestion[] {
+  if (needle.length < REFERENCE_MIN) return [];
+  return customers.flatMap((c) => {
+    const { open, settled } = customerInvoices(c, rows);
+    return [
+      ...open.map((invoice) => ({ invoice, state: 'Open' })),
+      ...settled.map(({ invoice }) => ({ invoice, state: 'Paid' })),
+    ]
+      .filter(({ invoice }) => invoice.reference.toLowerCase().includes(needle))
+      .map(({ invoice, state }): Suggestion => ({
+        group: 'Invoices',
+        label: `${invoice.reference}, ${state}, ${customerLabel(c.id, customers)}`,
+        view: 'customers',
+        open: customerRow(c.id),
+        exact: [invoice.reference, invoice.reference.replace(/^\D+/, '')],
+      }));
+  });
+}
 
 export function suggestions(
   query: string,
@@ -34,7 +67,8 @@ export function suggestions(
       group: 'Customers',
       label: customerLabel(c.id, customers),
       view: 'customers',
-      open: `#customers-body tr[data-cid="${String(c.id)}"] .xb`,
+      open: customerRow(c.id),
+      exact: [String(c.id)],
     }));
   const payments = filterPayments(rows, { ...freshPayments, query }, now)
     .slice(0, PER_GROUP)
@@ -44,11 +78,15 @@ export function suggestions(
       view: 'payments',
       find: (row.stellarTx ?? row.sourceTx ?? '').slice(0, 16),
       open: `#payments-body .xb[aria-controls="${detailId(row)}"]`,
+      exact: [row.stellarTx, row.refundTx, row.sourceTx].filter((hash) => hash !== undefined),
     }));
   const places = pages
     .filter((page) => page.label.toLowerCase().includes(needle))
     .map((page): Suggestion => ({ group: 'Pages', ...page }));
-  return [...people, ...payments, ...places];
+  const invoices = invoiceSuggestions(needle, customers, rows)
+    .sort((a, b) => Number(names(b, needle)) - Number(names(a, needle)))
+    .slice(0, PER_GROUP);
+  return [...people, ...invoices, ...payments, ...places];
 }
 
 export function suggestHtml(found: readonly Suggestion[], active: number): string {
@@ -139,7 +177,6 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
     close();
     box.blur();
     desk.setSearching(false);
-    // Emptied in place: the filter chips hold this object.
     if (pick.find !== undefined) for (const key of Object.keys(desk.picks)) desk.picks[key] = '';
     desk.show(pick);
   }
@@ -163,7 +200,12 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       active = stepOption(active, key, found.length);
       paint();
     } else if (key === 'Enter') {
-      const pick = found[active];
+      if (found.length === 0) answer(box.value);
+      const typed = box.value.trim().toLowerCase();
+      const named = found.filter((s) => names(s, typed));
+      const [first] = named;
+      const twins = first?.group === 'Invoices' && named.some((s) => s.group === 'Invoices' && s.open !== first.open);
+      const pick = found[active] ?? (found.length === 1 ? found[0] : twins ? undefined : first);
       if (pick) {
         event.preventDefault();
         choose(pick);

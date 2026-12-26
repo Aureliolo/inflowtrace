@@ -1,7 +1,25 @@
-import { custom, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, type Address, type Hex, type Log } from 'viem';
+import {
+  custom,
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  pad,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type Log,
+} from 'viem';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAINS } from '../burn/chains.ts';
-import { openSource, type OpenSource, type SourceTx } from './deposit-address.ts';
+import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
+import type { Deposit } from '../recovery/types.ts';
+import {
+  MESSAGE_RECEIVED,
+  findSweep,
+  openSource,
+  paysDepositAddress,
+  type OpenSource,
+  type SourceTx,
+} from './deposit-address.ts';
 import { lookUp, type Reads } from './deposit-model.ts';
 import { resultHtml } from './deposit-view.ts';
 import { depositAddressOf } from './pay-model.ts';
@@ -46,7 +64,14 @@ const reads = (open: OpenSource, sweepKnown = true): Reads => ({
     Promise.resolve(
       sweepKnown && url.includes('/0?') && url.includes(SWEEP)
         ? reply(200, {
-            messages: [{ message: '0x', status: 'complete', destinationMintTxHash: 'd'.repeat(64) }],
+            messages: [
+              {
+                message: '0x',
+                status: 'complete',
+                destinationMintTxHash: 'd'.repeat(64),
+                decodedMessage: { decodedMessageBody: { amount: '2000000' } },
+              },
+            ],
           })
         : reply(404, {}),
     ),
@@ -61,22 +86,37 @@ const shown = async (from: Reads): Promise<string> => resultHtml(await lookUp(fr
 const swept = () => source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 101n, index: 0 }]) });
 
 describe('a plain transfer', () => {
+  it('knows the deposit address of an earlier Test mode pair', async () => {
+    const main = { ...config.deployments, history: [] };
+    const factory = main.depositFactory;
+    if (!factory || !main.sandbox) throw new Error('no factory or Test mode pair');
+    const old = { ...main.sandbox, depositFactory: { ...factory, address: FOREIGN } };
+    const earlier = { ...config, deployments: { ...main, sandbox: { ...main.sandbox, history: [old] } } };
+    const to = depositAddressOf(old, CHAIN, 43n) ?? '0x';
+    expect(await paysDepositAddress(on(source({ to })), earlier, CHAIN, PAID)).toBe(true);
+  });
+
   it('follows the sweep to the arrival on Stellar', async () => {
     const html = await shown(reads(on(swept())));
     expect(html).toContain('Arrived on Stellar');
-    expect(html).toContain('was swept');
+    expect(html).toContain('moved on to Stellar. Everything the address held moved together');
+    expect(html).toContain('Sent from Ethereum Sepolia');
+    expect(html).toContain('Onward transaction');
+    expect(html).toContain('Amount moved on');
     expect(html).toContain('Your amount</dt><dd>2.00 USDC');
     expect(html).toContain(`sepolia.etherscan.io/tx/${SWEEP}`);
     expect(html).not.toContain('customer ID 43');
   });
 
   it('says swept while Circle does not know the sweep yet', async () => {
-    expect(await shown(reads(on(swept()), false))).toContain('Swept, on its way to Stellar');
+    const html = await shown(reads(on(swept()), false));
+    expect(html).toContain('Left the deposit address, on its way to Stellar');
+    expect(html).toContain('It has left the deposit address and not arrived yet.');
   });
 
   it('says received and not swept yet', async () => {
     const html = await shown(reads(on(source())));
-    expect(html).toContain('It has not been swept yet.');
+    expect(html).toContain('It has not moved on to Stellar yet.');
     expect(html).toContain('Check again');
     expect(html).not.toContain(ADDRESS);
   });
@@ -87,19 +127,19 @@ describe('a plain transfer', () => {
 
   it('does not take an earlier send out of the address for the sweep', async () => {
     const earlier = source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 100n, index: 1 }]) });
-    expect(await shown(reads(on(earlier)))).toContain('It has not been swept yet.');
+    expect(await shown(reads(on(earlier)))).toContain('It has not moved on to Stellar yet.');
   });
 
   it('does not guess when the reads do not reach the head', async () => {
     const sent = vi.fn(() => Promise.resolve([]));
     const html = await shown(reads(on(source({ head: () => Promise.resolve(1_000_000n), sent }))));
-    expect(html).toContain('cannot tell whether it has been swept');
+    expect(html).toContain('cannot tell whether it has moved on');
     expect(sent).toHaveBeenCalledTimes(10);
   });
 
   it('does not guess when the address holds less and no sweep is found', async () => {
     const html = await shown(reads(on(source({ balance: () => Promise.resolve(0n) }))));
-    expect(html).toContain('cannot tell whether it has been swept');
+    expect(html).toContain('cannot tell whether it has moved on');
   });
 
   it('says so when a transaction moved no USDC', async () => {
@@ -121,6 +161,25 @@ describe('a plain transfer', () => {
     expect(html).not.toContain('It moves on once');
   });
 
+  it('finds a Fuji sweep made 90,000 blocks after the payment', async () => {
+    const late = source({
+      head: () => Promise.resolve(100_099n),
+      sent: (_, from, to) =>
+        Promise.resolve(from <= 90_100n && 90_100n <= to ? [{ tx: SWEEP, block: 90_100n, index: 0 }] : []),
+    });
+    const payment = {
+      chain: 'avalanche-fuji',
+      source: late,
+      tx: pad('0x01'),
+      to: ADDRESS,
+      amount: 1n,
+      more: false,
+      block: 100n,
+      index: 0,
+    } as const;
+    expect(await findSweep(payment)).toEqual({ kind: 'swept', tx: SWEEP });
+  });
+
   it('says so when a transaction pays two deposit addresses', async () => {
     const two = source({ logs: [transfer(ADDRESS, 2_000_000n), transfer(ADDRESS, 3_000_000n)] });
     expect(await shown(reads(on(two)))).toContain('more than one payment');
@@ -129,6 +188,68 @@ describe('a plain transfer', () => {
   it('says a transfer to another address did not come here', async () => {
     const html = await shown(reads(on(source({ to: FOREIGN }))));
     expect(html).toContain('This payment did not go to an Inflowtrace address.');
+  });
+
+  const mintLog = (to: Address): Log => ({
+    ...transfer(to, 2_000_000n),
+    topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: zeroAddress, to } }) as [
+      Hex,
+      ...Hex[],
+    ],
+  });
+  const NONCE = pad('0x5');
+  const received: Log = {
+    ...transfer(FOREIGN, 0n),
+    address: CHAINS[CHAIN].messageTransmitter,
+    topics: encodeEventTopics({
+      abi: [MESSAGE_RECEIVED],
+      eventName: 'MessageReceived',
+      args: { caller: FOREIGN, nonce: NONCE, finalityThresholdExecuted: 2000 },
+    }) as [Hex, ...Hex[]],
+    data: encodeAbiParameters(
+      [{ type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes' }],
+      [STELLAR_DOMAIN, pad('0x1'), '0x'],
+    ),
+  };
+  const REFUND = 'a'.repeat(64);
+  const minted = (logs: Log[]): Reads => ({
+    ...reads(on(source({ logs }))),
+    iris: (url) =>
+      Promise.resolve(url.includes(`/27?nonce=${NONCE}`) ? reply(200, { sourceTxHash: REFUND }) : reply(404, {})),
+  });
+
+  it('says which deposit a received refund sent back, and leads to it', async () => {
+    const paid: Deposit = {
+      txHash: 'b'.repeat(64),
+      ledgerTime: 1,
+      sourceChain: 0,
+      sender: FOREIGN,
+      amount: 1n,
+      asset: 'USDC',
+      destination: config.deployments.treasury.id,
+      memo: null,
+      hookCustomerId: null,
+      chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'refund', txHash: REFUND } },
+    };
+    const html = resultHtml(await lookUp(minted([mintLog(FOREIGN), received]), config, PAID, [paid]));
+    expect(html).toContain('<h2>This is a refund</h2>');
+    expect(html).toContain(`href="deposit.html?tx=${paid.txHash}"`);
+    expect(html).not.toContain('did not go to');
+  });
+
+  it('says plainly that a mint it cannot trace brought USDC to a wallet', async () => {
+    const html = await shown(minted([mintLog(FOREIGN)]));
+    expect(html).toContain('This transaction brought USDC to a wallet');
+    expect(html).toContain('Paste the hash of your payment.');
+    expect(html).not.toContain('did not go to');
+  });
+
+  it('reports a Circle that does not answer for a received refund', async () => {
+    const down: Reads = {
+      ...minted([mintLog(FOREIGN), received]),
+      iris: (url) => Promise.resolve(reply(url.includes('/27?') ? 500 : 404, {})),
+    };
+    await expect(shown(down)).rejects.toMatchObject({ failure: 'iris-down' });
   });
 
   it('reports a receipt that cannot be read', async () => {

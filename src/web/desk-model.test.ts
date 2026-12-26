@@ -2,7 +2,7 @@ import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { deskBody } from '../demo/page.ts';
+import { deskBody } from '../desk/html.ts';
 import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
@@ -12,6 +12,7 @@ import {
   arrange,
   failureLine,
   loadDesk,
+  noDataHtml,
   readNewer,
   recordedNotice,
   staleNotice,
@@ -24,7 +25,7 @@ import {
   isSaved,
   asSaved,
 } from './desk-model.ts';
-import { config, emptyRpc as empty, envelopeFrom, stray } from './testing.ts';
+import { config, emptyRpc as empty, envelopeFrom, fakeStorage, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
 const asset = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -55,6 +56,7 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
       getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
       getEvents: () => ({ events: pages++ === 0 ? [event] : [], cursor, latestLedger: 1000 }),
       getTransaction: () => ({ envelopeXdr }),
+      getLedgerEntries: () => ({ entries: [] }),
     };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: results[method]?.() }) });
   };
@@ -86,7 +88,7 @@ describe('the recorded snapshot', () => {
 
   it('shows the open strays with their suggestions, then the done ones, when the RPC returns nothing', async () => {
     const snapshot = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const { items } = await loadDesk(empty, config, undefined, undefined, snapshot);
+    const { items } = await loadDesk(empty, config, { snapshot });
     const strays = items.filter((i) => i.status === 'stray');
     const suggestion = (prefix: string): string | undefined =>
       strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
@@ -114,9 +116,42 @@ describe('the recorded snapshot', () => {
     expect(recordedNotice(view)).toContain('The live read failed. Last saved data.');
   });
 
+  it('reads the approvals of a snapshot deposit under the rule, and says when it cannot', async () => {
+    const noEntries: RpcFetch = (url, init) =>
+      JSON.stringify(init).includes('getLedgerEntries') ? Promise.reject(new Error('down')) : empty(url, init);
+    const open = { ...recorded('old'), txHash: 'a'.repeat(64) };
+    const limited = { ...config, deployments: { ...config.deployments, approverLimit: '15000000' } };
+    const read = await loadDesk(noEntries, limited, { snapshot: [open] });
+    expect(read.deposits[0]?.approvalsUnread).toBe(true);
+    const old = await loadDesk(noEntries, config, { snapshot: [open] });
+    expect(old.deposits[0]?.approvalsUnread).toBeUndefined();
+  });
+
   it('shows the snapshot beside an empty RPC answer', async () => {
-    const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
+    const view = await loadDesk(empty, config, { snapshot: [recorded('old')] });
     expect(view.items).toHaveLength(1);
+  });
+});
+
+describe('the stretch between the recorded run and the oldest ledger read', () => {
+  const upTo = (ledger: number) => {
+    const old = recorded('old');
+    return { ...old, chain: { ...old.chain, ledger } };
+  };
+  const unread = async (ledger: number): Promise<boolean | undefined> =>
+    (await loadDesk(empty, config, { snapshot: [upTo(ledger)] })).unread;
+
+  it('is unread once the recorded run ends before it, and stays so on a later read', async () => {
+    expect(await unread(50)).toBe(true);
+    const view = await loadDesk(empty, config, { snapshot: [upTo(50)] });
+    expect((await readNewer(empty, config, view)).view.unread).toBe(true);
+  });
+
+  it('does not exist while the recorded run still overlaps the read', async () => {
+    expect(await unread(900)).toBe(false);
+    expect(await unread(109)).toBe(false);
+    const view = await loadDesk(empty, config, { snapshot: [upTo(900)] });
+    expect((await readNewer(empty, config, view)).view.unread).toBe(false);
   });
 });
 
@@ -131,7 +166,7 @@ describe('a settlement read live for a recorded deposit', () => {
         amount: 9n,
         customer_id: 43n,
         nonce: new Uint8Array(32).fill(7),
-        source_domain: 0,
+        source_domain: nativeToScVal(0, { type: 'u32' }),
       }).toXdr('base64'),
     };
     const fetchFn: RpcFetch = (url, init) => {
@@ -150,7 +185,7 @@ describe('a settlement read live for a recorded deposit', () => {
       ...base,
       chain: { ...base.chain, cctp: { sourceDomain: 0, nonce, sender: base.sender }, settled: credit },
     };
-    const { deposits } = await loadDesk(fetchFn, config, undefined, undefined, [held]);
+    const { deposits } = await loadDesk(fetchFn, config, { snapshot: [held] });
     expect(deposits[0]?.chain?.settled).toMatchObject({ kind: 'release', creditTx: credit.txHash });
   });
 });
@@ -168,7 +203,7 @@ describe('a live read that fails after a good one', () => {
 describe('loadDesk', () => {
   it('reads the testnet and sorts a deposit with no memo and no customer id into a stray with a reason', async () => {
     const { fetchFn, urls } = testnet();
-    const view = await loadDesk(fetchFn, config, 'https://rpc.test');
+    const view = await loadDesk(fetchFn, config, { rpcUrl: 'https://rpc.test' });
     expect(new Set(urls)).toEqual(new Set(['https://rpc.test']));
     expect(view.items).toHaveLength(1);
     expect(view.items[0]).toMatchObject({ status: 'stray', deposit: { txHash: event.txHash, amount: 250_0000000n } });
@@ -232,7 +267,7 @@ describe('reading again', () => {
     expect((await readNewer(empty, config, view)).changed).toBe(false);
     const first = await loadDesk(empty, config);
     expect((await readNewer(quiet.fetchFn, config, first)).changed).toBe(true);
-    expect(quiet.urls.length).toBeLessThanOrEqual(4);
+    expect(quiet.urls.length).toBeLessThanOrEqual(5);
   });
 });
 
@@ -265,6 +300,12 @@ describe('approvalsNote', () => {
     );
   });
 
+  it('says on how many deposits the approvers disagree', () => {
+    expect(approvalsNote('a.json', records, [open], [{ ...open, disagreement: 'x' }])).toBe(
+      'Read 1 approval records from a.json. Each signature is checked here against the approvers list. On 1 unmatched deposit the approvers disagree.',
+    );
+  });
+
   it('says every record is for a deposit already resolved', () => {
     const done = { ...open, state: 'done' as const };
     expect(approvalsNote('a.json', records, [done], [done])).toContain(
@@ -288,15 +329,7 @@ describe('approvalsNote', () => {
 });
 
 describe('saved reads', () => {
-  const memory = () => {
-    const map = new Map<string, string>();
-    return {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        map.set(k, v);
-      },
-    };
-  };
+  const memory = () => fakeStorage();
 
   it('keeps the last good read and gives it back labelled as saved, with no live status line', async () => {
     const view = await loadDesk(testnet().fetchFn, config);
@@ -326,5 +359,12 @@ describe('saved reads', () => {
       keepDesk(full, config, view, 1);
     }).not.toThrow();
     expect(await savedDesk(full, config)).toBeUndefined();
+  });
+});
+
+describe('a page with nothing to show', () => {
+  it('blames the connection only when the browser is offline', () => {
+    expect(noDataHtml(true)).toContain('Test mode data did not load');
+    expect(noDataHtml(false)).toContain('Test mode needs a connection');
   });
 });

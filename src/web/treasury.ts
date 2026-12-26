@@ -1,6 +1,6 @@
 import { CHAINS, STELLAR_CONTRACT_EXPLORER } from '../burn/chains.ts';
 import { treasuriesOf, type Deployments } from '../deploy/record.ts';
-import { amountHtml } from '../demo/page.ts';
+import { amountHtml } from '../desk/html.ts';
 import { chainLabel, joinList } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
 import { icon } from './icons.ts';
@@ -73,7 +73,7 @@ const outLines = (rows: readonly PaymentRow[]): string[] =>
     .slice(0, RECENT)
     .map(
       ({ row, at }) =>
-        `<tr><td>${dateOf(at)}</td><td class="num">${usdc(row.amount)}</td><td>${statusBadge(row.status)}</td></tr>`,
+        `<tr><td>${dateOf(at)}</td><td class="num">${usdc(row.amount)}</td><td>${statusBadge(row, true)}</td></tr>`,
     );
 
 export function treasuryList(

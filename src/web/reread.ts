@@ -1,4 +1,4 @@
-import type { DeskItem } from '../demo/demo.ts';
+import type { DeskItem } from '../desk/items.ts';
 import { recordedAt, type DeskView } from './desk-model.ts';
 import type { ChainBalance } from './payments.ts';
 import type { Arrived, Transit } from './transit.ts';
@@ -65,21 +65,11 @@ export async function rereadTurn(reads: Reads): Promise<Turn | undefined> {
   };
 }
 
-export function owedRefresh(refresh: () => Promise<boolean>, failed: () => void) {
-  let owed = false;
-  return {
-    owed: () => owed,
-    run: async (): Promise<void> => {
-      owed = !(await refresh());
-      if (owed) failed();
-    },
-  };
-}
-
-export function backoff(): { skips: () => boolean; ran: (worked: boolean) => void } {
+export function backoff(): { skips: () => boolean; waiting: () => boolean; ran: (worked: boolean) => void } {
   let failures = 0;
   let skip = 0;
   return {
+    waiting: () => skip > 0,
     skips: () => {
       if (skip === 0) return false;
       skip -= 1;

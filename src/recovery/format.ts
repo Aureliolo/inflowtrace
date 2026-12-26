@@ -4,6 +4,8 @@ import { UNIT, formatUsdc } from './usdc.ts';
 
 export { formatUsdc };
 
+export const BOM = '\u{FEFF}';
+
 export const formatExact = (units: bigint): string =>
   `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 
@@ -44,7 +46,3 @@ export function chainLabel(domain: SourceChain): string {
 
 export const joinList = (items: readonly string[]): string =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
-
-export function formatAmount(units: bigint): string {
-  return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
-}

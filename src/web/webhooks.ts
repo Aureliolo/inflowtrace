@@ -1,4 +1,4 @@
-import { escapeHtml, when } from '../demo/page.ts';
+import { escapeHtml, when } from '../desk/html.ts';
 import type { Delivery } from '../worker/send-lock.ts';
 import { icon } from './icons.ts';
 
@@ -29,13 +29,13 @@ function row({ id, type, at, valid, body }: Delivery): string {
   return (
     `<div class="det hist-row"><div class="hist-h"><span class="amt">` +
     `${escapeHtml(type === '' ? 'Unreadable event' : type)}</span>${badge}</div><div class="sub"><span>` +
-    `${escapeHtml(id)}</span><span>${when({ ledgerTime: at })} UTC</span></div><details class="dt"><summary>` +
+    `${escapeHtml(id)}</span><span>${when({ ledgerTime: at })} UTC</span></div><details class="dt" id="delivery-${escapeHtml(id)}"><summary>` +
     `${icon('chev')}Details</summary><pre>${escapeHtml(pretty(body))}</pre></details></div>`
   );
 }
 
 export const deliveriesHtml = (deliveries: readonly Delivery[]): string =>
-  `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>` +
+  `<details class="dt sec frame-sec" id="deliveries"><summary>${icon('chev')}Webhook deliveries</summary>` +
   '<p class="muted">The test signing secret is public, so anyone can post an event here, and "Signature valid" means only that it was signed with that secret.</p>' +
   (deliveries.length === 0
     ? '<p class="muted">No deliveries yet. The Worker also sends its Test mode events here, signed, on its one-minute run.</p>'

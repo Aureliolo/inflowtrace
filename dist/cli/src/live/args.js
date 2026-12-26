@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
-const U64_MAX = 2n ** 64n - 1n;
+import { U64_MAX } from "../cctp.js";
+import { messageOf } from "../result.js";
 export function customerOf(text) {
     if (text === undefined)
         throw new Error('The customer id is missing.');
@@ -43,5 +44,5 @@ export function parse(config) {
 }
 export const usageError = (error, usage) => ({
     code: 2,
-    out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${usage}`,
+    out: `${messageOf(error)}\nUsage: ${usage}`,
 });

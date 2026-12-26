@@ -31,9 +31,11 @@ export interface Deployments extends Partial<Record<FactoryField, DepositFactory
   customerIds?: string[];
   approver?: string;
   pqApprover?: string;
+  approverLimit?: string;
+  pqApproverLimit?: string;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
-  sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
+  sandbox?: Omit<Deployments, 'sandbox'>;
 }
 
 function contract(value: unknown, what: string): DeployedContract {
@@ -60,6 +62,9 @@ export function approverOf(record: Deployments, treasury: string): string {
   if (!pair) throw new Error('No approver is recorded for this treasury.');
   return pair.approver ?? pair.deployer;
 }
+
+export const receiversOf = ({ history = [], sandbox, ...current }: Deployments): string[] =>
+  [current, ...history, ...(sandbox ? [sandbox, ...(sandbox.history ?? [])] : [])].map((x) => x.receiver.id);
 
 export const depositFactoryOn = (record: Deployments, chain: ChainName): DepositFactory | undefined =>
   record[FACTORY_FIELD[chain]];
@@ -104,6 +109,13 @@ export function parseDeployments(json: string): Deployments {
   if (approver !== undefined && typeof approver !== 'string') throw new Error('approver must be a string.');
   if (pqApprover !== undefined && (typeof pqApprover !== 'string' || !/^[0-9a-f]{64}$/.test(pqApprover)))
     throw new Error('pqApprover must be the SHA-256 of the key, in lower-case hex.');
+  const limits = ['approverLimit', 'pqApproverLimit'].flatMap((field) => {
+    const limit = raw[field];
+    if (limit === undefined) return [];
+    if (typeof limit !== 'string' || !/^[0-9]+$/.test(limit))
+      throw new Error(`${field} must be a whole number of stroops, as a string.`);
+    return [[field, limit] as const];
+  });
   const { history } = raw;
   if (history !== undefined && !Array.isArray(history))
     throw new Error('history must be a list of earlier deployments.');
@@ -114,10 +126,7 @@ export function parseDeployments(json: string): Deployments {
     return parsed;
   });
   const sandbox = raw['sandbox'] === undefined ? undefined : parseDeployments(JSON.stringify(raw['sandbox']));
-  if (sandbox) {
-    delete sandbox.history;
-    delete sandbox.sandbox;
-  }
+  if (sandbox) delete sandbox.sandbox;
   const factories = Object.values(FACTORY_FIELD).flatMap((field) => {
     const parsed = factory(raw[field], field);
     return parsed ? [[field, parsed] as const] : [];
@@ -136,6 +145,7 @@ export function parseDeployments(json: string): Deployments {
     ...Object.fromEntries(factories),
     ...(approver !== undefined && { approver }),
     ...(pqApprover !== undefined && { pqApprover }),
+    ...Object.fromEntries(limits),
     ...(customerIds && { customerIds: customerIds as string[] }),
     ...(earlier && { history: earlier }),
     ...(sandbox && { sandbox }),

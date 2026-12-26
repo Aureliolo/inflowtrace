@@ -1,16 +1,18 @@
 extern crate std;
 
 use super::{
-    ArrivalRecord, Credited, Error, Key, PaidOut, Refunded, Released, Settlement, Treasury,
-    TreasuryClient,
+    Approver, ApproverAdded, ApproverRemoved, ArrivalRecord, Choice, Credited, CreditedPq,
+    CustomerIssued, Error, Key, PaidOut, PayoutProposed, Proposed, ReceiverBound, Refunded,
+    RefundedPq, Released, Settlement, Treasury, TreasuryClient,
 };
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
-    Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
+    Address, BytesN, Env, Event, IntoVal, Symbol, Vec, contract, contractimpl, contracttype, token,
+    vec,
 };
 
-type Outcome = Result<(), Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
+type Outcome = Result<bool, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
 
 const DOMAIN: u32 = 6;
 const FINALITY_STANDARD: u32 = 2000;
@@ -106,6 +108,7 @@ struct Fixture {
     usdc: Address,
     admin: Address,
     approver: Address,
+    second: Address,
 }
 
 fn nonce(env: &Env, last: u8) -> BytesN<32> {
@@ -132,7 +135,9 @@ impl Fixture {
         let receiver = env.register(MockReceiver, ());
         let treasury = TreasuryClient::new(&env, &treasury);
         treasury.bind_receiver(&receiver);
-        treasury.add_approver(&approver);
+        treasury.add_approver(&approver, &i128::MAX);
+        let second = Address::generate(&env);
+        treasury.add_approver(&second, &0);
         treasury.issue_customer(&43);
         env.ledger()
             .set_sequence_number(env.ledger().sequence() + 1);
@@ -144,6 +149,7 @@ impl Fixture {
             usdc,
             admin,
             approver,
+            second,
             env,
         }
     }
@@ -177,7 +183,10 @@ impl Fixture {
     fn release(&self, last: u8, to: &Address) -> Outcome {
         self.treasury
             .try_release_paid(&DOMAIN, &nonce(&self.env, last), to)
-            .map(Result::unwrap)
+            .map(|result| {
+                result.unwrap();
+                true
+            })
     }
 
     fn pay_out(&self, approver: &Address, amount: i128, to: &Address) -> Outcome {
@@ -191,6 +200,12 @@ impl Fixture {
         to: &Address,
         deposit: u8,
     ) -> Outcome {
+        let _ = self.treasury.try_release_unrecorded(
+            &self.second,
+            &amount,
+            to,
+            &nonce(&self.env, deposit),
+        );
         self.treasury
             .try_release_unrecorded(approver, &amount, to, &nonce(&self.env, deposit))
             .map(Result::unwrap)
@@ -202,7 +217,7 @@ impl Fixture {
             .all()
             .filter_by_contract(&self.treasury.address)
             .events()
-            .contains(&event.to_xdr(&self.env, &self.treasury.address))
+            == [event.to_xdr(&self.env, &self.treasury.address)]
     }
 
     fn balance(&self, of: &Address) -> i128 {
@@ -210,9 +225,12 @@ impl Fixture {
     }
 }
 
+mod batch;
+mod pair;
 mod pq;
 mod property;
 mod sequence;
+mod two;
 
 fn refused(error: Error) -> Outcome {
     Err(Ok(error.into()))
@@ -239,6 +257,11 @@ fn a_refund_burns_the_arrival_amount_from_the_treasury_to_the_burner() {
             min_finality_threshold: FINALITY_STANDARD,
         }
     );
+    assert_eq!(
+        token::TokenClient::new(&f.env, &f.usdc)
+            .allowance(&f.treasury.address, &f.messenger.address),
+        0
+    );
 }
 
 #[test]
@@ -263,14 +286,8 @@ fn a_refund_emits_one_event_and_marks_the_arrival_settled() {
         burner: burner(&f.env),
         approver: f.approver.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
     assert_eq!(
         f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
         Some(Settlement::Refunded)
@@ -508,14 +525,7 @@ fn only_a_paid_arrival_is_released_to_the_address_the_admin_names() {
         customer_id: 43,
         to: to.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
     assert_eq!(f.balance(&to), 300);
     assert_eq!(f.balance(&f.treasury.address), 700);
     assert_eq!(f.release(1, &to), refused(Error::AlreadySettled));
@@ -630,6 +640,10 @@ fn a_payout_leaves_recorded_strays_and_paid_arrivals_whole() {
     f.release(2, &other).unwrap();
     assert_eq!(f.balance(&other), 200);
     assert_eq!(f.balance(&f.treasury.address), 0);
+    let open: i128 = f.env.as_contract(&f.treasury.address, || {
+        f.env.storage().instance().get(&Key::Open).unwrap()
+    });
+    assert_eq!(open, 0);
 }
 
 #[test]
@@ -669,7 +683,15 @@ fn only_a_listed_approver_pays_out_a_positive_amount() {
 #[test]
 fn only_the_bound_receiver_records_an_arrival() {
     let f = Fixture::new();
-    f.env.set_auths(&[]);
+    f.env.mock_auths(&[MockAuth {
+        address: &f.admin,
+        invoke: &MockAuthInvoke {
+            contract: &f.treasury.address,
+            fn_name: "record_arrival",
+            args: (5i128,).into_val(&f.env),
+            sub_invokes: &[],
+        },
+    }]);
     assert!(f.treasury.try_record_arrival(&5).is_err());
 }
 
@@ -684,6 +706,18 @@ fn a_non_admin_cannot_issue_remove_or_bind() {
             .try_bind_receiver(&Address::generate(&f.env))
             .is_err()
     );
+}
+
+#[test]
+fn nobody_but_the_admin_binds_an_unbound_treasury() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let other = Address::generate(&env);
+    let treasury = TreasuryClient::new(
+        &env,
+        &env.register(Treasury, (&admin, &other, &other, &MINIMUM)),
+    );
+    assert!(treasury.try_bind_receiver(&other).is_err());
 }
 
 #[test]
@@ -727,6 +761,18 @@ fn only_a_listed_approver_settles() {
 }
 
 #[test]
+fn a_credit_needs_the_approvers_authorisation() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.env.set_auths(&[]);
+    assert!(
+        f.treasury
+            .try_settle_credit(&f.approver, &DOMAIN, &nonce(&f.env, 1), &43)
+            .is_err()
+    );
+}
+
+#[test]
 fn a_removed_approver_no_longer_settles() {
     let f = Fixture::new();
     f.arrive(1, 300, None);
@@ -751,11 +797,11 @@ fn an_approver_must_authorise_the_call() {
         invoke: &MockAuthInvoke {
             contract: &id,
             fn_name: "add_approver",
-            args: (&approver,).into_val(&env),
+            args: (&approver, 0i128).into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    treasury.add_approver(&approver);
+    treasury.add_approver(&approver, &0);
     treasury.settle_refund(&approver, &DOMAIN, &nonce(&env, 1));
 }
 
@@ -772,7 +818,7 @@ fn nobody_but_the_admin_manages_the_approver_set() {
         &env,
         &env.register(Treasury, (&admin, &usdc, &messenger, &MINIMUM)),
     );
-    treasury.add_approver(&Address::generate(&env));
+    treasury.add_approver(&Address::generate(&env), &0);
 }
 
 #[test]
@@ -789,14 +835,7 @@ fn a_credit_marks_the_arrival_and_totals_per_customer() {
         customer_id: 43,
         approver: f.approver.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
     assert_eq!(f.treasury.credited(&43), 350);
     assert_eq!(f.treasury.credited(&7), 0);
     assert_eq!(
@@ -839,10 +878,13 @@ fn the_treasury_has_no_open_withdraw() {
             "remove_pq_approver",
             "issue_customer",
             "release_paid",
+            "release_paid_batch",
             "settle_refund",
             "settle_refund_pq",
             "settle_credit",
             "settle_credit_pq",
+            "decisions",
+            "payout_decisions",
             "settlement",
             "credited",
         ]
@@ -862,10 +904,187 @@ fn the_arrival_record_matches_the_receivers() {
 }
 
 #[test]
+fn the_receivers_treasury_interface_matches_the_treasury() {
+    let (_, rest) = include_str!("../../receiver/src/lib.rs")
+        .split_once("pub trait Treasury {")
+        .unwrap();
+    let declared = rest.split_once('}').unwrap().0;
+    assert!(declared.contains("fn "));
+    for signature in declared.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        assert!(
+            include_str!("lib.rs").contains(&std::format!("pub {signature} {{")),
+            "{signature}"
+        );
+    }
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #6)")]
 fn the_receiver_binds_once() {
     let f = Fixture::new();
     f.treasury.bind_receiver(&Address::generate(&f.env));
+}
+
+#[test]
+fn issuing_a_customer_emits_one_event_once() {
+    let f = Fixture::new();
+    let event = CustomerIssued { customer_id: 500 };
+    f.treasury.issue_customer(&500);
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
+    f.treasury.issue_customer(&500);
+    assert!(!f.emitted(&event));
+}
+
+#[test]
+fn binding_the_receiver_emits_one_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let treasury = TreasuryClient::new(
+        &env,
+        &env.register(Treasury, (&admin, &admin, &admin, &MINIMUM)),
+    );
+    let receiver = Address::generate(&env);
+    treasury.bind_receiver(&receiver);
+    let event = ReceiverBound { receiver };
+    assert_eq!(
+        env.events().all().events(),
+        [event.to_xdr(&env, &treasury.address)]
+    );
+    assert_eq!(event.topics(&env).len(), 2);
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "one table over every event")]
+fn every_treasury_event_is_indexed_by_the_field_that_identifies_it() {
+    let env = Env::default();
+    let who = Address::generate(&env);
+    let id = nonce(&env, 1);
+    let other = burner(&env);
+    let approver = Approver::Stellar(who.clone());
+    macro_rules! indexed {
+        ($name:literal, $field:expr, $event:expr) => {
+            assert_eq!(
+                $event.topics(&env),
+                vec![
+                    &env,
+                    Symbol::new(&env, $name).into_val(&env),
+                    $field.into_val(&env)
+                ],
+                $name
+            );
+        };
+    }
+    indexed!(
+        "refunded",
+        id,
+        Refunded {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "refunded_pq",
+        id,
+        RefundedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "credited",
+        id,
+        Credited {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "credited_pq",
+        id,
+        CreditedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "released",
+        id,
+        Released {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            to: who.clone()
+        }
+    );
+    indexed!(
+        "proposed",
+        id,
+        Proposed {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            choice: Choice::Credit(7),
+            approver: approver.clone()
+        }
+    );
+    indexed!(
+        "paid_out",
+        id,
+        PaidOut {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "payout_proposed",
+        id,
+        PayoutProposed {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "approver_added",
+        approver,
+        ApproverAdded {
+            approver: approver.clone(),
+            limit: 1
+        }
+    );
+    indexed!(
+        "approver_removed",
+        approver,
+        ApproverRemoved {
+            approver: approver.clone()
+        }
+    );
+    indexed!("customer_issued", 7u64, CustomerIssued { customer_id: 7 });
+    indexed!(
+        "receiver_bound",
+        who,
+        ReceiverBound {
+            receiver: who.clone()
+        }
+    );
 }
 
 #[test]
@@ -881,10 +1100,11 @@ fn nothing_is_settled_before_a_receiver_is_bound() {
         &env,
         &env.register(Treasury, (&admin, &usdc, &messenger, &MINIMUM)),
     );
-    treasury.add_approver(&admin);
+    let approver = Address::generate(&env);
+    treasury.add_approver(&approver, &0);
     assert_eq!(
         treasury
-            .try_settle_refund(&admin, &DOMAIN, &nonce(&env, 1))
+            .try_settle_refund(&approver, &DOMAIN, &nonce(&env, 1))
             .map(Result::unwrap),
         refused(Error::ReceiverNotBound)
     );
@@ -901,6 +1121,7 @@ fn an_id_issued_after_the_arrival_does_not_release_the_stray() {
     f.treasury.issue_customer(&99);
     assert_eq!(f.release(1, &to), refused(Error::NotPaid));
     assert_eq!(f.balance(&to), 0);
+    f.refund(1).unwrap();
 }
 
 #[test]
@@ -931,6 +1152,14 @@ fn bookable_needs_an_id_issued_in_an_earlier_ledger_and_the_minimum() {
         .ledger()
         .set_sequence_number(f.env.ledger().sequence() + 1);
     assert!(f.treasury.bookable(&99, &MINIMUM));
+}
+
+#[test]
+fn bookable_extends_the_issued_id() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    assert!(f.treasury.bookable(&43, &MINIMUM));
+    assert_full(&f, &Key::Issued(43));
 }
 
 #[test]

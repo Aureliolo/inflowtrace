@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 async function endpoints(hostname: string): Promise<string[]> {
   vi.resetModules();
@@ -14,10 +14,6 @@ async function endpoints(hostname: string): Promise<string[]> {
 }
 
 const paths = ['/test-payment', '/relay', '/webhooks', '/settle', '/refund-leg'];
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe('server endpoints', () => {
   it.each(['inflowtrace.paradisia.ch', 'inflowtrace.pages.dev'])('go through /api on %s', async (host) => {

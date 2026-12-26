@@ -49,4 +49,4 @@ Each plan holds the recipient, caller, amount, fee and finality threshold of the
 npx inflowtrace guard check examples/stranded/2026-10-03-base-20.json
 ```
 
-The guard refuses all five plans and exits with 1. `MINT_RECIPIENT_NOT_FORWARDER` names the contract address the bytes spell and the wallet with the same key. The guard also lists what else is wrong: no destination caller, no hook data and, for the three small ones, an amount below the 1 USDC our desk attributes. The plans use Circle's forwarder route, which is how CCTP reaches a wallet on Stellar. The guard reads only the plan, so it runs offline and cannot itself look up whether a contract exists.
+The guard refuses all five plans and exits with 1. `MINT_RECIPIENT_NOT_FORWARDER` names the contract address the bytes spell and the wallet with the same key. The guard also lists what else is wrong: no destination caller and no hook data. The plans use Circle's forwarder route, which is how CCTP reaches a wallet on Stellar. Without `--live` the guard reads only the plan, so it runs offline. With `--live` it looks nothing up for these five, since they are already refused.

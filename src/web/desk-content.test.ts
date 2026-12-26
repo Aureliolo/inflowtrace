@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { amountHtml, paidTable, strayCards, ownTable } from '../demo/page.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
-import { groupDesk } from '../demo/page.ts';
+import { amountHtml, paidTable, strayCards, ownTable } from '../desk/html.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
+import { groupDesk } from '../desk/html.ts';
 import { alice, bob } from '../recovery/fixtures.ts';
 import { treasuriesOf } from '../deploy/record.ts';
 import { paymentRows } from './payments.ts';
@@ -70,7 +70,7 @@ describe('the statement and the search key hint', () => {
   it('shows the slash key only where there is a pointer to hover, and not while focused or filled', () => {
     expect(css).toMatch(/\.search kbd \{\s*display: none;/);
     expect(css).toMatch(/@media \(hover: hover\) \{\s*\.search:not\(:focus-within\) input:placeholder-shown \+ kbd/);
-    expect(readFileSync(new URL('./desk.ts', import.meta.url), 'utf8')).toContain(
+    expect(readFileSync(new URL('./desk-shell.ts', import.meta.url), 'utf8')).toContain(
       '<kbd aria-hidden="true">/</kbd></label>',
     );
   });
@@ -79,13 +79,19 @@ describe('the statement and the search key hint', () => {
 describe('a re-read on the desk', () => {
   const desk = readFileSync(new URL('./desk.ts', import.meta.url), 'utf8');
 
+  it('says that the search box finds invoices', () => {
+    expect(readFileSync(new URL('./desk-shell.ts', import.meta.url), 'utf8')).toContain(
+      'placeholder="Search customers, invoices, transactions"',
+    );
+  });
+
   it('moves the Updated line also when nothing changed', () => {
     expect(desk).toContain("showRows(current);\n      byId('status').innerHTML = statusLine(current, readAt);");
   });
 
   it('refreshes in full after falling behind, and keeps the minute pace while books and chain differ', () => {
-    expect(desk).toContain('if (turn.behind) {\n      await fullRefresh.run();');
-    expect(desk).toContain('void (owed ? fullRefresh.run() : reread());');
+    expect(desk).toContain('if (turn.behind) {\n      await refresh();');
+    expect(desk).toContain('void reread();');
     expect(desk).toContain('waits.ran(turn.complete);');
   });
 });
@@ -312,4 +318,13 @@ describe('treasury list', () => {
     expect(html).toContain('href="#i-vault"');
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
   });
+});
+
+it('keeps the small controls at least 24 px', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const rule = (selector: string): string => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';
+  expect(rule('.fchip .fclear')).toContain('min-width: 24px;\n  min-height: 24px;');
+  expect(rule('.xb')).toContain('min-height: 24px;');
+  expect(rule('.resolved :is(.badge, .xb)')).toContain('min-height: 24px;');
+  expect(rule('.dc-ev .dc-lnk')).not.toContain('min-height');
 });

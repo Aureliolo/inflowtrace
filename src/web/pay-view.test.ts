@@ -65,6 +65,19 @@ describe('an invoice that is already paid', () => {
     expect(open).toContain('data-net=');
     expect(open).toContain('Deposit address');
   });
+
+  it('keeps what happens next back until the second press', () => {
+    expect(payHtml(view({ paid }))).not.toContain('What happens next');
+    expect(payHtml(view({ paid: { ...paid, anyway: true } }))).toContain('What happens next');
+  });
+
+  it('names the invoice instead of a top-up', () => {
+    const html = payHtml(view({ customerId: '43', amount: '1.100022' }));
+    expect(html).toContain(`Invoice INV-4301 from ${MERCHANT_NAME}</h1>`);
+    expect(rows(html)).toContain('Invoice INV-4301=1.100022 USDC');
+    expect(html).not.toContain('Top up your');
+    expect(html).not.toContain('Account top-up');
+  });
 });
 
 describe('waiting view', () => {
@@ -105,7 +118,7 @@ describe('waiting view', () => {
     expect(html).toContain(
       '<b>Only USDC on Ethereum Sepolia.</b> Money sent as another token, or on the wrong network, may not be credited.',
     );
-    expect(html).toContain('Your wallet also needs a little Sepolia ETH for gas.');
+    expect(html).toContain('Your wallet also needs a little Sepolia ETH for the network fee.');
     expect(html).toContain('Get Sepolia ETH');
     expect(html).not.toContain('Open in wallet');
   });
@@ -203,10 +216,10 @@ describe('waiting view', () => {
   });
 
   it('folds the order details and the QR on a phone and opens them on a desktop', () => {
-    expect(payHtml(view({ phone: false }))).toContain('<details class="sum" open>');
-    expect(payHtml(view({ phone: false }))).toContain('<details class="qrd" open>');
-    expect(payHtml(view({ phone: true }))).toContain('<details class="sum">');
-    expect(payHtml(view({ phone: true }))).toContain('<details class="qrd">');
+    expect(payHtml(view({ phone: false }))).toContain('<details id="pay-order" class="sum" open>');
+    expect(payHtml(view({ phone: false }))).toContain('<details id="pay-qr" class="qrd" open>');
+    expect(payHtml(view({ phone: true }))).toContain('<details id="pay-order" class="sum">');
+    expect(payHtml(view({ phone: true }))).toContain('<details id="pay-qr" class="qrd">');
   });
 });
 
@@ -233,7 +246,7 @@ describe('wallet method', () => {
       expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
       expect(html).toContain('data-act="connect">Try again</button>');
       expect(html).not.toContain('class="how"');
-      expect(html).not.toContain('for gas');
+      expect(html).not.toContain('for the network fee');
       expect(html).not.toContain('metamask');
     }
     expect(stellar).toContain('https://varialwallet.com');
@@ -310,7 +323,7 @@ describe('an amount only the wallet can pay', () => {
   it('matches the fee and the time on the whole page to the wallet route', () => {
     const html = payHtml(view({ amount: '1.0005', feeBps: 1.3 }));
     expect(html).toContain('An amount under 1.001002 USDC can only be paid with Connect wallet.');
-    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=1.0005 USDC']));
+    expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=1.0005 USDC']));
     expect(html).toContain('receives it, about 15 to 20 minutes.');
     expect(html).not.toContain('usually under 5 minutes');
   });
@@ -393,13 +406,13 @@ describe('following the money', () => {
     expect(late).toContain('If it takes much longer, contact ' + MERCHANT_NAME + '.');
   });
 
-  it('words a plain Stellar payment as credited and keeps the ledger note in Details', () => {
+  it('words a plain Stellar payment as credited and keeps the matching note in Details', () => {
     const html = payHtml(view({ network: 'stellar', sourceTx: 'stellarsent', progress: credited() }));
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain('Northwind Supply credited 1.998998 USDC to your account.');
     expect(html).toContain('You can close this page.');
-    expect(html).toContain('<details class="more"><summary>');
-    expect(html).toContain('not booked on chain');
+    expect(html).toContain('<details id="pay-record" class="more"><summary>');
+    expect(html).toContain('by the customer ID in the address.</p>');
     expect(html).not.toMatch(/ttributed/);
   });
 
@@ -421,7 +434,7 @@ describe('following the money', () => {
     );
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain(
-      '<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the network fee, is credited.',
+      '<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the transfer fee, is credited.',
     );
   });
 
@@ -432,11 +445,11 @@ describe('following the money', () => {
     expect(html).not.toContain('more than requested');
     expect(html).toContain('Northwind Supply credited 2.00004 USDC to your account.');
     expect(rows(html)).toEqual(
-      expect.arrayContaining(['Paid=2.00008 USDC', 'Network fee=0.00004 USDC', 'Credited=2.00004 USDC']),
+      expect.arrayContaining(['Paid=2.00008 USDC', 'Transfer fee=0.00004 USDC', 'Credited=2.00004 USDC']),
     );
     expect(
       rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ received: 20_000_400n, credited: 20_000_400n }) }))),
-    ).toEqual(expect.arrayContaining(['Network fee=None', 'Credited=2.00004 USDC']));
+    ).toEqual(expect.arrayContaining(['Transfer fee=None', 'Credited=2.00004 USDC']));
   });
 
   it('shows only the credited amount when the burn is not known here', () => {
@@ -449,7 +462,7 @@ describe('following the money', () => {
     };
     const shown = rows(payHtml(view({ progress: unknown })));
     expect(shown).toContain('Credited=1.998998 USDC');
-    expect(shown.filter((r) => r.startsWith('Paid') || r.startsWith('Network fee'))).toEqual([]);
+    expect(shown.filter((r) => r.startsWith('Paid') || r.startsWith('Transfer fee'))).toEqual([]);
   });
 
   it('warns against paying again when delayed', () => {
@@ -476,6 +489,56 @@ describe('invalid link', () => {
     expect(html).not.toContain('Get test USDC');
     expect(html).not.toMatch(/href="(https?:|mailto:)/);
     expect(count(html, '<main')).toBe(1);
+  });
+});
+
+describe('who pays the fee', () => {
+  const owed = (reference: string, recurring?: true) => ({
+    reference,
+    amount: 25_000_000n,
+    ...(recurring && { recurring }),
+  });
+  const billing = (...openInvoices: ReturnType<typeof owed>[]): PayView['config'] => ({
+    ...config,
+    customers: config.customers.map((c) => (c.id === BigInt(customerId) ? { ...c, openInvoices } : c)),
+  });
+  const title = (over: Partial<PayView>): string =>
+    /<h1 class="label">(.*?)<\/h1>/.exec(payHtml(view({ amount: '2.5', ...over })))?.[1] ?? '';
+
+  it('says the shop covers it on an invoice link, and that its whole amount is credited', () => {
+    const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01 }));
+    expect(rows(html)).toContain(`Transfer fee=Covered by ${MERCHANT_NAME}`);
+    expect(rows(html)).toContain('To be credited=1.100022 USDC in full');
+    expect(html).toContain('Fee covered, under 5 min');
+    expect(html).not.toContain('Up to');
+    expect(html).not.toContain('At least');
+  });
+
+  it('keeps saying so once credited', () => {
+    const progress = credited({ received: 11_000_220n, credited: 10_990_200n, burnKnown: true });
+    expect(rows(payHtml(view({ customerId: '43', amount: '1.100022', progress })))).toContain(
+      `Transfer fee=Covered by ${MERCHANT_NAME}`,
+    );
+  });
+
+  it('takes it off a top-up and says nothing is covered', () => {
+    const html = payHtml(view({ amount: '2.5', feeBps: 5.01 }));
+    expect(rows(html).find((r) => r.startsWith('To be credited='))).toContain('At least');
+    expect(html).toContain('The fee comes out of your payment');
+    expect(html.toLowerCase()).not.toContain('covered');
+  });
+
+  it('names the invoice the link carries when two share an amount', () => {
+    const both = billing(owed('INV-1'), owed('INV-2'));
+    expect(title({ config: both, invoice: 'INV-2' })).toBe(`Invoice INV-2 from ${MERCHANT_NAME}`);
+    expect(title({ config: both, invoice: 'INV-9' })).toBe(`Invoice INV-1 from ${MERCHANT_NAME}`);
+  });
+
+  it('names a recurring invoice only when the link carries it', () => {
+    const monthly = billing(owed('INV-3', true));
+    expect(title({ config: monthly, invoice: 'INV-3' })).toBe(`Invoice INV-3 from ${MERCHANT_NAME}`);
+    for (const invoice of ['INV-9', undefined])
+      expect(title({ config: monthly, ...(invoice && { invoice }) })).toBe(`Top up your ${MERCHANT_NAME} account`);
   });
 });
 
@@ -512,7 +575,7 @@ describe('transfer fee', () => {
   it('says nothing about covering on a top-up, or when the arrival alone reached the amount', () => {
     const topUp = payHtml(view({ progress: credited(fee) }));
     expect(topUp).not.toContain('covers');
-    expect(rows(topUp).some((r) => r.startsWith('Network fee='))).toBe(true);
+    expect(rows(topUp).some((r) => r.startsWith('Transfer fee='))).toBe(true);
     for (const progress of [credited(), credited({ stage: 'overpaid' })])
       expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).not.toContain('covers');
   });
@@ -597,7 +660,7 @@ describe('order summary', () => {
     expect(scan).toEqual([
       'Description=Amount',
       'Account top-up=2.00 USDC',
-      'Network fee=Up to 0.001002 USDC',
+      'Transfer fee=Up to 0.001002 USDC',
       'To be credited=At least 1.998998 USDC',
       'Reference=Customer ' + customerId,
     ]);
@@ -607,46 +670,46 @@ describe('order summary', () => {
 
   it('says Calculating until the rate arrives and bounds both figures when only the cap is known', () => {
     expect(rows(payHtml(view()))).toEqual(
-      expect.arrayContaining(['Network fee=Calculating', 'To be credited=Calculating']),
+      expect.arrayContaining(['Transfer fee=Calculating', 'To be credited=Calculating']),
     );
     expect(rows(payHtml(view({ feeBps: 10 })))).toEqual(
-      expect.arrayContaining(['Network fee=Up to 0.002 USDC', 'To be credited=At least 1.998 USDC']),
+      expect.arrayContaining(['Transfer fee=Up to 0.002 USDC', 'To be credited=At least 1.998 USDC']),
     );
   });
 
   it('reads a zero fee as no fee, with the full amount and no fee note', () => {
     const html = payHtml(view({ feeBps: 0, network: 'avalanche-fuji' }));
-    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+    expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=2.00 USDC']));
     expect(html).not.toContain('Amount must be above zero');
     expect(html).not.toContain('comes out of your payment');
-    expect(html).toContain('No fee, under 5 min');
+    expect(html).toContain('No transfer fee, under 5 min');
   });
 
   it('shows no fee and the full amount on the standard route and on Stellar', () => {
     for (const html of [payHtml(view({ method: 'wallet' })), payHtml(view({ network: 'stellar' }))])
-      expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+      expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=2.00 USDC']));
   });
 
   it('shows paid, fee and credited at one precision with the exact figures in Details, and no fee for a plain Stellar payment', () => {
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(
       expect.arrayContaining([
         'Paid=2.00 USDC',
-        'Network fee=0.001002 USDC',
+        'Transfer fee=0.001002 USDC',
         'Credited=1.998998 USDC',
         'Paid, exact=2.00 USDC',
-        'Network fee, exact=0.001002 USDC',
+        'Transfer fee, exact=0.001002 USDC',
         'Credited, exact=1.998998 USDC',
       ]),
     );
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(
       expect.arrayContaining([
         'Paid=2.00 USDC',
-        'Network fee=0.105 USDC',
+        'Transfer fee=0.105 USDC',
         'Credited=1.895 USDC',
-        'Network fee, exact=0.105 USDC',
+        'Transfer fee, exact=0.105 USDC',
       ]),
     );
-    expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Network fee</dt>');
+    expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Transfer fee</dt>');
   });
 });
 
@@ -665,10 +728,10 @@ describe('the method cards', () => {
       [...html.matchAll(/<small>([^<]*)<\/small><\/span><\/button>/g)].map((m) => m[1] ?? '');
     expect(cards(payHtml(view({ feeBps: 5.01 })))).toEqual([
       'Up to 0.001002 USDC fee, under 5 min',
-      'No fee, 15 to 20 min',
+      'Takes 15 to 20 min',
     ]);
     expect(cards(payHtml(view()))[0]).toBe('Small fee, under 5 min');
-    expect(cards(payHtml(view({ network: 'stellar' })))).toEqual(['No fee, in seconds', 'No fee, in seconds']);
+    expect(cards(payHtml(view({ network: 'stellar' })))).toEqual(['Arrives in seconds', 'Arrives in seconds']);
   });
 
   it('says under the cards that the fee leaves the credit short of the amount, on the scan route only', () => {
@@ -797,7 +860,7 @@ describe('a payment sent from this page', () => {
     const html = sent();
     expect(html).toContain('On its way to ' + MERCHANT_NAME);
     expect(html).toContain('<span class="badge-i info">');
-    expect(html).not.toContain('<dt>Network fee</dt>');
+    expect(html).not.toContain('<dt>Transfer fee</dt>');
     expect(html).not.toContain('class="res warn"');
   });
 
@@ -876,7 +939,7 @@ describe('a payment that arrives for this customer', () => {
       const html = payHtml(view({ canBack: false, phone: true, progress }));
       expect(html).toContain('You can close this page.');
       expect(html).toContain('<button class="btn primary" type="button" data-act="receipt">Save receipt</button>');
-      expect(html).toContain('<details class="sum" open>');
+      expect(html).toContain('<details id="pay-order" class="sum" open>');
       expect(html).toContain('<span class="prn">stellartx</span>');
       expect(html).not.toContain('Return to');
       expect(html).not.toContain('data-back');
@@ -925,7 +988,7 @@ describe('polling and the wallet', () => {
   it('keeps the picker, the QR, the address and Copy, and puts the failed check in the status line instead of Waiting for payment', () => {
     const html = payHtml(view({ offline: true }));
     expect(html).not.toContain('Waiting for payment');
-    expect(html).toContain('<div class="res warn" role="alert">');
+    expect(html).toContain('<div class="res warn">');
     expect(html).toContain('data-act="check">Check now</button>');
     expect(html).toContain(
       '<summary><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>Before you send</summary>',
@@ -1031,6 +1094,14 @@ describe('rest paid by wallet', () => {
     expect(html).toContain('data-copy="1.001002"');
     expect(html).not.toContain('Use Connect wallet.');
   });
+  it('says only what the books will do once an invoice is part paid', () => {
+    const progress = { stage: 'underpaid' as const, received: 5_000_000n, remaining: 6_000_220n };
+    const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01, progress }));
+    expect(html).toContain(`${MERCHANT_NAME} will match your payments to this invoice.`);
+    expect(html).toContain('<small>Under 5 min</small>');
+    expect(html).not.toContain('The fee comes out of your payment');
+    expect(html.toLowerCase()).not.toContain('covered');
+  });
   it('does not say a payment can be left while it cannot be found', () => {
     expect(payHtml(view({ unfound: true, progress: { stage: 'delayed', received: 1n } }))).not.toContain(
       'You can close this page',
@@ -1057,13 +1128,13 @@ describe('picking a network and paying by wallet', () => {
 
   it('says when the wallet holds too little and disables Pay', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.2') } }));
-    expect(html).toContain('Your wallet holds 1.20 USDC, less than this payment.');
+    expect(html).toContain('Your wallet holds 1.20 USDC, less than this payment. Add USDC, then press Pay.');
     expect(html).toContain('data-act="pay" aria-disabled="true">');
   });
 
   it('rounds the balance down, never up to the amount it cannot pay', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.998998') } }));
-    expect(html).toContain('Your wallet holds 1.99 USDC, less than this payment.');
+    expect(html).toContain('Your wallet holds 1.99 USDC, less than this payment. Add USDC, then press Pay.');
     expect(html).toContain(', 1.99 USDC <a');
   });
 
@@ -1076,5 +1147,61 @@ describe('picking a network and paying by wallet', () => {
 
   it('leaves Pay on when the balance is unknown', () => {
     expect(payHtml(view({ method: 'wallet', wallet: paid }))).toContain('data-act="pay">');
+  });
+});
+
+describe('what a screen reader hears', () => {
+  it('names the state of each payment step and marks the current one', () => {
+    const html = payHtml(view({ progress: { stage: 'sent', sent: toStellarUnits('2') } }));
+    expect(html).toContain('<li class="step done"><span class="sd"><span class="sr">Done</span>');
+    expect(html).toContain(
+      '<li class="step active" aria-current="step"><span class="sd"><span class="sr">In progress</span>',
+    );
+  });
+
+  it('names the state of each wallet step', () => {
+    const wallet = { done: 1, busy: true, connected: true, missing: false };
+    const html = payHtml(view({ method: 'wallet', wallet }));
+    expect(html).toContain('<li class="done"><span class="n"><span class="sr">Done</span>');
+    expect(html).toContain('<li class="active" aria-current="step">');
+    expect(html).toContain('<span class="sr">In progress. </span>Approve USDC spending');
+  });
+});
+
+describe('a credited page', () => {
+  const again = 'data-act="again">Pay again</button>';
+
+  it.each<[string, Partial<PayView>]>([
+    ['a top-up', { amount: '2' }],
+    ['a recurring charge', { customerId: '43', amount: '1.35', invoice: 'INV-4302' }],
+  ])('offers to pay %s again', (_, link) => {
+    expect(payHtml(view({ ...link, progress: credited() }))).toContain(again);
+    expect(payHtml(view(link))).not.toContain(again);
+  });
+
+  it('offers no second payment of an invoice', () => {
+    expect(payHtml(view({ customerId: '43', amount: '1.100022', progress: credited() }))).not.toContain(again);
+  });
+});
+
+describe('a payment that went to another invoice', () => {
+  const elsewhere = { reference: 'INV-4302', amount: 13_500_000n };
+  const line = 'A payment of 1.35 USDC arrived for invoice INV-4302. It is not counted here.';
+
+  it.each<Progress>([
+    { stage: 'waiting', elsewhere },
+    { stage: 'underpaid', received: 1n, remaining: 1n, elsewhere },
+  ])('is said in one line while $stage', (progress) => {
+    expect(payHtml(view({ customerId: '43', amount: '1.100022', progress }))).toContain(line);
+  });
+});
+
+describe('a refused link', () => {
+  it('escapes the reference it names', () => {
+    expect(invalidHtml('This customer has no invoice <b>.')).toContain('no invoice &lt;b&gt;. Ask ');
+  });
+
+  it('does not ask for a new link twice', () => {
+    expect(count(invalidHtml(`Wrong amount. Ask ${MERCHANT_NAME} for a new link.`), 'for a new')).toBe(1);
   });
 });

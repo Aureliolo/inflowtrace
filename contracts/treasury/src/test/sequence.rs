@@ -1,9 +1,9 @@
 extern crate std;
 
-use super::{DOMAIN, Fixture, MINIMUM, nonce};
-use crate::{Key, Settlement};
+use super::{DOMAIN, Fixture, MINIMUM, burner, nonce};
+use crate::{Approver, Choice, Decision, Key, Settlement};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{Address, token};
+use soroban_sdk::{Address, Vec as HostVec, token};
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -13,6 +13,7 @@ const STEPS_PER_SEED: u32 = 400;
 const SWEEP_EVERY: u32 = 20;
 const IDS: [u64; 4] = [43, 7, 99, 1000];
 const NEVER_ARRIVED: u8 = 255;
+const ADMIN: usize = 3;
 
 struct Rng(u64);
 
@@ -40,6 +41,15 @@ struct Arrival {
     customer: Option<u64>,
     ledger: u32,
     state: Option<Settlement>,
+    decided: Vec<Decided>,
+}
+
+type Decided = (usize, Choice, u32);
+
+#[derive(Clone, Copy)]
+struct Listed {
+    limit: i128,
+    since: u32,
 }
 
 struct Run {
@@ -47,8 +57,10 @@ struct Run {
     rng: Rng,
     seed: u64,
     step: u32,
-    actors: [Address; 3],
-    approved: [bool; 3],
+    actors: [Address; 4],
+    listed: [Option<Listed>; 4],
+    payouts: Vec<(u8, Vec<Decided>)>,
+    agreed: u32,
     issued: [Option<u32>; 4],
     arrivals: Vec<Arrival>,
     tags: Vec<u8>,
@@ -67,7 +79,14 @@ impl Run {
                 f.env.storage().persistent().get::<_, u32>(&Key::Issued(43))
             })
             .unwrap();
-        let actors = [f.approver.clone(), outsider, f.admin.clone()];
+        let since = f.env.ledger().sequence() - 1;
+        f.treasury.add_approver(&f.approver, &100);
+        let actors = [
+            f.approver.clone(),
+            outsider,
+            f.second.clone(),
+            f.admin.clone(),
+        ];
         Self {
             balance: f.balance(&f.treasury.address),
             f,
@@ -75,7 +94,17 @@ impl Run {
             seed,
             step: 0,
             actors,
-            approved: [true, false, false],
+            listed: [
+                Some(Listed {
+                    limit: 100,
+                    since: since + 1,
+                }),
+                None,
+                Some(Listed { limit: 0, since }),
+                None,
+            ],
+            payouts: Vec::new(),
+            agreed: 0,
             issued: [Some(first), None, None, None],
             arrivals: Vec::new(),
             tags: Vec::new(),
@@ -122,7 +151,7 @@ impl Run {
 
     fn approved_actor(&mut self) -> usize {
         let approved: Vec<usize> = (0..self.actors.len())
-            .filter(|i| self.approved[*i])
+            .filter(|i| self.listed[*i].is_some())
             .collect();
         if approved.is_empty() || self.rng.below(4) == 0 {
             self.who()
@@ -133,6 +162,25 @@ impl Run {
 
     fn expect(&self, what: &str, predicted: bool, outcome: bool) {
         assert_eq!(outcome, predicted, "{}", self.at(what));
+    }
+
+    fn decide(
+        &mut self,
+        decided: &mut Vec<Decided>,
+        who: usize,
+        choice: Choice,
+        alone: bool,
+    ) -> bool {
+        decided.retain(|(other, ..)| *other != who);
+        let agreed = alone
+            || decided.iter().any(|(other, chosen, ledger)| {
+                *chosen == choice && self.listed[*other].is_some_and(|l| l.since < *ledger)
+            });
+        if agreed && !alone {
+            self.agreed += 1;
+        }
+        decided.push((who, choice, self.f.env.ledger().sequence()));
+        agreed
     }
 
     fn mint(&mut self, amount: i128) {
@@ -156,22 +204,36 @@ impl Run {
             customer,
             ledger: self.f.env.ledger().sequence(),
             state: None,
+            decided: Vec::new(),
         });
+    }
+
+    fn settle_stray(&mut self, i: usize, who: usize, choice: Choice) -> bool {
+        let mut decided = std::mem::take(&mut self.arrivals[i].decided);
+        let alone = self.arrivals[i].amount <= self.listed[who].unwrap().limit;
+        let agreed = self.decide(&mut decided, who, choice, alone);
+        self.arrivals[i].decided = decided;
+        agreed
     }
 
     fn refund(&mut self) {
         let (who, target) = (self.who(), self.pick());
         let last = target.map_or(NEVER_ARRIVED, |i| self.arrivals[i].last);
-        let predicted = self.approved[who]
+        let predicted = self.listed[who].is_some()
             && target
                 .is_some_and(|i| self.arrivals[i].state.is_none() && !self.paid(&self.arrivals[i]));
         let outcome = self
             .f
             .treasury
             .try_settle_refund(&self.actors[who], &DOMAIN, &nonce(&self.f.env, last))
-            .is_ok();
-        self.expect("refund", predicted, outcome);
-        if let (true, Some(i)) = (outcome, target) {
+            .map(Result::unwrap);
+        self.expect("refund", predicted, outcome.is_ok());
+        let Some(i) = target.filter(|_| predicted) else {
+            return;
+        };
+        let agreed = self.settle_stray(i, who, Choice::Refund(burner(&self.f.env)));
+        self.expect("refund settles", agreed, outcome == Ok(true));
+        if agreed {
             self.arrivals[i].state = Some(Settlement::Refunded);
             self.balance -= self.arrivals[i].amount;
             self.burned += self.arrivals[i].amount;
@@ -181,7 +243,7 @@ impl Run {
     fn credit(&mut self) {
         let (who, target, slot) = (self.who(), self.pick(), self.id_slot());
         let last = target.map_or(NEVER_ARRIVED, |i| self.arrivals[i].last);
-        let predicted = self.approved[who]
+        let predicted = self.listed[who].is_some()
             && self.issued[slot].is_some()
             && target
                 .is_some_and(|i| self.arrivals[i].state.is_none() && !self.paid(&self.arrivals[i]));
@@ -194,9 +256,14 @@ impl Run {
                 &nonce(&self.f.env, last),
                 &IDS[slot],
             )
-            .is_ok();
-        self.expect("credit", predicted, outcome);
-        if let (true, Some(i)) = (outcome, target) {
+            .map(Result::unwrap);
+        self.expect("credit", predicted, outcome.is_ok());
+        let Some(i) = target.filter(|_| predicted) else {
+            return;
+        };
+        let agreed = self.settle_stray(i, who, Choice::Credit(IDS[slot]));
+        self.expect("credit settles", agreed, outcome == Ok(true));
+        if agreed {
             self.arrivals[i].state = Some(Settlement::Credited(IDS[slot]));
             self.credited[slot] += self.arrivals[i].amount;
         }
@@ -246,15 +313,46 @@ impl Run {
         } else {
             (100..=u8::MAX).find(|t| !self.tags.contains(t)).unwrap()
         };
-        let predicted =
-            self.approved[who] && amount > 0 && amount <= spare && !self.tags.contains(&tag);
-        let to = Address::generate(&self.f.env);
+        let proposed = self
+            .payouts
+            .iter()
+            .find_map(|(known, decided)| match decided.last() {
+                Some((_, Choice::Payout(asked, _), _)) if !self.tags.contains(known) => {
+                    Some((*known, *asked))
+                }
+                _ => None,
+            });
+        let (tag, amount) = match proposed {
+            Some(repeat) if self.rng.below(2) == 0 => repeat,
+            _ => (tag, amount),
+        };
+        let predicted = self.listed[who].is_some()
+            && amount > 0
+            && amount <= spare
+            && !self.tags.contains(&tag);
+        let to = self.actors[ADMIN].clone();
         let outcome = self
             .f
-            .pay_out_deposit(&self.actors[who], amount, &to, tag)
-            .is_ok();
-        self.expect("payout", predicted, outcome);
-        if outcome {
+            .treasury
+            .try_release_unrecorded(&self.actors[who], &amount, &to, &nonce(&self.f.env, tag))
+            .map(Result::unwrap);
+        self.expect("payout", predicted, outcome.is_ok());
+        if !predicted {
+            return;
+        }
+        let at = self
+            .payouts
+            .iter()
+            .position(|(known, _)| *known == tag)
+            .unwrap_or_else(|| {
+                self.payouts.push((tag, Vec::new()));
+                self.payouts.len() - 1
+            });
+        let mut decided = std::mem::take(&mut self.payouts[at].1);
+        let agreed = self.decide(&mut decided, who, Choice::Payout(amount, to), false);
+        self.payouts[at].1 = decided;
+        self.expect("payout settles", agreed, outcome == Ok(true));
+        if agreed {
             self.tags.push(tag);
             self.balance -= amount;
         }
@@ -268,12 +366,36 @@ impl Run {
 
     fn toggle_approver(&mut self) {
         let who = self.who();
-        if self.approved[who] {
+        if who == ADMIN {
+            let refused = self
+                .f
+                .treasury
+                .try_add_approver(&self.actors[who], &0)
+                .is_err();
+            self.expect("admin listed", true, refused);
+        } else if self.listed[who].is_some() && self.rng.below(2) == 0 {
             self.f.treasury.remove_approver(&self.actors[who]);
+            self.listed[who] = None;
         } else {
-            self.f.treasury.add_approver(&self.actors[who]);
+            let limit = i128::from(self.rng.below(300));
+            self.f.treasury.add_approver(&self.actors[who], &limit);
+            self.listed[who] = Some(Listed {
+                limit,
+                since: self.f.env.ledger().sequence(),
+            });
         }
-        self.approved[who] = !self.approved[who];
+    }
+
+    fn expected(&self, decided: &[Decided]) -> HostVec<Decision> {
+        let mut out = HostVec::new(&self.f.env);
+        for (who, choice, ledger) in decided {
+            out.push_back(Decision {
+                approver: Approver::Stellar(self.actors[*who].clone()),
+                choice: choice.clone(),
+                ledger: *ledger,
+            });
+        }
+        out
     }
 
     fn check(&self) {
@@ -307,6 +429,22 @@ impl Run {
                 .treasury
                 .settlement(&DOMAIN, &nonce(&self.f.env, arrival.last));
             assert_eq!(settled, arrival.state, "{}", self.at("settlement"));
+            assert_eq!(
+                self.f
+                    .treasury
+                    .decisions(&DOMAIN, &nonce(&self.f.env, arrival.last)),
+                self.expected(&arrival.decided),
+                "{}",
+                self.at("decisions")
+            );
+        }
+        for (tag, decided) in &self.payouts {
+            assert_eq!(
+                self.f.treasury.payout_decisions(&nonce(&self.f.env, *tag)),
+                self.expected(decided),
+                "{}",
+                self.at("payout decisions")
+            );
         }
         for (slot, id) in IDS.iter().enumerate() {
             assert_eq!(
@@ -348,5 +486,6 @@ fn random_sequences_keep_the_treasury_invariants() {
         for _ in 0..STEPS_PER_SEED {
             run.step();
         }
+        assert!(run.agreed > 0, "seed {seed}: two approvers never agreed");
     }
 }

@@ -1,5 +1,5 @@
 import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
@@ -10,6 +10,7 @@ import {
   STELLAR_ISSUER,
   WALLET_WAIT,
   amountView,
+  billed,
   clockTime,
   customerLabel,
   exactText,
@@ -31,6 +32,7 @@ import {
   type StepView,
 } from './pay-model.ts';
 import { qrHtml } from './qr.ts';
+import { shortId } from './shared.ts';
 
 export type Method = 'scan' | 'wallet';
 
@@ -53,6 +55,8 @@ export interface PayView {
   phone: boolean;
   customerId: string;
   amount: string;
+  invoice?: string;
+  part?: true;
   network: NetworkId;
   method: Method;
   wallet: WalletView;
@@ -71,6 +75,7 @@ export interface PayView {
   canBack: boolean;
   feeBps?: number;
   paid?: AlreadyPaid & { anyway?: true };
+  checking?: true;
 }
 
 const MARK = (letters: string): string =>
@@ -103,7 +108,7 @@ const MARKS: Record<NetworkId, string> = {
 
 const TAB = 'target="_blank" rel="noreferrer noopener"';
 const faucetNote = (token: string, url: string): string =>
-  `Your wallet also needs a little ${token} for gas. <a href="${url}" ${TAB}>Get ${token}</a>`;
+  `Your wallet also needs a little ${token} for the network fee. <a href="${url}" ${TAB}>Get ${token}</a>`;
 const EVM_FAUCETS: Record<ChainName, string> = {
   'ethereum-sepolia': faucetNote('Sepolia ETH', 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia'),
   'base-sepolia': faucetNote('Base Sepolia ETH', 'https://www.alchemy.com/faucets/base-sepolia'),
@@ -149,10 +154,8 @@ const usdc = (text: string): string => `${text} USDC`;
 
 const roundedDown = (units: bigint): string => formatRounded(units - (units % 100_000n));
 
-const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
-
-const alertNote = (tone: string, name: IconName, html: string, role = 'alert'): string =>
-  `<div class="res ${tone}" role="${role}">${icon(name)}<span>${html}</span></div>`;
+const alertNote = (tone: string, name: IconName, html: string, role?: 'note'): string =>
+  `<div class="res ${tone}"${role ? ` role="${role}"` : ''}>${icon(name)}<span>${html}</span></div>`;
 
 const isInTransit = (p: Progress): boolean =>
   p.stage === 'sent' || p.stage === 'received' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent === true);
@@ -161,20 +164,30 @@ const plannedFee = (v: PayView): bigint | undefined =>
   v.feeBps === undefined ? undefined : feeOf(toStellarUnits(v.amount), v.feeBps);
 
 function offer(v: PayView, method: Method): string {
-  if (v.network === 'stellar') return 'No fee, in seconds';
-  if (method === 'wallet') return 'No fee, 15 to 20 min';
+  if (v.network === 'stellar') return 'Arrives in seconds';
+  if (method === 'wallet') return 'Takes 15 to 20 min';
   const fee = plannedFee(v);
-  const price = fee === undefined ? 'Small fee' : fee === 0n ? 'No fee' : `Up to ${exactText(fee)} USDC fee`;
+  if (v.part && fee !== 0n) return 'Under 5 min';
+  const price =
+    fee === 0n
+      ? 'No transfer fee'
+      : invoiced(v)
+        ? 'Fee covered'
+        : fee === undefined
+          ? 'Small fee'
+          : `Up to ${exactText(fee)} USDC fee`;
   return `${price}, under 5 min`;
 }
 
-export const invoiced = ({ config, customerId, amount }: Pick<PayView, 'config' | 'customerId' | 'amount'>): boolean =>
-  config.customers
-    .find((c) => c.id === BigInt(customerId))
-    ?.openInvoices.some((i) => !i.recurring && i.amount === toStellarUnits(amount)) === true;
+type Billed = Pick<PayView, 'config' | 'customerId' | 'amount' | 'invoice'>;
+
+const invoiceOf = ({ config, customerId, amount, invoice }: Billed): string | undefined =>
+  billed(config, customerId, toStellarUnits(amount), invoice)[0]?.reference;
+
+export const invoiced = (v: Billed): boolean => invoiceOf(v) !== undefined;
 
 function feeWarning(v: PayView): string {
-  if (v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
+  if (v.part || v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
   if (invoiced(v)) return `<p class="hint">Circle's transfer fee is covered by ${MERCHANT_NAME}.</p>`;
   return (
     `<p class="hint">The fee comes out of your payment, so slightly less than ${amountView(v.amount).text} USDC ` +
@@ -182,9 +195,13 @@ function feeWarning(v: PayView): string {
   );
 }
 
+const COVERED = `Covered by ${MERCHANT_NAME}`;
+
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
   if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(exactText(units)) };
+  if (invoiced(v) && plannedFee(v) !== 0n)
+    return { fee: COVERED, credited: `${usdc(amountView(v.amount).text)} in full` };
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
   const fee = feeOf(units, v.feeBps);
   if (fee === 0n) return { fee: 'None', credited: usdc(exactText(units)) };
@@ -209,6 +226,8 @@ function summary(v: PayView): string {
   const { progress: p } = v;
   const requested = amountView(v.amount).text;
   const paid = p.stage === 'credited' || p.stage === 'overpaid';
+  const reference = v.paid?.reference ?? invoiceOf(v);
+  const invoice = reference === undefined ? undefined : `Invoice ${escapeHtml(reference)}`;
   const heading =
     isInTransit(p) && v.unfound !== true
       ? `On its way to ${MERCHANT_NAME}`
@@ -216,7 +235,9 @@ function summary(v: PayView): string {
         ? 'Still to pay'
         : paid
           ? `Paid to ${MERCHANT_NAME}`
-          : `Top up your ${MERCHANT_NAME} account`;
+          : invoice === undefined
+            ? `Top up your ${MERCHANT_NAME} account`
+            : `${invoice} from ${MERCHANT_NAME}`;
   const big =
     p.stage === 'overpaid'
       ? formatRounded(p.received)
@@ -235,17 +256,26 @@ function summary(v: PayView): string {
       ? ''
       : v.network === 'stellar'
         ? ''
-        : row('Network fee', p.received > p.credited ? usdc(exactText(p.received - p.credited)) : 'None')
+        : row(
+            'Transfer fee',
+            p.received <= p.credited
+              ? 'None'
+              : invoiced(v) && p.loose === undefined
+                ? COVERED
+                : usdc(exactText(p.received - p.credited)),
+          )
     : p.stage === 'waiting'
-      ? row('Network fee', planned(v, v.method).fee)
+      ? row('Transfer fee', planned(v, v.method).fee)
       : '';
   return (
     `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
 <div><h1 class="label">${heading}</h1><div class="big${fit(big)}">${big}<small>USDC</small></div></div>
-<details class="sum"${v.phone && !paid ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
+<details id="pay-order" class="sum"${v.phone && !paid ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ` +
-    (paid && !known ? '' : row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))) +
+    (paid && !known
+      ? ''
+      : row(paid ? 'Paid' : (invoice ?? 'Account top-up'), usdc(paid ? exactText(p.received) : requested))) +
     (p.stage === 'underpaid' ? row('Received so far', usdc(partText(p.received))) : '') +
     `${feeRow}${total}</dl>` +
     feeNote(v) +
@@ -253,7 +283,7 @@ function summary(v: PayView): string {
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}` +
     `${paid ? row('Date', new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' })) : ''}</dl></details>
 ` +
-    (p.stage !== 'waiting'
+    (p.stage !== 'waiting' || (v.paid !== undefined && !v.paid.anyway)
       ? ''
       : `<div class="next"><span class="label">What happens next</span><ol><li>` +
         (v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`) +
@@ -302,7 +332,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
     ` ${faucetOf(v.network)}</span></div>`;
   return (
     `
-<div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>` +
+<div class="sg"><details id="pay-qr" class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>` +
     qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`) +
     `<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">` +
@@ -314,10 +344,10 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
 ` +
     (waiting && !v.offline ? '<div class="live"><span><span class="d"></span>Waiting for payment</span></div>' : '') +
     (v.offline
-      ? `<details class="more net"><summary>${icon('chev')}Before you send</summary>${note}</details>`
+      ? `<details id="pay-before" class="more net"><summary>${icon('chev')}Before you send</summary>${note}</details>`
       : note) +
     (waiting
-      ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>`
+      ? `<details id="pay-more" class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>`
       : '')
   );
 }
@@ -379,9 +409,10 @@ function walletPane(v: PayView): string {
     .map((s, i) => {
       const active = i === w.done && w.busy;
       return (
-        `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"><span class="n">` +
-        `${i < w.done ? icon('check') : String(i + 1)}</span><div>${s}` +
-        (active ? '<span class="wait">Confirm the request in your wallet</span>' : '') +
+        `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"${active ? ' aria-current="step"' : ''}><span class="n">` +
+        `${i < w.done ? `<span class="sr">Done</span>${icon('check')}` : String(i + 1)}</span><div>` +
+        `${active ? '<span class="sr">In progress. </span>' : ''}${s}` +
+        (active ? ' <span class="wait">Confirm the request in your wallet</span>' : '') +
         `</div></li>`
       );
     })
@@ -390,7 +421,11 @@ function walletPane(v: PayView): string {
     (w.missing ? missingWallet(v) : '') +
     who +
     (short && w.balance !== undefined
-      ? alertNote('warn', 'alert', `Your wallet holds ${roundedDown(w.balance)} USDC, less than this payment.`)
+      ? alertNote(
+          'warn',
+          'alert',
+          `Your wallet holds ${roundedDown(w.balance)} USDC, less than this payment. Add USDC, then press Pay.`,
+        )
       : '') +
     (w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : '') +
     (w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : '') +
@@ -443,6 +478,7 @@ function rest(v: PayView, remaining: bigint): string {
     ...v,
     amount: fromStellarUnits(units),
     method: target.kind === 'unavailable' ? 'wallet' : v.method,
+    ...(invoiced(v) && { part: true as const }),
   };
   const why =
     units > remaining
@@ -451,6 +487,7 @@ function rest(v: PayView, remaining: bigint): string {
   return (
     lostNote(v) +
     why +
+    (due.part ? `<p class="hint">${MERCHANT_NAME} will match your payments to this invoice.</p>` : '') +
     (target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : '') +
     methodTabs(due, target) +
     (due.method === 'scan' ? scanPane(due, target, false) : walletPane(due))
@@ -466,6 +503,12 @@ function paidNotice({ reference, date }: AlreadyPaid): string {
   );
 }
 
+const elsewhereNote = ({ progress: p }: PayView): string =>
+  (p.stage === 'waiting' || p.stage === 'underpaid') && p.elsewhere
+    ? `<p class="hint" role="status">A payment of ${exactText(p.elsewhere.amount)} USDC arrived for invoice ` +
+      `${escapeHtml(p.elsewhere.reference)}. It is not counted here.</p>`
+    : '';
+
 function picker(v: PayView, target: ScanTarget): string {
   const { method, paid } = v;
   if (paid && !paid.anyway)
@@ -473,6 +516,7 @@ function picker(v: PayView, target: ScanTarget): string {
       `${lostNote(v)}${paidNotice(paid)}` +
       '<div class="acts"><button class="btn" type="button" data-act="anyway">Pay anyway</button></div>'
     );
+  if (v.checking) return `${lostNote(v)}<p class="hint" role="status">Checking this invoice.</p>`;
   const open = v.wallet.paying === true;
   const nets = NETWORKS.map(
     (n) =>
@@ -493,6 +537,7 @@ ${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}` +
         `<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. ` +
         `It was sent before this link opened, so it is not counted here.</span></div>`
       : '') +
+    elsewhereNote(v) +
     `
 <div class="pane">` +
     (v.offline ? offlineNote(v) : '') +
@@ -500,18 +545,103 @@ ${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}` +
   );
 }
 
-const stepHtml = (s: StepView): string =>
-  `<li class="step ${s.state === 'todo' ? '' : s.state}"><span class="sd">` +
-  `${s.state === 'done' ? icon('check') : ''}</span><div class="st"><b>${s.label}</b>` +
-  `${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}</div><span class="tm2">` +
-  `${s.at === undefined ? '' : clockTime(s.at)}</span></li>`;
+const stepHtml = (s: StepView): string => {
+  const current = s.state === 'active' || s.state === 'warn';
+  const said = s.state === 'done' ? 'Done' : current ? 'In progress' : '';
+  return (
+    `<li class="step ${s.state === 'todo' ? '' : s.state}"${current ? ' aria-current="step"' : ''}><span class="sd">` +
+    `${said && `<span class="sr">${said}</span>`}${s.state === 'done' ? icon('check') : ''}</span><div class="st"><b>${s.label}</b>` +
+    `${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}</div><span class="tm2">` +
+    `${s.at === undefined ? '' : clockTime(s.at)}</span></li>`
+  );
+};
+
+const isCredited = (p: Progress): p is Extract<Progress, { txHash: string }> =>
+  p.stage === 'credited' || p.stage === 'overpaid';
+
+const explorerOf = (network: NetworkId): { explorer: string; explorerName: string } =>
+  network === 'stellar' ? { explorer: STELLAR_EXPLORER, explorerName: 'Stellar Expert' } : CHAINS[network];
+
+const view = (href: string, cls: string, name: string): string =>
+  `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${name}</a>`;
+
+function notes(v: PayView, unfound: boolean): string {
+  const { progress: p, network } = v;
+  if (unfound)
+    return (
+      alertNote(
+        'warn',
+        'alert',
+        'If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.',
+      ) + '<div class="acts"><button class="btn primary" type="button" data-act="check">Check again</button></div>'
+    );
+  if (p.stage === 'underpaid' && !p.sent)
+    return (
+      `<svg class="paid" aria-hidden="true"><rect width="${String((p.received * 100n) / (p.received + p.remaining))}%" height="100%"/></svg>` +
+      (p.received < v.config.treasury.minAmount
+        ? alertNote(
+            'warn',
+            'alert',
+            `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`,
+          )
+        : '')
+    );
+  if (p.stage === 'overpaid')
+    return (
+      `<div class="res info">${icon('info')}<span>` +
+      `<b>You sent ${exactText(p.received)} USDC and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
+      `amount${network === 'stellar' ? '' : ', less the transfer fee,'} is credited.</span></div>`
+    );
+  return '';
+}
+
+function details(p: Progress, network: NetworkId, sourceTx: string | undefined): string {
+  const credited = isCredited(p);
+  const { explorer, explorerName } = explorerOf(network);
+  const ids: [string, string, string][] = [
+    ...(sourceTx
+      ? [['Source transaction', sourceTx, credited ? view(`${explorer}${sourceTx}`, 'lnk', explorerName) : '']]
+      : []),
+    ...(credited
+      ? [['Stellar transaction', p.txHash, view(`${STELLAR_EXPLORER}${p.txHash}`, 'lnk', 'Stellar Expert')]]
+      : []),
+  ] as [string, string, string][];
+  const exact = credited
+    ? [
+        ...(p.burnKnown
+          ? [
+              ['Paid, exact', p.received],
+              ['Transfer fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
+            ]
+          : []),
+        ['Credited, exact', p.credited],
+      ]
+        .map(([k, n]) => `<dt>${String(k)}</dt><dd>${exactText(n as bigint)} USDC</dd>`)
+        .join('')
+    : '';
+  return ids.length
+    ? `<details id="pay-record" class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
+        `<dl class="kv">${exact}` +
+        ids
+          .map(
+            ([k, id, link]) =>
+              `<dt>${k}</dt><dd><span class="scr">${escapeHtml(shortId(id))}</span>` +
+              `<span class="prn">${escapeHtml(id)}</span> ${copyButton(id, `Copy ${k.toLowerCase()}`)}${link}</dd>`,
+          )
+          .join('') +
+        `</dl>` +
+        (credited && network === 'stellar'
+          ? '<p class="hint">The payment is matched to your account by the customer ID in the address.</p>'
+          : '') +
+        `</details>`
+    : '';
+}
 
 function status(v: PayView): string {
   const { progress: p, network } = v;
   const base = headline(p, toStellarUnits(v.amount), network, invoiced(v));
   if (!base) return '';
-  const requested = amountView(v.amount).text;
-  const credited = p.stage === 'credited' || p.stage === 'overpaid';
+  const credited = isCredited(p);
   const inTransit = isInTransit(p) && p.stage !== 'received';
   const unfound = inTransit && v.unfound === true;
   const head = unfound
@@ -538,32 +668,9 @@ function status(v: PayView): string {
       ? `<p class="muted">${inTransit ? '<b>Do not pay again.</b> ' : ''}You can close this page. ` +
         `The credit happens without it.${late ? ` If it takes much longer, contact ${MERCHANT_NAME}.` : ''}</p>`
       : '';
-  const notes = unfound
-    ? alertNote(
-        'warn',
-        'alert',
-        'If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.',
-      ) + '<div class="acts"><button class="btn primary" type="button" data-act="check">Check again</button></div>'
-    : p.stage === 'underpaid' && !p.sent
-      ? `<svg class="paid" aria-hidden="true"><rect width="${String((p.received * 100n) / (p.received + p.remaining))}%" height="100%"/></svg>` +
-        (p.received < v.config.treasury.minAmount
-          ? alertNote(
-              'warn',
-              'alert',
-              `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`,
-            )
-          : '')
-      : p.stage === 'overpaid'
-        ? `<div class="res info">${icon('info')}<span>` +
-          `<b>You sent ${exactText(p.received)} USDC and ${requested} USDC was requested.</b> The whole ` +
-          `amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
-        : '';
   const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
-  const { explorer, explorerName } =
-    network === 'stellar' ? { explorer: STELLAR_EXPLORER, explorerName: 'Stellar Expert' } : CHAINS[network];
-  const view = (href: string, cls: string, name: string): string =>
-    `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${name}</a>`;
+  const { explorer, explorerName } = explorerOf(network);
   const source = sourceTx && p.stage === 'sent' ? view(`${explorer}${sourceTx}`, 'btn', explorerName) : '';
   const back = v.returnUrl
     ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>`
@@ -575,56 +682,20 @@ function status(v: PayView): string {
       ? `<button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">` +
         `${icon('copy')}<span>Copy transaction ID</span></button>`
       : '';
+  const bill = billed(v.config, v.customerId, toStellarUnits(v.amount), v.invoice)[0];
+  const repeat = !bill || bill.recurring ? '<button class="btn" type="button" data-act="again">Pay again</button>' : '';
   const links = credited
-    ? `<div class="acts">${back}${receipt}</div>`
+    ? `<div class="acts">${back}${receipt}${repeat}</div>`
     : source || copy
       ? `<div class="acts">${source}${copy}</div>`
       : '';
-  const ids: [string, string, string][] = [
-    ...(sourceTx
-      ? [['Source transaction', sourceTx, credited ? view(`${explorer}${sourceTx}`, 'lnk', explorerName) : '']]
-      : []),
-    ...(credited
-      ? [['Stellar transaction', p.txHash, view(`${STELLAR_EXPLORER}${p.txHash}`, 'lnk', 'Stellar Expert')]]
-      : []),
-  ] as [string, string, string][];
-  const exact = credited
-    ? [
-        ...(p.burnKnown
-          ? [
-              ['Paid, exact', p.received],
-              ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n],
-            ]
-          : []),
-        ['Credited, exact', p.credited],
-      ]
-        .map(([k, n]) => `<dt>${String(k)}</dt><dd>${exactText(n as bigint)} USDC</dd>`)
-        .join('')
-    : '';
-  const details = ids.length
-    ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
-      `<dl class="kv">${exact}` +
-      ids
-        .map(
-          ([k, id, link]) =>
-            `<dt>${k}</dt><dd><span class="scr">${escapeHtml(shortId(id))}</span>` +
-            `<span class="prn">${escapeHtml(id)}</span> ${copyButton(id, `Copy ${k.toLowerCase()}`)}${link}</dd>`,
-        )
-        .join('') +
-      `</dl>` +
-      (credited && network === 'stellar'
-        ? '<p class="hint">The payment is matched to your account by the customer ID in the address. ' +
-          'It is not booked on chain.</p>'
-        : '') +
-      `</details>`
-    : '';
   return (
     `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}${credited ? ' tick' : ''}">${icon(head.icon)}</span><div><h2>` +
     `${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>` +
-    `${offline}${notes}${eta}${leave}${again}
+    `${elsewhereNote(v)}${offline}${notes(v, unfound)}${eta}${leave}${again}
 <ol class="steps">` +
     timeline(p, network, v.openedAt, v.unfound).map(stepHtml).join('') +
-    `</ol>${links}${close}${details}</div>`
+    `</ol>${links}${close}${details(p, network, sourceTx)}</div>`
   );
 }
 
@@ -649,11 +720,13 @@ export function demoHtml(): string {
   );
 }
 
-export function invalidHtml(): string {
+export function invalidHtml(why?: string): string {
   return (
     `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat">` +
     `<div class="sh"><span class="badge-i bad">${icon('x')}</span><h2>This payment link does not work</h2></div>` +
-    `<p class="muted">Ask ${MERCHANT_NAME} for a new one.</p></div></div></main>` +
+    `<p class="muted">${escapeHtml(why ?? '')}` +
+    (why?.endsWith('new link.') ? '' : `${why ? ' ' : ''}Ask ${MERCHANT_NAME} for a new one.`) +
+    `</p></div></div></main>` +
     footer('<span>Powered by Inflowtrace</span>')
   );
 }

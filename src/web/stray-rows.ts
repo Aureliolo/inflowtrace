@@ -3,15 +3,19 @@ import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
-import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import type { Approver, DeskItem } from '../demo/demo.ts';
-import { SETTLED_BADGES } from './badges.ts';
+import { approvalMatches, decided, escapeHtml, when, type StrayItem } from '../desk/html.ts';
+import type { Approver, DeskItem } from '../desk/items.ts';
+import { SETTLED_BADGES, refundBadge, refundState } from './badges.ts';
+import type { RefundLeg } from './sandbox-model.ts';
 import type { StrayAction } from './actions.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
 import { icon, type IconName } from './icons.ts';
 import { csvText, shortId } from './shared.ts';
 import type { PastDeposit } from '../recovery/rank.ts';
 import { isOwnAccount } from '../recovery/own-keys.ts';
+
+export const burnTxOf = ({ deposit, links }: DeskItem): string | undefined =>
+  deposit.chain?.cctp?.burnTx ?? links.find((l) => l.label.startsWith('Sent from '))?.value;
 
 export function lateText(time: number, now: number): string | undefined {
   const days = Math.floor((now - time) / 86_400);
@@ -21,11 +25,19 @@ export function lateText(time: number, now: number): string | undefined {
 export const keyOf = (action: StrayAction): string =>
   action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`;
 
-export const decided = (item: StrayItem): StrayItem['choice'] =>
-  item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
+const WAITS_FOR_SECOND = 'Waiting for second approval';
 
-export function statusOf(item: StrayItem): { label: string; tone: string; glyph: 'check' | 'return' | 'alert' } {
+export function statusOf(item: StrayItem): {
+  label: string;
+  tone: string;
+  glyph: 'check' | 'return' | 'alert' | 'clock';
+} {
   if (item.state === 'alert') return { label: 'Refunded, not approved', tone: 'bad', glyph: 'alert' };
+  const given = item.deposit.decisions?.find(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit');
+  if (given && item.state !== 'done') {
+    const first = given.choice.kind === 'refund' ? 'Refund' : 'Credit';
+    return { label: `${first} ${WAITS_FOR_SECOND.toLowerCase()}`, tone: 'info', glyph: 'clock' };
+  }
   const { kind } = decided(item);
   const approved = item.state === 'approved';
   if (kind === 'credit')
@@ -37,7 +49,7 @@ export function statusOf(item: StrayItem): { label: string; tone: string; glyph:
 
 export function reasonOf({ exception, deposit }: StrayItem, { minAmount }: Treasury): string {
   const id = namedId(deposit);
-  if (exception.belowMinimum === true) return `Below ${formatRounded(minAmount)} minimum`;
+  if (exception.belowMinimum === true) return `Below ${formatRounded(minAmount)} USDC minimum`;
   if (
     id !== null &&
     (exception.reason === 'UNKNOWN_MEMO' ||
@@ -110,17 +122,21 @@ function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released
   return settled.kind === 'credit' ? 'credited' : settled.kind === 'release' ? 'released' : undefined;
 }
 
+const paidEarlier = ({ deposit }: StrayItem, items: readonly DeskItem[]): DeskItem[] =>
+  items.filter(
+    ({ deposit: other }) =>
+      other.txHash !== deposit.txHash &&
+      other.ledgerTime <= deposit.ledgerTime &&
+      sameAddress(other.sender, deposit.sender),
+  );
+
 function evidenceOf(
   item: StrayItem,
   candidate: StrayItem['candidates'][number],
   items: readonly DeskItem[],
   customers: readonly Customer[],
 ): string {
-  const kinds = items
-    .filter(
-      (other) => other.deposit.txHash !== item.deposit.txHash && sameAddress(other.deposit.sender, item.deposit.sender),
-    )
-    .map((other) => earlierKind(other, candidate.customerId));
+  const kinds = paidEarlier(item, items).map((other) => earlierKind(other, candidate.customerId));
   const earlier = kinds.filter((kind) => kind !== undefined);
   if (earlier.length > 0) {
     const split = (['credited', 'released'] as const).flatMap((kind) => {
@@ -136,13 +152,11 @@ function evidenceOf(
 }
 
 export function pastDeposits(item: StrayItem, earlier: readonly DeskItem[]): PastDeposit[] {
-  return earlier
-    .filter((o) => o.deposit.txHash !== item.deposit.txHash && sameAddress(o.deposit.sender, item.deposit.sender))
-    .flatMap((o) =>
-      item.candidates
-        .filter((c) => earlierKind(o, c.customerId) !== undefined)
-        .map((c) => ({ sender: o.deposit.sender, customerId: c.customerId, txHash: o.deposit.txHash })),
-    );
+  return paidEarlier(item, earlier).flatMap((o) =>
+    item.candidates
+      .filter((c) => earlierKind(o, c.customerId) !== undefined)
+      .map((c) => ({ sender: o.deposit.sender, customerId: c.customerId, txHash: o.deposit.txHash })),
+  );
 }
 
 export const PQ_LABEL = 'Post-quantum key';
@@ -171,7 +185,7 @@ function replyOutcome({ deposit }: StrayItem): string {
     const to = deposit.chain?.settled?.to;
     return to === undefined ? 'We released it.' : `We released it to ${shortId(to)}.`;
   }
-  return kind === 'payout' ? 'We paid it out.' : 'We credited it to an account.';
+  return kind === 'payout' ? 'We paid it out.' : 'Our team has since added it to the right account.';
 }
 
 export function replyText(item: StrayItem, treasury: Treasury): string {
@@ -183,33 +197,45 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
     '',
     `We received ${amountText(item, treasury)} from you on ${chainLabel(deposit.sourceChain)}` +
       `${date === '' ? '' : ` on ${date} UTC`}.`,
-    `We could not match it to an account. Reason: ${reasonOf(item, treasury).replace(/(?<=\d) minimum$/, ' USDC minimum')}.`,
+    `We could not match it to an account. Reason: ${reasonOf(item, treasury)}.`,
     replyOutcome(item),
     ...(links.length === 0 ? [] : ['', 'Transactions:', ...links]),
   ].join('\n');
 }
 
-export const sharedSenders = ({ candidates }: StrayItem): number =>
-  candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
+export const sharedSenders = ({ candidates, senders }: StrayItem): number =>
+  senders ?? candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
 
-function strayRow(item: StrayItem, treasury: Treasury, now: number): string {
+function strayRow(item: StrayItem, treasury: Treasury, now: number, leg: RefundLeg | undefined): string {
   const settled = item.state === 'done';
   const { label, tone, glyph } = statusOf(item);
   const late = settled ? undefined : lateText(item.deposit.ledgerTime, now);
   return (
     `<button class="row" type="button" data-tx="${escapeHtml(item.deposit.txHash)}"><span class="amt">` +
     `${escapeHtml(moneyText(item.deposit.amount, treasury.minAmount))} USDC</span>` +
-    (settled ? resolution(item) : `<span class="badge ${tone}">${icon(glyph)}${label}</span>`) +
+    (settled ? resolution(item, leg, now) : `<span class="badge ${tone}">${icon(glyph)}${label}</span>`) +
     `<span class="sub"><span>${escapeHtml(reasonOf(item, treasury))}</span>` +
     (late === undefined ? `<span>${when(item.deposit)}</span>` : `<span class="late">${icon('clock')}${late}</span>`) +
     '</span></button>'
   );
 }
 
-const STATUS_LABELS = ['Needs review', 'Credit suggested', 'Refund suggested', 'Credit approved', 'Refund approved'];
+const STATUS_LABELS = [
+  'Needs review',
+  'Credit suggested',
+  'Refund suggested',
+  'Credit approved',
+  'Refund approved',
+  WAITS_FOR_SECOND,
+];
+
+const filterLabel = (item: StrayItem): string => {
+  const { label } = statusOf(item);
+  return label.endsWith(WAITS_FOR_SECOND.toLowerCase()) ? WAITS_FOR_SECOND : label;
+};
 
 const strayFacets = (items: readonly StrayItem[], picks: Picks): readonly Facet<StrayItem>[] => {
-  const present = new Set(items.map((item) => statusOf(item).label));
+  const present = new Set(items.map(filterLabel));
   return [
     {
       id: 'status',
@@ -218,7 +244,7 @@ const strayFacets = (items: readonly StrayItem[], picks: Picks): readonly Facet<
         label,
         label,
       ]),
-      matches: (item, value) => statusOf(item).label === value,
+      matches: (item, value) => filterLabel(item) === value,
     },
     amountFacet((item) => item.deposit.amount),
     dateFacet((item) => item.deposit.ledgerTime),
@@ -249,6 +275,8 @@ export function searched(
       formatExact(deposit.amount),
       amountText(item, treasury),
       reasonOf(item, treasury),
+      chainLabel(deposit.sourceChain),
+      item.state === 'done' ? RESOLUTION[deposit.chain?.settled?.kind ?? 'refund'] : statusOf(item).label,
       deposit.sender,
       deposit.txHash,
       deposit.chain?.settled?.txHash ?? '',
@@ -269,22 +297,42 @@ export function openView(
     picks,
     now,
     query = '',
-  }: { treasury: Treasury; customers: readonly Customer[]; picks: Picks; now: number; query?: string },
+    legs = new Map(),
+    stays,
+  }: {
+    treasury: Treasury;
+    customers: readonly Customer[];
+    picks: Picks;
+    now: number;
+    query?: string;
+    legs?: ReadonlyMap<string, RefundLeg>;
+    stays?: string;
+  },
 ): { chips: string; empty: string; rows: string; shown: readonly StrayItem[] } {
   if (items.length === 0) return { chips: '', empty: emptyCard('check', 'No open deposits'), rows: '', shown: [] };
-  const shown = listOrder(searched(visibleOpen(items, picks, now), query, treasury, customers));
+  const visible = new Set(visibleOpen(items, picks, now));
+  const listed = items.filter((i) => visible.has(i) || i.deposit.txHash === stays);
+  const shown = listOrder(searched(listed, query, treasury, customers));
   return {
     chips: chipsHtml(strayFacets(items, picks), picks),
     empty: shown.length === 0 ? emptyCard('search', 'No open deposits match') : '',
-    rows: shown.map((item) => strayRow(item, treasury, now)).join(''),
+    rows: shown.map((item) => strayRow(item, treasury, now, legs.get(item.deposit.txHash))).join(''),
     shown,
   };
 }
 
-export const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
+export const RESOLUTION = {
+  refund: 'Refunded',
+  credit: 'Matched by hand',
+  release: 'Released',
+  payout: 'Paid out',
+} as const;
 
-export const resolution = (item: StrayItem): string =>
-  SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
+export const resolution = (item: StrayItem, leg?: RefundLeg, now = 0): string => {
+  const { settled } = item.deposit.chain ?? {};
+  const kind = settled?.kind ?? 'refund';
+  return kind === 'refund' ? refundBadge(refundState(leg, settled?.at, now)) : SETTLED_BADGES[RESOLUTION[kind]];
+};
 
 export function approvedWhen(at: string): string {
   const date = new Date(at);
@@ -310,12 +358,23 @@ function resolutionParty(item: StrayItem, customers: readonly Customer[]): strin
   if (settled?.kind === 'credit') return id === null ? '' : ` to ${customerLabel(id, customers)}`;
   if (settled?.kind === 'release') {
     if (settled.to === undefined) return '';
-    const booked = id === null ? '' : ` (booked for ${customerLabel(id, customers)})`;
+    const booked = id === null ? '' : ` (credited to ${customerLabel(id, customers)})`;
     return ` to ${shortId(settled.to)}${booked}`;
   }
   if (settled?.kind === 'payout') return settled.to === undefined ? '' : ` to ${shortId(settled.to)}`;
   return ` to sender ${shortId(item.deposit.sender)}`;
 }
+
+export function approverName(id: string, approvers: readonly Approver[]): string {
+  const name = approvers.find((a) => a.publicKey === id)?.name;
+  if (name !== undefined) return `${name} ${shortId(id)}`;
+  return id.startsWith('G') ? shortId(id) : `${PQ_LABEL} ${shortId(id)}`;
+}
+
+export const signedBy = (first: string | undefined, postQuantum: true | undefined, key: string | undefined): string =>
+  `${first === undefined ? '' : `${first} and `}${postQuantum === true ? `${PQ_LABEL} ` : ''}${key ?? ''}`;
+
+const ledgerWhen = (seconds: number): string => approvedWhen(new Date(seconds * 1000).toISOString());
 
 export function approvalOf(
   item: StrayItem,
@@ -331,9 +390,10 @@ export function approvalOf(
       by: settled.approver,
       ...named(settled.approver),
       short: shortId(settled.approver),
-      at: settled.at === undefined ? UNKNOWN : approvedWhen(new Date(settled.at * 1000).toISOString()),
+      at: settled.at === undefined ? UNKNOWN : ledgerWhen(settled.at),
     };
-  return item.approval?.signature === 'valid'
+  return item.approval?.signature === 'valid' &&
+    (settled === undefined || (settled.kind !== 'release' && approvalMatches(settled, item.approval)))
     ? {
         by: item.approval.decision.decidedBy,
         ...named(item.approval.decision.decidedBy),
@@ -351,19 +411,25 @@ export function resolvedTable(
   customers: readonly Customer[],
   approvers: readonly Approver[],
   opened: ReadonlySet<string> = new Set(),
+  legs: ReadonlyMap<string, RefundLeg> = new Map(),
+  now = 0,
 ): string {
   if (items.length === 0) return emptyCard('check', 'Nothing resolved yet');
   const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
   const rows = newest.map((item) => {
     const { settled } = item.deposit.chain ?? {};
     const approval = approvalOf(item, approvers);
-    const tx = settled?.txHash;
-    const link =
+    const creditTx = settled?.creditTx;
+    const link = (tx: string | undefined): string =>
       tx === undefined
         ? UNKNOWN
         : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
+    const both = (credit: string, release: string): string =>
+      creditTx === undefined ? release : `Credit: ${credit}<br>Release: ${release}`;
+    const first = settled?.firstApprover;
     const approver = approval
-      ? (settled?.postQuantum === true ? `${PQ_LABEL} ` : '') +
+      ? (first === undefined ? '' : `${escapeHtml(approverName(first, approvers))} and `) +
+        (settled?.postQuantum === true ? `${PQ_LABEL} ` : '') +
         (approval.name === undefined ? '' : `${escapeHtml(approval.name)} `) +
         `<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>`
       : settled?.kind === 'release'
@@ -373,16 +439,20 @@ export function resolvedTable(
     const party =
       settled === undefined || settled.kind === 'refund' ? ' to the sender' : resolutionParty(item, customers);
     const given = settled?.kind === 'payout' ? null : namedId(item.deposit);
-    const at = settled?.at === undefined ? approval?.at : approvedWhen(new Date(settled.at * 1000).toISOString());
+    const at = settled?.at === undefined ? approval?.at : ledgerWhen(settled.at);
+    const creditAt = settled?.creditAt === undefined ? UNKNOWN : ledgerWhen(settled.creditAt);
+    const owner = settled?.kind === 'refund' ? namedId(item.deposit) : (settled?.customerId ?? namedId(item.deposit));
+    const about = owner === null ? 'No customer ID' : customerLabel(owner, customers);
     const id = escapeHtml(`r-${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`);
     const open = opened.has(item.deposit.txHash);
     const hash = escapeHtml(item.deposit.txHash);
     return (
       `<tr data-tx="${hash}"><td><button class="xb" type="button" aria-expanded="${String(open)}" ` +
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
-      `<td>${resolution(item)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
-      `<td>${given === null ? EMPTY : String(given)}</td><td>${approver}</td>` +
-      `<td>${at === undefined ? UNKNOWN : escapeHtml(at)}</td><td>${link}</td></tr>` +
+      `<td>${resolution(item, legs.get(item.deposit.txHash), now)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
+      `<td>${given === null ? EMPTY : String(given)}</td><td><span class="about">${escapeHtml(about)}</span>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
+      `<td>${both(escapeHtml(creditAt), at === undefined ? UNKNOWN : escapeHtml(at))}</td>` +
+      `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +
       `<tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><div data-card="${hash}"></div></td></tr>`
     );
   });
@@ -421,24 +491,24 @@ export function straysCsv(
     'Decision',
     'Approver',
     'Arrival transaction',
-    'Settlement transaction',
   ];
   const rows = items.map((item) => {
     const { deposit } = item;
-    const settled = deposit.chain?.settled;
-    const approval = approvalOf(item, approvers);
+    const by =
+      approvalOf(item, approvers)?.by ??
+      deposit.decisions?.find(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit')?.approver.id;
+    const name = approvers.find((a) => a.publicKey === by)?.name;
     return [
       new Date(deposit.ledgerTime * 1000).toISOString(),
-      formatExact(settledAmount(deposit)),
+      formatExact(deposit.amount),
       unitOf(item, treasury),
       chainLabel(deposit.sourceChain),
       displayAddress(deposit.sender),
       reasonOf(item, treasury),
       ...ownersOf(item, earlier, customers),
-      settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
-      approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      statusOf(item).label,
+      by === undefined ? '' : `${name === undefined ? '' : `${name} `}${by}`,
       deposit.txHash,
-      settled?.txHash ?? '',
     ];
   });
   return csvText(head, rows);
