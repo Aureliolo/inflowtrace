@@ -3,6 +3,7 @@ import type { DepositSweeps } from '../deposit/sweep.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { ARRIVAL_EVENTS, ARRIVAL_HASH } from '../live/fake.ts';
+import type { ChainName } from '../burn/chains.ts';
 import type { Burn, ChainReader } from '../watch/reader.ts';
 import { GIVE_UP_MS } from '../watch/watch.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
@@ -343,13 +344,20 @@ function wiring(
 const arrival = () =>
   Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) });
 
+const readerOn =
+  (holder: ChainName, burns: Burn[]): WatchWiring['burnReader'] =>
+  (chain) => ({
+    head: () => Promise.resolve(HEAD),
+    burns: () => Promise.resolve(chain === holder ? burns : []),
+  });
+
 describe('the scheduled relayer', () => {
   it('relays a new burn into Stellar with no saved state', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let calls = 0;
-    const { wire } = wiring([burn(1)], () => ((calls += 1), arrival()));
-    await relay(wire, main());
-    expect(calls).toBe(5);
+    const { wire } = wiring([], () => ((calls += 1), arrival()));
+    await relay(() => ({ ...wire(), burnReader: readerOn('ethereum-sepolia', [burn(1)]) }), main());
+    expect(calls).toBe(1);
     expect(log.mock.calls.flat().join('\n')).toContain(`arrived on Stellar`);
     log.mockRestore();
   });
@@ -368,10 +376,8 @@ describe('the scheduled relayer', () => {
     'relays a burn that only %s holds, under its own name',
     async (chain) => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-      const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
-      const holder: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
       const { wire } = wiring([], arrival);
-      await relay(() => ({ ...wire(), burnReader: (name) => (name === chain ? holder : idle) }), main());
+      await relay(() => ({ ...wire(), burnReader: readerOn(chain, [burn(1)]) }), main());
       expect(log.mock.calls.flat().join('\n')).toContain(`${chain} burn ${tx(1)}: arrived on Stellar`);
       log.mockRestore();
     },
@@ -619,18 +625,27 @@ describe('the scheduled relayer', () => {
 
   it('fails the run when a delivery fails, so the failure shows in Cloudflare', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const { wire } = wiring([burn(1)], () => Promise.reject(new Error('rpc down')));
-    await expect(relay(wire, main())).rejects.toThrow('The relayer met 5 problems');
+    const { wire } = wiring([], () => Promise.reject(new Error('rpc down')));
+    await expect(
+      relay(() => ({ ...wire(), burnReader: readerOn('ethereum-sepolia', [burn(1)]) }), main()),
+    ).rejects.toThrow('The relayer met 1 problem');
     log.mockRestore();
   });
 
   it('relays burns to the sandbox receiver as well as the main one', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const { wire } = wiring([], arrival);
-    const targets: string[] = [];
+    const sent: string[] = [];
     const record = withSandbox();
-    await relay((_env, target) => (targets.push(target.receiver.id), wire()), record);
-    expect(targets).toEqual([record.receiver.id, record.sandbox?.receiver.id]);
+    await relay(
+      (_env, target) => ({
+        ...wire(),
+        burnReader: readerOn('ethereum-sepolia', [burn(1)]),
+        receiveClient: () => ({ receive: () => (sent.push(target.receiver.id), arrival()) }),
+      }),
+      record,
+    );
+    expect(sent).toEqual([record.receiver.id, record.sandbox?.receiver.id]);
     log.mockRestore();
   });
 
