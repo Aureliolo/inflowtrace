@@ -1,0 +1,15 @@
+{
+  "sourceDomain": 6,
+  "destinationDomain": 27,
+  "mintRecipient": "0x72bd20ff2f8281801bb05b7c29179026933256fabafeb13e94efd8ddbcfcf291",
+  "destinationCaller": "0x72bd20ff2f8281801bb05b7c29179026933256fabafeb13e94efd8ddbcfcf291",
+  "amount": "1.00013",
+  "sourceDecimals": 6,
+  "hookData": "0x000000000000000000000000000000000000000000000000000000000000003847445a4c474c54474b36594250553442494855474e4e4f41375552415649523747474c5a35425046334e4c444b5a514b5645474247414450",
+  "network": "mainnet",
+  "route": {
+    "kind": "forwarder"
+  },
+  "maxFee": "0.000156",
+  "minFinalityThreshold": 1000
+}

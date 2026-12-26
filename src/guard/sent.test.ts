@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { StrKey } from '@stellar/stellar-sdk';
+import { Address, StrKey, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { parseDeployments, receiversOf } from '../deploy/record.ts';
 import { FORWARDERS } from './check.ts';
@@ -24,6 +24,16 @@ const TOPICS = [
   '0x0000000000000000000000009ef2513068b57e791e193d9bb176216ca7182fc6',
   '0x00000000000000000000000000000000000000000000000000000000000003e8',
 ];
+
+const instance = xdr.LedgerEntryData.contractData(
+  new xdr.ContractDataEntry({
+    ext: xdr.ExtensionPoint.v0(),
+    contract: new Address(FORWARDERS.testnet).toScAddress(),
+    key: xdr.ScVal.scvLedgerKeyContractInstance(),
+    durability: xdr.ContractDataDurability.persistent,
+    val: xdr.ScVal.scvBool(true),
+  }),
+).toXdr('base64');
 
 interface Sent {
   amount?: number;
@@ -54,14 +64,14 @@ function log({
   return { address: MESSENGER, topics: TOPICS, data: `0x${data.join('')}` };
 }
 
-function chain(receipt: object | null, horizon = 200, account: object = {}) {
+function chain(receipt: object | null, horizon = 200, account: object = {}, found: object[] = []) {
   const urls: string[] = [];
   const fetch = (url: string, init: RequestInit) => {
     urls.push(url);
     const rpc = init.method === 'POST';
     const status = rpc ? 200 : horizon;
     const entries = typeof init.body === 'string' && init.body.includes('getLedgerEntries');
-    const body = rpc ? { result: entries ? { entries: [], latestLedger: 1 } : receipt } : account;
+    const body = rpc ? { result: entries ? { entries: found, latestLedger: 1 } : receipt } : account;
     return Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
   };
   return { io: { fetch, sleep: () => Promise.resolve() }, urls };
@@ -100,6 +110,17 @@ describe('guard check --tx', () => {
       'This burn mints to a contract the guard does not know. Unless that contract exists and can pay the USDC out, it is stuck:',
     );
     expect(codes(out)).toEqual(['MINT_RECIPIENT_NOT_FORWARDER']);
+  });
+
+  it.each([
+    ['No contract exists there on testnet.', []],
+    ['A contract exists there on testnet.', [{ key: 'k', xdr: instance }]],
+  ])('looks an unknown recipient contract up with --live: %s', async (said, entries) => {
+    const rpc = chain({ status: '0x1', logs: [log({ recipient: OTHER })] }, 200, {}, entries);
+    const { code, out } = await check(rpc.io, '--live');
+    expect([code, codes(out)]).toEqual([1, ['MINT_RECIPIENT_NOT_FORWARDER']]);
+    expect(out).toContain(said);
+    expect(out).not.toContain('because the plan already fails');
   });
 
   it('refuses a caller that is not the receiver', async () => {
@@ -212,6 +233,7 @@ describe('guard check --tx', () => {
 
   it.each([
     [['--tx', HASH, '--chain', 'ethereum'], 'The chain must be one of'],
+    [['--tx', HASH, '--chain', 'base'], 'Mainnet burns are not read. Check the plan file instead.'],
     [['--tx', '0x12', '--chain', 'base-sepolia'], 'The transaction hash must be'],
     [['--tx', HASH], 'Usage:'],
     [['p.json', '--tx', HASH, '--chain', 'base-sepolia'], 'Usage:'],

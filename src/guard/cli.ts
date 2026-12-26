@@ -1,8 +1,9 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 import { lookupRecipient, type LiveIo } from './live.ts';
-import { formatSent, readSentBurn, sentResult } from './sent.ts';
+import { formatSent, readSentBurn, sayExists, sentResult, type SentResult } from './sent.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
@@ -15,6 +16,12 @@ function parseRoute(value: unknown): Route {
   if (route?.kind === 'forwarder' || (route?.kind === 'inflowtrace' && typeof route.receiver === 'string'))
     return route as Route;
   throw new TypeError('The route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
+}
+
+function customerId(value: unknown): bigint {
+  if (typeof value === 'number' && !Number.isSafeInteger(value))
+    throw new TypeError('An issuedCustomerIds entry cannot be read exactly as a number. Write it as a string');
+  return BigInt(value as string);
 }
 
 function parsePlan(json: string): { plan: BurnPlan; route: Route } {
@@ -47,7 +54,7 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
     hookData: hex(raw['hookData'], 'hookData'),
     network,
   };
-  if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map((id) => BigInt(id as string));
+  if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map(customerId);
   return { plan, route: parseRoute(route) };
 }
 
@@ -108,17 +115,24 @@ export async function runGuard(
     return { code: 2, out: `Cannot read the ${sent ? 'burn' : 'plan'}: ${reason}` };
   }
   const { plan, route, offline } = checked;
-  const judge = (found: CheckResult) => (sent ? sentResult(plan, route, found) : found);
+  const judge = (found: CheckResult) => (sent ? sentResult(plan, found) : found);
   let result = judge(offline);
-  if (live === true && result.ok) {
+  const unknown = sent && result.refusals.some((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER');
+  const skipped = live === true && !result.ok && !unknown;
+  if (live === true && !skipped) {
     try {
-      result = judge(checkBurn(plan, route, await lookupRecipient(plan, route, io)));
+      if (unknown) {
+        const stray: Route = { kind: 'inflowtrace', receiver: StrKey.encodeContract(Buffer.from(plan.mintRecipient)) };
+        result = sayExists(result as SentResult, await lookupRecipient(plan, stray, io));
+      } else result = judge(checkBurn(plan, route, await lookupRecipient(plan, route, io)));
     } catch (error) {
       const reason = messageOf(error).replaceAll(/\s+/g, ' ');
       return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
     }
   }
   const unread = live !== true && route.kind === 'forwarder';
-  const text = (): string => (sent ? formatSent(result, unread) : formatResult(result as CheckResult));
+  const text = (): string =>
+    (sent ? formatSent(result, unread) : formatResult(result as CheckResult)) +
+    (skipped ? '\nThe recipient was not looked up, because the plan already fails.' : '');
   return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : text() };
 }
