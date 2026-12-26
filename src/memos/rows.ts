@@ -42,7 +42,7 @@ export function ownerFrom(
   account: History = historyOf(deposits),
 ): Owner {
   const seen = [...deposits, ...(sent?.payments ?? [])].filter(
-    (d) => d.token < deposit.token && d.sender === deposit.sender,
+    (d) => d.token < deposit.token && d.sender === deposit.sender && d.hash !== deposit.hash,
   );
   const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
   return unlessNewMemos(ownerOf(historyOf(seen), cutOffAt), account);
