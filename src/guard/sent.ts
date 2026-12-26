@@ -3,7 +3,7 @@ import { formatUnits, isAddressEqual, parseEventLogs, type Log } from 'viem';
 import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
-import type { BurnPlan, CheckResult, RefusalCode, Route, Warning } from './check.ts';
+import type { BurnPlan, CheckResult, LiveFacts, RefusalCode, Route, Warning } from './check.ts';
 import { limit, netFetch } from '../memos/horizon.ts';
 import type { LiveIo } from './live.ts';
 
@@ -46,14 +46,6 @@ const OPEN_CALLER_RECEIVER =
 const NAMED_CALLER =
   "Only the address named as destinationCaller can deliver it, and that is not the receiver. If you control that address, call receive_message on Circle's MessageTransmitter from it, then sweep on the receiver. The USDC then reaches the treasury without its customer number. If nobody controls it, the USDC is stuck.";
 
-// The forwarder reads neither the first 24 bytes nor what follows the recipient, unlike the guard for a plan.
-function forwarderHook(hook: Buffer): Buffer {
-  if (hook.length < 32) return hook;
-  const out = Buffer.from(hook).fill(0, 0, 24);
-  const end = 32 + out.readUInt32BE(28);
-  return end <= out.length && out.length - end !== 8 ? out.subarray(0, end) : out;
-}
-
 export function nodesOf(name: ChainName): string[] {
   const { viemChain } = CHAINS[name];
   const { rpc, backup }: { rpc: string; backup?: string } = CHAINS[name];
@@ -81,7 +73,10 @@ export async function readSentBurn(
   receivers: readonly string[],
   io: LiveIo = {},
 ): Promise<{ plan: BurnPlan; route: Route }> {
-  if (!Object.hasOwn(CHAINS, chain)) throw new Error(`The chain must be one of ${Object.keys(CHAINS).join(', ')}.`);
+  if (!Object.hasOwn(CHAINS, chain))
+    throw new Error(
+      `The chain must be one of ${Object.keys(CHAINS).join(', ')}. Mainnet burns are not read. Check the plan file instead.`,
+    );
   if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error('The transaction hash must be 0x and 64 hex digits.');
   const name = chain as ChainName;
   const { domain, tokenMessenger } = CHAINS[name];
@@ -100,7 +95,6 @@ export async function readSentBurn(
   const route: Route = receivers.includes(recipient)
     ? { kind: 'inflowtrace', receiver: recipient }
     : { kind: 'forwarder' };
-  const hook = bytes(args.hookData);
   const plan: BurnPlan = {
     sourceDomain: domain,
     destinationDomain: args.destinationDomain,
@@ -108,7 +102,7 @@ export async function readSentBurn(
     destinationCaller: bytes(args.destinationCaller),
     amount: formatUnits(args.amount, USDC_DECIMALS),
     sourceDecimals: USDC_DECIMALS,
-    hookData: route.kind === 'forwarder' ? forwarderHook(hook) : hook,
+    hookData: bytes(args.hookData),
     network: 'testnet',
     maxFee: formatUnits(args.maxFee, USDC_DECIMALS),
     minFinalityThreshold: args.minFinalityThreshold,
@@ -117,10 +111,8 @@ export async function readSentBurn(
   return { plan, route };
 }
 
-export function sentResult(plan: BurnPlan, route: Route, { refusals, warnings }: CheckResult): SentResult {
+export function sentResult(plan: BurnPlan, { refusals, warnings }: CheckResult): SentResult {
   const anyCaller = plan.destinationCaller.every((b) => b === 0);
-  const deskless = ({ code }: Refusal): boolean =>
-    route.kind === 'forwarder' && (code === 'AMOUNT_BELOW_MINIMUM' || code === 'MAX_FEE_BELOW_MINIMUM');
   const harmless = ({ code }: Refusal): boolean =>
     DESK_ONLY.has(code) ||
     (anyCaller && (code === 'DESTINATION_CALLER_NOT_RECEIVER' || code === 'DESTINATION_CALLER_NOT_FORWARDER'));
@@ -134,7 +126,7 @@ export function sentResult(plan: BurnPlan, route: Route, { refusals, warnings }:
     const fix = code === 'CONTRACT_NOT_FOUND' ? 'Check the address on a Stellar explorer.' : REPAIRS[code];
     return { code, message, ...(fix !== undefined && { fix }) };
   };
-  const kept = refusals.filter((r) => !deskless(r)).map(reword);
+  const kept = refusals.map(reword);
   const stops = kept.filter((r) => !harmless(r));
   // The hook matters only to the forwarder, and this burn mints elsewhere.
   const elsewhere = stops.filter((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER');
@@ -147,6 +139,15 @@ export function sentResult(plan: BurnPlan, route: Route, { refusals, warnings }:
     refusals: stops.map(afterBurn),
     warnings: [...minded, ...warnings.filter((w) => w.code !== 'ISSUED_IDS_NOT_GIVEN')].map(afterBurn),
   };
+}
+
+export function sayExists(result: SentResult, found: LiveFacts | 'unread' | undefined): SentResult {
+  let said = 'The chain could not be read, so it is not known whether a contract exists there.';
+  if (found !== 'unread') {
+    const there = found?.kind === 'contract' && found.exists;
+    said = there ? 'A contract exists there on testnet.' : 'No contract exists there on testnet.';
+  }
+  return { ...result, refusals: result.refusals.map((r) => ({ ...r, message: `${r.message} ${said}` })) };
 }
 
 function headline({ ok, refusals }: SentResult): string[] {

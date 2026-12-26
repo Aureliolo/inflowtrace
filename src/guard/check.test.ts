@@ -1,6 +1,15 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
+import {
+  checkBurn,
+  checkTrustline,
+  FORWARDERS,
+  TESTNET_RECEIVERS,
+  type BurnPlan,
+  type RefusalCode,
+  type Route,
+} from './check.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { buildCustomerHook, buildHookData } from './hook.ts';
@@ -58,8 +67,11 @@ describe('the fee, finality and token of a plan', () => {
   });
 
   it('refuses a fast fee that can leave less than the minimum, also with no threshold given', () => {
-    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
-    expect(codes(good({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(goodOwn({ amount: '1', maxFee: '0.5', minFinalityThreshold: 1000 }), own)).toEqual([
+      'MAX_FEE_BELOW_MINIMUM',
+    ]);
+    expect(codes(goodOwn({ amount: '1', maxFee: '0.5' }), own)).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual([]);
   });
 
   it('accepts a fee that leaves the minimum, and any fee on a standard transfer', () => {
@@ -142,11 +154,37 @@ describe('checkBurn', () => {
     expect(codes(good({ amount: '0.000' }))).toEqual(['AMOUNT_ZERO']);
   });
 
-  it('refuses AMOUNT_BELOW_MINIMUM just under what the desk attributes, and accepts the minimum', () => {
-    expect(codes(good({ amount: '0.999999' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
-    expect(codes(good({ amount: '0.1' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
-    expect(codes(good({ amount: formatUsdc(MIN_ATTRIBUTABLE) }))).toEqual([]);
-    expect(codes(goodOwn({ amount: '0.5' }), own)).toEqual(['AMOUNT_BELOW_MINIMUM']);
+  it('refuses AMOUNT_BELOW_MINIMUM only on the inflowtrace route, where the desk is', () => {
+    expect(codes(goodOwn({ amount: '0.999999' }), own)).toEqual(['AMOUNT_BELOW_MINIMUM']);
+    expect(codes(goodOwn({ amount: formatUsdc(MIN_ATTRIBUTABLE) }), own)).toEqual([]);
+    expect(codes(good({ amount: '0.1' }))).toEqual([]);
+  });
+
+  it('warns about first bytes that are not zero and about extra bytes, which the forwarder ignores', () => {
+    const marked = new Uint8Array(buildHookData({ recipient: C }));
+    marked.set([99, 99]);
+    const tail = new Uint8Array([...buildHookData({ recipient: C }), 1, 2, 3]);
+    for (const [hookData, code] of [
+      [marked, 'HOOK_PADDING_IGNORED'],
+      [tail, 'HOOK_EXTRA_IGNORED'],
+    ] as const) {
+      const result = checkBurn(good({ hookData }), fwd);
+      expect([result.ok, result.warnings.map((w) => w.code)]).toEqual([true, [code]]);
+    }
+    expect(codes(good({ hookData: marked.subarray(0, -1) }))).toEqual(['HOOK_MALFORMED']);
+    expect(codes(good({ hookData: tail.subarray(0, 40) }))).toEqual(['HOOK_MALFORMED']);
+  });
+
+  it('warns about a source domain Circle does not list, and about more than one burn can hold', () => {
+    const listed = (over: Partial<BurnPlan>) => good({ issuedCustomerIds: [7n], ...over });
+    const warned = (over: Partial<BurnPlan>) => checkBurn(listed(over), fwd).warnings.map((w) => w.code);
+    expect(warned({ sourceDomain: 99 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    expect(warned({ sourceDomain: 8 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    expect(warned({ sourceDomain: 9 })).toEqual(['SOURCE_DOMAIN_UNKNOWN']);
+    const over = checkBurn(listed({ amount: '10000000.000001' }), fwd).warnings;
+    expect(over.map((w) => w.code)).toEqual(['AMOUNT_OVER_BURN_LIMIT']);
+    expect(over[0]?.message).toContain('This one from Base is larger');
+    expect(warned({ amount: '10000000' })).toEqual([]);
   });
 
   it('refuses AMOUNT_INVALID', () => {
@@ -200,7 +238,12 @@ describe('checkBurn', () => {
     for (const r of result.refusals) expect([r.message, r.fix].every((s) => s.length > 0)).toBe(true);
   });
 
-  it('warns about a trustline for a G recipient without refusing', () => {
+  it('refuses a plan that says the account has no trustline', () => {
+    const plan = good({ hookData: buildHookData({ recipient: G }), hasTrustline: false });
+    expect(codes(plan)).toEqual(['TRUSTLINE_MISSING']);
+  });
+
+  it('warns about an unknown trustline for a G recipient without refusing', () => {
     const plan = good({ hookData: buildHookData({ recipient: G }) });
     const result = checkBurn(plan, fwd);
     expect(result.ok).toBe(true);
@@ -391,9 +434,80 @@ describe('the wallet sentence for a wrong mintRecipient', () => {
 
 describe('checkTrustline', () => {
   it('only concerns G addresses and a missing trustline', () => {
-    expect(checkTrustline(G, false)?.code).toBe('TRUSTLINE_REQUIRED');
+    expect(checkTrustline(G, false)?.code).toBe('TRUSTLINE_MISSING');
+    expect(checkTrustline(G, undefined)?.code).toBe('TRUSTLINE_REQUIRED');
     expect(checkTrustline(G, true)).toBeUndefined();
     expect(checkTrustline(M, false)).toBeUndefined();
     expect(checkTrustline(C, undefined)).toBeUndefined();
+  });
+});
+
+describe('a testnet receiver on mainnet', () => {
+  const onMainnet = (receiver: string): RefusalCode[] => {
+    const to = StrKey.decodeContract(receiver);
+    return codes(goodOwn({ network: 'mainnet', mintRecipient: to, destinationCaller: to }), {
+      kind: 'inflowtrace',
+      receiver,
+    });
+  };
+
+  it('lists every receiver of the record', () => {
+    const found = new Set<string>();
+    JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8'), (key, value: unknown) => {
+      if (key === 'receiver') found.add((value as { id: string }).id);
+      return value;
+    });
+    expect([...TESTNET_RECEIVERS].sort()).toEqual([...found].sort());
+  });
+
+  it('is refused on mainnet as the hook recipient of the forwarder route', () => {
+    const [recipient = ''] = TESTNET_RECEIVERS;
+    const to = forwarder('mainnet');
+    const plan = good({
+      network: 'mainnet',
+      mintRecipient: to,
+      destinationCaller: to,
+      hookData: buildHookData({ recipient }),
+    });
+    expect(codes(plan)).toEqual(['RECEIVER_IS_TESTNET']);
+  });
+
+  it('is refused on mainnet and passes on testnet, and another receiver is left alone', () => {
+    for (const receiver of TESTNET_RECEIVERS) expect(onMainnet(receiver)).toEqual(['RECEIVER_IS_TESTNET']);
+    const [first = ''] = TESTNET_RECEIVERS;
+    const to = StrKey.decodeContract(first);
+    const testnet = goodOwn({ mintRecipient: to, destinationCaller: to });
+    expect(codes(testnet, { kind: 'inflowtrace', receiver: first })).toEqual([]);
+    expect(onMainnet(RECEIVER)).toEqual([]);
+  });
+});
+
+describe('inputs of the wrong type from a caller without TypeScript', () => {
+  const hex = `0x${'ab'.repeat(32)}`;
+
+  it.each([
+    ['network', 'public', /plan\.network must be 'testnet' or 'mainnet'/],
+    ['network', undefined, /plan\.network must be/],
+    ['mintRecipient', hex, /plan\.mintRecipient must be a Uint8Array/],
+    ['destinationCaller', undefined, /plan\.destinationCaller must be a Uint8Array/],
+    ['hookData', '0x000000000000002b', /plan\.hookData must be a Uint8Array/],
+    ['amount', 25, /plan\.amount must be a string/],
+    ['maxFee', 0, /plan\.maxFee must be a string/],
+    ['sourceDomain', '6', /plan\.sourceDomain must be a whole number/],
+    ['issuedCustomerIds', ['7', '43'], /plan\.issuedCustomerIds must be a list of bigint/],
+    ['hasTrustline', 'false', /plan\.hasTrustline must be true or false/],
+  ])('names the plan field %s given %j', (field, value, message) => {
+    const plan = { ...good(), [field]: value } as BurnPlan;
+    expect(() => checkBurn(plan, fwd)).toThrow(TypeError);
+    expect(() => checkBurn(plan, fwd)).toThrow(message);
+  });
+
+  it.each([
+    [{ kind: 'Forwarder' }, /route\.kind must be/],
+    [{ kind: 'inflowtrace' }, /route\.receiver must be a contract address/],
+    [{ kind: 'inflowtrace', receiver: RECEIVER.toLowerCase() }, /route\.receiver must be a contract address/],
+    [{ kind: 'inflowtrace', receiver: G }, /route\.receiver must be a contract address/],
+  ])('names the route field of %j', (route, message) => {
+    expect(() => checkBurn(goodOwn(), route as Route)).toThrow(message);
   });
 });

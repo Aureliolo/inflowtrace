@@ -1,4 +1,5 @@
 import { horizon, NETWORKS, type HorizonIo } from '../memos/horizon.ts';
+import { historyOf } from '../memos/owner.ts';
 import { checkSendBack, headingOf } from '../memos/send-back.ts';
 import {
   bodyHtml,
@@ -75,7 +76,14 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     checking = mine;
     drawPanel(token, CHECKING_HTML);
     say(CHECKING_TEXT);
-    const result = await checkSendBack(horizon(read.network, io, PACE), io, read.network, shown, deposit.hash);
+    const result = await checkSendBack(
+      horizon(read.network, io, PACE),
+      io,
+      read.network,
+      shown,
+      deposit.hash,
+      historyOf(read.deposits),
+    );
     if (mine !== latest) return;
     checking = 0;
     drawPanel(token, panelHtml(result, token, shown, read.network, io.now()));
