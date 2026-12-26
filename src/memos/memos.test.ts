@@ -205,6 +205,7 @@ describe('what the sender history can carry', () => {
 
 describe('memos lists deposits whose memo does not fit', () => {
   const sent: Sent[] = [
+    opened(ALICE),
     { memo: '399245431', amount: '0.3000000', asset: 'USDC', day: 10 },
     ...Array.from({ length: 500 }, (_, i) => ({ from: BOB, memo: String(100_000_000 + (i % 50)), day: 19 })),
     { memo: '3992454321', amount: '20.1372045', asset: 'USDC' },
@@ -235,14 +236,14 @@ describe('memos lists deposits whose memo does not fit', () => {
           usualDigits: 9,
           possibleOwner: '399245431',
           oneTypo: true,
-          transaction: 'tx501',
+          transaction: 'tx502',
         },
       ],
     });
   });
 
   it('asks the sender of a word memo it cannot name, and counts no small payment as a missing memo', async () => {
-    const words = [...sent.slice(1, -1), { from: CAROL, memo: 'kraken' }, { from: CAROL, amount: '0.3000000' }];
+    const words = [...sent.slice(2, -1), { from: CAROL, memo: 'kraken' }, { from: CAROL, amount: '0.3000000' }];
     const { out } = await runMemos([DESK], ledger(words).io);
     expect(out).toContain('memo that does not fit: "kraken" is not a number\n  no owner named: ask the sender');
     expect(out).toContain('0 deposits with no memo');

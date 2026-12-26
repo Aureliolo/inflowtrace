@@ -53,6 +53,7 @@ describe('the table of memos that are not a number', () => {
     const shown = oddMemosHtml(deposits, String, String, sentBy);
     expect(shown).toContain('<h2>Memos that do not fit</h2>');
     expect(shown).toContain('These are not, or have an unusual number of digits.');
+    expect(shown).toContain('credited these deposits. A wrong digit that keeps the length is not seen.');
     expect(shown).toContain('10 digits. Almost every number here has 9.');
     expect(shown).toContain(
       "This sender's only 9 digit number before was 399245431, one typo away. Confirm before crediting.",
@@ -61,7 +62,7 @@ describe('the table of memos that are not a number', () => {
 
   it('says when every number has the usual digits', () => {
     expect(oddMemosHtml(numbered(500), String, String)).toContain(
-      'None. Every text or ID memo read is a number with 9 digits.',
+      'None. Every text or ID memo read is a number with 9 digits. A wrong digit that keeps the length is not seen.',
     );
   });
 
