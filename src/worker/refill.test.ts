@@ -191,6 +191,21 @@ describe('the sandbox refill', () => {
     expect(d.send).not.toHaveBeenCalled();
   });
 
+  it('holds back after an approval and says why', async () => {
+    const d = deps({ justApproved: () => Promise.resolve(true) });
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('an approval was sent under 10 minutes ago');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the quiet time is over', () => Promise.resolve(false)],
+    ['the approval time cannot be read', () => Promise.reject(new Error('gate down'))],
+  ])('sends when %s', async (_name, justApproved) => {
+    const d = deps({ justApproved });
+    await refillSandbox(d, RECEIVER, FIRST_RUN);
+    expect(d.send).toHaveBeenCalledOnce();
+  });
+
   it('still sends after nine sends today, once 10 minutes have passed', async () => {
     const d = deps({ visitorBurns: burnsAgo(9, 50n) });
     await refillSandbox(d, RECEIVER, FIRST_RUN);

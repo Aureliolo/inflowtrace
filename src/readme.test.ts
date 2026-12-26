@@ -121,7 +121,7 @@ describe('README', () => {
   });
 
   it('puts the books-agree line on Home and promises no wait inside a short time', () => {
-    expect(readme).toMatch(/Open Home\. The treasury balance says the books agree/u);
+    expect(readme).toMatch(/Open Home\. The treasury balance says "Matches the balance held on Stellar\."/u);
     expect(readme).not.toMatch(/in three minutes/u);
   });
 });

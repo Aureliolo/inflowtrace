@@ -55,6 +55,21 @@ function operation(sent: Sent, index: number): Operation {
   };
 }
 
+export const answer = (body: unknown, status = 200) =>
+  Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+
+export function paymentsPage<T extends Pick<Operation, 'from' | 'to' | 'paging_token'>>(
+  ops: readonly T[],
+  id: string | undefined,
+  searchParams: URLSearchParams,
+) {
+  const cursor = searchParams.get('cursor');
+  return ops
+    .filter((op) => (op.from === id || op.to === id) && (cursor === null || BigInt(op.paging_token) < BigInt(cursor)))
+    .sort((a, b) => Number(BigInt(b.paging_token) - BigInt(a.paging_token)))
+    .slice(0, 200);
+}
+
 export function fakeWorld(changes: Partial<World> = {}) {
   const world: World = {
     sent: [DEPOSIT],
@@ -64,8 +79,6 @@ export function fakeWorld(changes: Partial<World> = {}) {
     ...changes,
   };
   const urls: string[] = [];
-  const answer = (body: unknown, status = 200) =>
-    Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
   const found = (records: Operation[]) => answer({ _embedded: { records } });
   const fetch: GetFetch = (url) => {
     urls.push(url);
@@ -82,15 +95,7 @@ export function fakeWorld(changes: Partial<World> = {}) {
       const account = world.accounts[id];
       return account ? answer(account) : answer({}, 404);
     }
-    const cursor = searchParams.get('cursor');
-    return found(
-      ops
-        .filter(
-          (op) => (op.from === id || op.to === id) && (cursor === null || BigInt(op.paging_token) < BigInt(cursor)),
-        )
-        .sort((a, b) => Number(BigInt(b.paging_token) - BigInt(a.paging_token)))
-        .slice(0, 200),
-    );
+    return found(paymentsPage(ops, id, searchParams));
   };
   const io: HorizonIo = {
     fetch,

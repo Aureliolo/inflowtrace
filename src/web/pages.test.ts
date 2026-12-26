@@ -53,7 +53,7 @@ it('offers a light, dark and system theme switch', () => {
 it('has one main landmark on the desk and on the pay page', () => {
   for (const page of ['./index.html', './pay.html']) expect(read(page)).not.toContain('<main');
   expect(read('./desk-shell.ts').match(/<main\b/g)).toHaveLength(1);
-  expect(read('./pay.ts')).not.toContain('<main');
+  for (const file of ['./pay.ts', './pay-page.ts']) expect(read(file)).not.toContain('<main');
 });
 
 it('gives a shared link a preview on both pages, with an image the build emits', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { displayAddress, isSupportedChain, isValidSender } from './address.ts';
+import { refundRefusal } from './decide.ts';
 
 describe('displayAddress', () => {
   it('prints an EVM address in EIP-55 checksum case whatever case it arrives in', () => {
@@ -31,5 +32,6 @@ describe('isSupportedChain', () => {
   });
   it('refuses a domain the burn command does not use', () => {
     for (const chain of [4, 5, 27, -1, 1.5, 'solana']) expect(isSupportedChain(chain)).toBe(false);
+    expect(refundRefusal(5, '0x9ef2513068b57e791e193d9bb176216ca7182fc6', 1_000_000n)).toContain('CCTP can refund to');
   });
 });
