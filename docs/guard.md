@@ -56,9 +56,10 @@ In a clone of the repo, after `npm ci`:
 npx inflowtrace guard check --chain ethereum-sepolia --tx 0x992d6154648ba851838d22b135e0118d62b265fabde16d44b76083f909137d5e
 ```
 
-This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` Otherwise it exits 1 with the refusal codes under one of four lines:
+This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` Otherwise it exits 1 with the refusal codes under one of five lines:
 
 - `This burn would strand the USDC:`
+- `This burn would arrive without being booked:` Its recipient is one of our receivers. Anyone can call `sweep` there to move the USDC to the treasury, where no customer is recorded.
 - `The receiver cannot deliver this burn:` The burn names another caller. Only that address can deliver it.
 - `This burn mints to a contract the guard does not know.` The USDC is stuck unless that contract exists and can pay it out.
 - `This burn cannot be delivered yet. The USDC is not lost:` With `--live`, when only the account or its trustline is at fault. Each code says what to do.
