@@ -20,7 +20,17 @@ import {
 } from './filters.ts';
 import { REFUND_SENT, SETTLED_BADGES, refundState } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, signedBy, unitOf, who } from './stray-rows.ts';
+import {
+  burnTxOf,
+  PAYOUT_LABEL,
+  RESOLUTION,
+  customerCell,
+  ownersOf,
+  reasonOf,
+  signedBy,
+  unitOf,
+  who,
+} from './stray-rows.ts';
 import { csvText, grouped, isStellarHash, isTxHash, shortId } from './shared.ts';
 import { isDelayed, type Transit, type TransitBurn } from './transit.ts';
 import type { RefundLeg } from './sandbox-model.ts';
@@ -136,7 +146,7 @@ function matchedBy(item: DeskItem & { status: 'paid' }, customers: readonly Cust
 function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow[] {
   if (item.status === 'own') return [];
   const { deposit } = item;
-  const sourceTx = deposit.chain?.cctp?.burnTx ?? item.links.find((l) => l.label.startsWith('Sent from '))?.value;
+  const sourceTx = burnTxOf(item);
   const base = {
     amount: deposit.amount,
     sender: displayAddress(deposit.sender),
@@ -190,7 +200,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
   const owner = who(settled.customerId ?? namedId(deposit), customers);
   const id = owner.customerId === undefined ? '' : ` to customer ID ${String(owner.customerId)}`;
-  const why = `Matched by hand${id} after review.`;
+  const why = `Credited${id} after review.`;
   if (settled.kind === 'credit') {
     return [
       {
@@ -372,8 +382,8 @@ export const dateOf = (time: number): string => when({ ledgerTime: time });
 export const dayOf = (time: number): string =>
   new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 export const asOfHtml = (time: number | undefined): string =>
-  time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`;
-const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
+  time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dateOf(time)} UTC</span>`;
+const IN_TRANSIT_UNKNOWN = 'Could not read payments in transit. Reload to try again.';
 
 interface Movement {
   row: PaymentRow;

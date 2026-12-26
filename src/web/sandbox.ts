@@ -27,7 +27,9 @@ import {
   isLate,
   isOpenCard,
   legWaiting,
+  loadFacts,
   loadMine,
+  saveFacts,
   saveMine,
   matchPending,
   openSandboxStrays,
@@ -84,7 +86,7 @@ function recordedRunHtml({ treasury }: WebConfig): string {
 
 function spokenOutcome(action: StrayAction, outcome: Outcome): string {
   if (outcome.ok) return `Approved. The ${action.kind === 'refund' ? 'refund is sent' : 'payment is credited'}.`;
-  if (outcome.message === RECORDED) return 'First approval recorded. A second approver must approve too.';
+  if (outcome.message === RECORDED) return 'First approval recorded. Press again as the second approver.';
   // A link in a hidden region would still take keyboard focus.
   return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
@@ -154,7 +156,7 @@ export function mountSandbox(
   sent: () => void = () => undefined,
   onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
   recovered: () => void = () => undefined,
-): (() => Promise<void>) | undefined {
+): ((auto?: boolean) => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   mountPage(app, config);
   const desk = byId('sandbox-desk');
@@ -188,7 +190,8 @@ export function mountSandbox(
   let done: StrayItem[] = [];
   let shownResolved = RESOLVED_SHOWN;
   const mine = loadMine(sessionStorage);
-  const approved = new Map<string, Approval>();
+  const facts = loadFacts(sessionStorage);
+  const { approved, paidTxs, voteTxs } = facts;
   const unansweredOnce = new Set<string>();
   let shownNextAt = 0;
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
@@ -246,12 +249,13 @@ export function mountSandbox(
     clearInterval(clocking);
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     cardHost.hidden = !current;
+    for (const [tx, approval] of approved) if (legs.get(tx)?.answer?.kind === 'received') approval.doneAt ??= now;
+    saveFacts(sessionStorage, facts);
     let below = '';
     if (current) {
       const tx = current.deposit.txHash;
       const approval = approved.get(tx);
       const leg = legs.get(tx);
-      if (approval && leg?.answer?.kind === 'received') approval.doneAt ??= now;
       const elsewhere = settledElsewhere(current);
       const finished =
         approval !== undefined &&
@@ -270,8 +274,10 @@ export function mountSandbox(
           unanswered: pinned.get(tx) === 'sent',
           approval,
           leg,
-          elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Settled in another tab') : undefined,
+          elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Already settled') : undefined,
           now,
+          paidTx: paidTxs.get(tx),
+          voteTx: voteTxs.get(tx),
         }),
         ...(offer && { next: true as const }),
       });
@@ -386,7 +392,10 @@ export function mountSandbox(
       items = read.view.items;
       const arrivals = matches.filter((m) => m.deposit !== undefined);
       for (const { payment, deposit } of arrivals) {
-        if (deposit) mine.add(deposit.txHash);
+        if (deposit) {
+          mine.add(deposit.txHash);
+          paidTxs.set(deposit.txHash, payment.txHash);
+        }
         onMine(payment, true);
       }
       if (arrivals.length > 0) saveMine(sessionStorage, mine);
@@ -443,6 +452,7 @@ export function mountSandbox(
     const outcome = sandboxOutcome(await askSettlement(shown.deployments.treasury.id, tx, action, postQuantum));
     if (!outcome.ok && outcome.message === RECORDED) {
       approved.delete(tx);
+      if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
       const approver = postQuantum
         ? { kind: 'pq' as const, id: shown.deployments.pqApprover ?? '' }
         : { kind: 'stellar' as const, id: sandboxApprover.publicKey };
@@ -578,5 +588,5 @@ export function mountSandbox(
     if (!document.hidden) watcher.again();
   });
   void showSaved().then(() => refresh());
-  return () => refresh();
+  return refresh;
 }

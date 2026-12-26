@@ -60,18 +60,24 @@ describe('the live refill RPC', () => {
   });
 });
 
+function stubRpc(answer: (method: string, params?: unknown[]) => object): void {
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const { id, method, params } = (await new Request(input, init).json()) as {
+      id: number;
+      method: string;
+      params?: unknown[];
+    };
+    return Response.json({ jsonrpc: '2.0', id, ...answer(method, params) });
+  });
+}
+
 describe('the live refill log query', () => {
   it('asks for the fast burns of its own key on the TokenMessenger over the last 7200 blocks', async () => {
     const key = `0x${'11'.repeat(32)}` as const;
     const queries: { address: string; topics: unknown[]; fromBlock: Hex; toBlock: Hex }[] = [];
-    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      const { id, method, params } = (await new Request(input, init).json()) as {
-        id: number;
-        method: string;
-        params?: unknown[];
-      };
+    stubRpc((method, params) => {
       if (method === 'eth_getLogs') queries.push(params?.[0] as (typeof queries)[number]);
-      return Response.json({ jsonrpc: '2.0', id, result: method === 'eth_blockNumber' ? toHex(100_000n) : [] });
+      return { result: method === 'eth_blockNumber' ? toHex(100_000n) : [] };
     });
     await recentBurns(
       liveRefill(
@@ -101,12 +107,7 @@ describe('the live refill approval', () => {
   it('approves 50 USDC for the TokenMessenger when the allowance is short', async () => {
     const sent: Hex[] = [];
     const hash = `0x${'ab'.repeat(32)}`;
-    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      const { id, method, params } = (await new Request(input, init).json()) as {
-        id: number;
-        method: string;
-        params?: unknown[];
-      };
+    stubRpc((method, params) => {
       if (method === 'eth_sendRawTransaction') sent.push(params?.[0] as Hex);
       const results: Record<string, unknown> = {
         eth_chainId: '0xaa36a7',
@@ -119,11 +120,7 @@ describe('the live refill approval', () => {
         eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x1', transactionHash: hash, logs: [] },
         eth_blockNumber: '0x2',
       };
-      return Response.json({
-        jsonrpc: '2.0',
-        id,
-        ...(method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } }),
-      });
+      return method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } };
     });
     const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n });
     if (!plan.ok) throw new Error('plan refused');

@@ -42,7 +42,7 @@ Of 185 deposits we traced that reached Binance without a nine-digit memo, at lea
 
 1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit waits for ID 443, which was never issued. The desk ranks Alice Ltd first: its ID 43 is one typo away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link. One press settles it, since 1.35 is under the 1.50 USDC limit. Our server signs with a testnet key. Alice Ltd and its invoices are demo data.
    - None waiting? Press "Send test payment", then "Send payment". It arrives in about 1 to 2 minutes.
-   - For two approvers, first turn on "Send 2.00 USDC, which needs two approvers", then press "Approve credit" twice. The second signature is post-quantum.
+   - For two approvers, turn on "Send 2.00 USDC, which needs two approvers", press "Approve credit", then "Approve as second approver" (post-quantum).
 2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
 

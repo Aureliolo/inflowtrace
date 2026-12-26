@@ -86,7 +86,7 @@ function read(view: DecisionView, ui: DecisionUi = { picked: defaultPick(view), 
 
 type Row = [string, DecisionView, DecisionUi | undefined, string, string | undefined, string | undefined, boolean];
 
-const checked = 'Checked. 1.35 USDC is booked to Alice Ltd. Cannot be undone.';
+const checked = 'Checked. 1.35 USDC will be credited to Alice Ltd. Cannot be undone.';
 const pickOne = 'Pick one. It is checked before anything is sent.';
 
 const STATES: Row[] = [
@@ -197,7 +197,7 @@ const STATES: Row[] = [
     '1 of 2, you are the second',
     { ...strong, approvals: { ...approvals, second: 'you' } },
     undefined,
-    'Checked. If you approve, 1.35 USDC is booked to Alice Ltd. Cannot be undone.',
+    'Checked. If you approve, 1.35 USDC will be credited to Alice Ltd. Cannot be undone.',
     ALICE,
     'Approve credit',
     false,
@@ -224,7 +224,7 @@ const STATES: Row[] = [
     'a second approver needed',
     { ...strong, needsSecond: true },
     undefined,
-    'Checked. 1.35 USDC is booked to Alice Ltd. A second approver must agree.',
+    'Checked. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -233,7 +233,7 @@ const STATES: Row[] = [
     'a second approver needed by the post-quantum key alone',
     { ...strong, needsSecond: false, pqNeedsSecond: true, pqSwitch: true },
     { picked: ALICE, check: OK, postQuantum: true },
-    'Checked with the Stellar test key. 1.35 USDC is booked to Alice Ltd. A second approver must agree.',
+    'Checked with the Stellar test key. 1.35 USDC will be credited to Alice Ltd. A second approver must agree.',
     ALICE,
     'Approve credit',
     false,
@@ -251,7 +251,7 @@ const STATES: Row[] = [
     'another customer picked',
     strong,
     { picked: 'credit:7', check: OK },
-    'Checked. 1.35 USDC is booked to Bob GmbH. Cannot be undone.',
+    'Checked. 1.35 USDC will be credited to Bob GmbH. Cannot be undone.',
     'credit:7',
     'Approve credit',
     false,
@@ -269,7 +269,7 @@ const STATES: Row[] = [
     'out of funds',
     { ...strong, noFunds: true },
     { picked: ALICE },
-    'Test mode cannot sign right now. It is off until the operator restores it.',
+    'Test mode cannot settle anything right now. Please try again later.',
     ALICE,
     'Approve credit',
     true,
@@ -340,7 +340,7 @@ describe('the decision card', () => {
     const unsent = read({ ...strong, progress: { choice, by, at, state: 'sending' } }, {});
     expect(unsent.html).toContain('Sending refund');
     const done = read({ ...strong, progress: { ...sent, state: 'resolved', choice: approvals.choice } }, {});
-    expect(text(done.html)).toContain('Matched by hand to Alice Ltd, Customer 43');
+    expect(text(done.html)).toContain('Credited to Alice Ltd, Customer 43');
   });
 
   it('names the finished step Confirmed and never says it took 0 s', () => {
@@ -350,11 +350,59 @@ describe('the decision card', () => {
     expect(text(done.html)).not.toContain('Confirming');
   });
 
+  it('tells a visitor who plays both approvers that the second press is theirs', () => {
+    const both: DecisionView = { ...strong, bothYours: true, needsSecond: true };
+    expect(read(both).status).toContain('Two approvers must agree. In Test mode you press for both.');
+    for (const [second, key] of [
+      ['postQuantum', 'the post-quantum key'],
+      ['stellar', 'the Stellar test key'],
+    ] as const) {
+      const got = read({ ...both, approvals: { ...approvals, second, tx: 'e'.repeat(64) } });
+      expect(text(got.html)).toContain(`Your turn again: press as the second approver, with ${key}`);
+      expect(got.button).toBe('Approve as second approver');
+      const flipped = read(
+        { ...both, approvals: { ...approvals, second } },
+        { picked: defaultPick({ ...both, approvals }), check: OK, postQuantum: true },
+      );
+      expect(flipped.status).not.toContain('Checked with the Stellar test key');
+      expect(got.html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${'e'.repeat(64)}"`);
+    }
+  });
+
+  it('says a settled ID was never issued and who was credited', () => {
+    const progress = { ...sent, state: 'arrived', choice: approvals.choice } as const;
+    const got = text(read({ ...strong, progress }, {}).html);
+    expect(got).toContain('Customer ID 443 was never issued. Credited to Alice Ltd.');
+    expect(got).not.toContain('does not exist');
+    expect(text(read({ ...strong, progress: { ...sent, state: 'arrived' } }, {}).html)).toContain(
+      'Customer ID 443 was never issued. From',
+    );
+  });
+
+  it('explains an exact amount above the rounded one', () => {
+    const back = 'This includes what was left of the bridge fee. A refund sends back all of it.';
+    expect(text(read({ ...strong, leftover: true }).html)).toContain(back);
+    expect(text(read(strong).html)).not.toContain(back);
+    expect(text(read({ ...strong, leftover: true, noRefund: 'x' }).html)).not.toContain('A refund sends back');
+  });
+
+  it('keeps the link to the source payment the page sent', () => {
+    const item = stray({ hookCustomerId: 443n });
+    const view = decisionView(item, {
+      customers: config.customers,
+      treasury: config.treasury,
+      issued: ['43'],
+      paidTx: '0xpaid',
+    });
+    expect(view.sent?.url).toMatch(/\/tx\/0xpaid$/);
+  });
+
   it('writes the two approval lines and locks the switch', () => {
     const view: DecisionView = { ...strong, pqSwitch: true, approvals: { ...approvals, second: 'postQuantum' } };
     const { html } = read(view);
-    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC The post-quantum key is the second approver');
+    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC Your turn again');
     expect(html).toContain('role="switch" data-f="pq" aria-describedby="dc-pqh" checked disabled');
+    expect(text(html)).toContain('A newer kind of key, built to resist quantum computers.');
   });
 
   it('offers a refund as text when nobody is a likely owner', () => {
@@ -414,16 +462,19 @@ describe('the decision card', () => {
     expect(evidenceTicks(owner, '443', true)).toEqual([
       'The sending wallet signed a claim for this customer',
       'Paid 5 times before',
-      'ID 443 is one digit away from 43',
+      'ID 443 is one typo away from 43',
     ]);
     expect(evidenceTicks(alice, '443', false)[1]).toBe('Amount fits invoice INV-4302 (1.35 USDC)');
+    expect(evidenceTicks({ ...alice, kinds: ['nearMemo'] }, '443', false)).toEqual([
+      "The memo is one typo away from this customer's",
+    ]);
     expect(claimLine('wrong-signer')).toBe('This claim was not signed by the sending wallet.');
     expect(lateText(NOW - 86_400, NOW)).toBeUndefined();
     expect(lateText(NOW - 90_000, NOW)).toBe('Late, 1 day');
     expect(lateText(NOW - 7 * 86_400, NOW)).toBe('Late, 7 days');
     expect(refusalCode('The treasury refused: the arrival was already settled.')).toBe('3');
     expect(refusalText('refund', '12', '')).toBe('The treasury refuses this refund: this key is not an approver.');
-    expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know.');
+    expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know. Reload the page and try again.');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42, usually 1 to 5 minutes');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 370 }, NOW)).toBe('Taking longer than usual, 6:10');
   });

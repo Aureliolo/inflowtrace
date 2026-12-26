@@ -124,7 +124,7 @@ export const BAD_ID = 'Use a whole number, such as 443.';
 export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
   if (customerId === undefined) return BAD_ID;
   if (stray) return NO_SUCH_CUSTOMER;
-  return empty ? `Left empty, it uses customer ID ${String(customerId)} and lands paid.` : `Lands paid for ${name}.`;
+  return empty ? `Left empty, it goes to customer ID ${String(customerId)}.` : `Will be credited to ${name}.`;
 }
 
 export const testLeft = (left?: number): string =>
@@ -148,17 +148,14 @@ export const CHECKING = 'Checking whether a payment can be sent now.';
 const TRY_AGAIN = ' <button class="btn" type="button">Try again</button>';
 
 const withWaiting = (why: string, hasOpen: boolean): string =>
-  hasOpen
-    ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.</span>`
-    : why;
+  hasOpen ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>.</span>` : why;
 
 export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string =>
   !refused || (refused.status === 409 && !stray)
     ? ''
     : withWaiting(`<span class="bad">${escapeHtml(refused.error)}</span>`, hasOpen);
 
-export const STILL_CHECKING =
-  'Still waiting for the test payment service to read the test wallet and the last payments.';
+export const STILL_CHECKING = 'Still checking. This can take half a minute.';
 
 function checking(waited: number): string {
   if (waited < 4) return `<span>${CHECKING}</span>`;
@@ -179,8 +176,11 @@ export function sendNote(
 }
 
 export function testCountdown(seconds: number): string {
-  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  return `You can send in ${hours > 0 ? `${String(hours)} h ${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`}.`;
+  if (seconds < 60) return 'You can send in under a minute.';
+  const minutes = Math.ceil(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = `${String(minutes % 60)} min`;
+  return `You can send in about ${hours > 0 ? `${String(hours)} h ${rest}` : rest}.`;
 }
 
 export const TEST_CUSTOMER = '443';
@@ -220,7 +220,7 @@ export function testPaymentHtml(result: TestPaymentResult): string {
     );
   const lands =
     result.outcome === 'paid'
-      ? `It lands paid for customer ${escapeHtml(result.customerId)}.`
+      ? `It will be credited to customer ${escapeHtml(result.customerId)}.`
       : 'It lands in Test mode unmatched.';
   return (
     `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" ` +

@@ -61,7 +61,7 @@ describe('the card on Unmatched', () => {
     expect(checkable(view, defaultPick(view))).toBe(false);
     expect(button(view)).toContain('aria-disabled="true"');
     expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain(
-      'The treasury that holds this deposit accepts only the key GOTHER.',
+      'This deposit needs the account GOTHER. Switch to it in Varial, then press the wallet button at the top.',
     );
   });
 
@@ -74,6 +74,12 @@ describe('the card on Unmatched', () => {
     const html = decisionCard(unmatchedView(done, { ...facts, progress }), {}, NOW);
     expect(html).toContain(SETTLED_BADGES[label]);
     expect(html).not.toContain(SETTLED_BADGES.Refunded);
+  });
+
+  it('says who a release was credited to', () => {
+    const done = stray({}, { kind: 'release', txHash: 'b'.repeat(64), customerId: '43' });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    expect(progress?.said).toContain(', credited to ');
   });
 
   it('runs no check for a visitor with no wallet', () => {

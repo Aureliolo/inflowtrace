@@ -25,7 +25,7 @@ const HOUR = 3600;
 const DAY = 86_400;
 const UNIT = 10_000_000;
 const FRESH_WITHIN = DAY;
-const CLEARS = `Usually clears in ${String(DELAYED_AFTER / 60)} min.`;
+const CLEARS = `Most take under ${String(DELAYED_AFTER / 60)} min. Check yours in Find a deposit.`;
 const SOURCE = 'https://github.com/Aureliolo/inflowtrace';
 
 export interface Mine {
@@ -413,7 +413,7 @@ const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined,
   const gap = books - chain;
   if (unread)
     return `<div class="kpi-c recon">This page can no longer read some older payments. Stellar holds ${usdc(gap < 0n ? -gap : gap)} ${gap < 0n ? 'more' : 'less'} than it shows.</div>`;
-  return `<div class="kpi-c recon bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
+  return `<div class="kpi-c recon bad">Our records show ${usdc(books)}, Stellar holds ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
 
 export function introHtml(sandboxed: boolean): string {
@@ -423,7 +423,7 @@ export function introHtml(sandboxed: boolean): string {
   return (
     `<section class="panel intro" aria-label="What Inflowtrace does"><div>` +
     `<h2>A customer typed 443 instead of 43. Whose money is it?</h2>` +
-    `<p class="muted">It happens elsewhere too: a mainnet payment to an exchange with one memo digit too many ` +
+    `<p class="muted">It happens with real money too: a payment to an exchange with one digit too many in its customer number ` +
     `<a href="https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28" target="_blank" rel="noreferrer noopener">came back 35 hours later</a>. ` +
     `Inflowtrace suggests a credit only on strong evidence. ` +
     `Unmatched money in the main treasury waits for a person’s approval. The figures belong to a demo business.</p></div>` +

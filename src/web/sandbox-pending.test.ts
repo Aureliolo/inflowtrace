@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   isLate,
+  loadFacts,
   loadMine,
   loadPending,
   matchPending,
   pendingHtml,
   pollWhile,
+  saveFacts,
   saveMine,
   savePending,
   stillPending,
@@ -53,6 +55,30 @@ describe('the pending test payment', () => {
     expect(loadMine(storage)).toEqual(new Set(['arrived']));
   });
 
+  it('keeps the facts of a sent refund over a reload, a few at most, and ignores what it cannot read', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    };
+    const hash = 'ab'.repeat(32);
+    const approval = { choice: { kind: 'refund' as const }, at: 1, postQuantum: true, tx: hash, doneAt: 2 };
+    const facts = {
+      paidTxs: new Map([['one', `0x${hash}`]]),
+      voteTxs: new Map([['one', hash]]),
+      approved: new Map([['one', approval]]),
+    };
+    saveFacts(storage, facts);
+    expect(loadFacts(storage)).toEqual(facts);
+    saveFacts(storage, { ...facts, voteTxs: new Map(Array.from({ length: 30 }, (_, i) => [String(i), hash])) });
+    expect(loadFacts(storage).voteTxs.size).toBe(10);
+    const empty = { paidTxs: new Map(), voteTxs: new Map(), approved: new Map() };
+    for (const unreadable of ['{', '{}', '[null,7]', '[{"deposit":"one","paid":"<a>","vote":1,"tx":"x","at":1}]']) {
+      store.set('inflowtrace.test-facts', unreadable);
+      expect(loadFacts(storage)).toEqual(empty);
+    }
+  });
+
   it('names the customer like the desk, never from the payment', () => {
     expect(pendingHtml(sent, sent.sentAt, [{ id: 7n, name: 'Bob' }] as never)).toContain(
       '<div class="muted">Customer 7</div>',
@@ -60,6 +86,7 @@ describe('the pending test payment', () => {
     expect(pendingHtml({ ...sent, customerId: '888' }, sent.sentAt)).toContain(
       '<div class="muted">Unknown customer ID 888</div>',
     );
+    expect(pendingHtml(sent, sent.sentAt)).toContain('It will be credited to ');
     expect(pendingHtml(sent, sent.sentAt)).not.toContain('from the payment');
     expect(pendingHtml(sent, sent.sentAt)).toContain('1.00<small>USDC');
     expect(pendingHtml({ ...sent, amount: '1.35' }, sent.sentAt)).toContain('1.35<small>USDC');

@@ -54,6 +54,8 @@ describe('connectButton', () => {
     );
     expect(html).toContain('Can approve');
     expect(html).toContain('GAAA…WXYZ');
+    expect(html).toContain('title="Press to read your Varial account again. Nothing is sent without your signature."');
+    expect(html).not.toContain('Connect Varial');
     expect(connectButton(undefined, false)).toContain('Connect wallet');
     expect(connectButton(undefined, false)).toMatch(/>Connect wallet<\/button>$/);
   });
@@ -87,7 +89,7 @@ describe('connectApprover', () => {
     const wallet = await connectApprover(fake(outsiderKey), listed, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey(), listedAs: 'Other approver' });
     expect(walletLine(wallet)).toBe(
-      `This treasury does not accept the listed key ${outsiderKey.publicKey()}, Other approver, so this desk only reads.`,
+      `This treasury does not accept Other approver, ${outsiderKey.publicKey()}. Switch account in Varial, then connect again.`,
     );
   });
 
@@ -114,7 +116,7 @@ describe('connectApprover', () => {
   it('keeps an account that is not a listed approver read-only', async () => {
     const wallet = await connectApprover(fake(outsiderKey), approvers, Networks.TESTNET);
     expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey() });
-    expect(walletLine(wallet)).toContain('is not a listed approver. This desk only reads.');
+    expect(walletLine(wallet)).toContain('is not a listed approver. You can look but not approve.');
   });
 
   it('says so when there is no Freighter, whether it reports so or throws', async () => {
@@ -124,7 +126,7 @@ describe('connectApprover', () => {
       const wallet = await connectApprover(freighter, approvers, Networks.TESTNET, [approverKey.publicKey()]);
       expect(wallet).toEqual({ status: 'missing' });
       expect(walletLine(wallet)).toContain(
-        'Varial (formerly Freighter) was not found in this browser. This desk only reads.',
+        'Varial (formerly Freighter) was not found in this browser. You can look but not approve.',
       );
       expect(walletLine(wallet)).not.toContain('command line');
       expect(walletHtml(wallet, true)).toMatch(
@@ -134,10 +136,12 @@ describe('connectApprover', () => {
     }
   });
 
-  it('escapes the reason Freighter gives and links the sandbox only when it is missing', () => {
+  it('escapes the reason Freighter gives and links the sandbox for every wallet that cannot approve', () => {
     const refused = { status: 'refused', reason: '<b>no</b>' } as const;
     expect(walletHtml(refused, true)).toContain('&lt;b&gt;no&lt;/b&gt;');
-    expect(walletHtml(refused, true)).not.toContain('Test mode');
+    expect(walletHtml(refused, true)).toContain('Test mode');
+    expect(walletHtml({ status: 'outsider', address: 'GOTHER' }, true)).toContain('Test mode');
+    expect(walletHtml(refused, false)).not.toContain('Test mode');
   });
 
   it('keeps the desk read-only when the user refuses access', async () => {

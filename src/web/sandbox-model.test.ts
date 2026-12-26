@@ -197,6 +197,14 @@ describe('the sandbox cards after a settlement', () => {
     expect(isExample(paid(15_000_000n), '15000000')).toBe(true);
   });
 
+  it('marks a test payment that left part of the bridge fee over', () => {
+    const facts = { config, items: [], issued: ['43'], treasury: config.treasury };
+    const view = (sender: string, amount: bigint) => testView(stray({ sender, amount }), facts);
+    expect(view(sandboxSender.address, 13_500_270n)).toMatchObject({ bothYours: true, leftover: true });
+    expect(view(sandboxSender.address, 13_500_000n).leftover).toBeUndefined();
+    expect(view(`0x${'1'.repeat(40)}`, 13_500_270n).leftover).toBeUndefined();
+  });
+
   it('says which key needs a second approver', () => {
     const limited = { ...config.deployments, approverLimit: '30000000', pqApproverLimit: '15000000' };
     const facts = { items: [], issued: [], treasury: config.treasury };
@@ -509,7 +517,9 @@ describe('the sandbox desk', () => {
       message: SANDBOX_DISABLED,
     });
     expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
-    expect(SANDBOX_DISABLED).toContain('It is off until the operator restores it.');
+    expect(SANDBOX_DISABLED).toContain(
+      'Test mode cannot settle anything right now. The other pages still work. Please try again later.',
+    );
   });
 
   it('keeps the text of another rejection', async () => {
@@ -547,10 +557,10 @@ describe('the arrival of a test payment', () => {
     expect(fresh).toEqual([tx('f')]);
   });
 
-  it('says it arrived and is held for review, with the reason, when the deposit is a stray', () => {
+  it('says it arrived and is unmatched, with the reason, when the deposit is a stray', () => {
     const item = landed(999n, 'f');
     const { html } = arrivedHtml(matchPending([strayPayment], [item.deposit]), [item], config.treasury);
-    expect(html).toMatch(/Arrived\. Held for review: 1\.00 USDC\. /);
+    expect(html).toMatch(/Arrived\. Unmatched: 1\.00 USDC\. /);
     expect(html).toContain('class="res warn"');
     expect(html).not.toContain('res ok');
   });
@@ -560,7 +570,7 @@ describe('the arrival of a test payment', () => {
     const matches = matchPending([strayPayment], [item.deposit]);
     const { html, said } = arrivedHtml(matches, [item], config.treasury, [], new Map(), tx('f'));
     expect(html).toBe('');
-    expect(said).toMatch(/^Arrived\. Held for review: 1\.00 USDC\. /);
+    expect(said).toMatch(/^Arrived\. Unmatched: 1\.00 USDC\. /);
   });
 
   it('drops the held banner once the deposit it names is settled', () => {
@@ -573,7 +583,7 @@ describe('the arrival of a test payment', () => {
     expect(arrivedHtml(matches, [settled], config.treasury).html).toBe('');
     expect(arrivedHtml(matches, [item], config.treasury, [], new Map([[tx('f'), 'settled']])).html).toBe('');
     expect(arrivedHtml(matches, [item], config.treasury, [], new Map([[tx('f'), 'failed']])).html).toContain(
-      'Held for review',
+      'Unmatched:',
     );
   });
 

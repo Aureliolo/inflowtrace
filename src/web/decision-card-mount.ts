@@ -233,12 +233,6 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
 
   host.addEventListener('keydown', (event) => {
     if (!view) return;
-    const menu = event.key === 'Escape' ? host.querySelector<HTMLDetailsElement>('.menu-pop[open]') : null;
-    if (menu) {
-      menu.open = false;
-      focus('more');
-      return;
-    }
     if ((event.target as HTMLElement).dataset['f'] !== 'q') return;
     const state = stateOf(view);
     const { hits } = searchCustomers(view.customers, state.query ?? '');

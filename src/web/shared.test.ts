@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, focusHeading, initCopy, redraw, rpcFetch, untilDrawn } from './shared.ts';
+import { copyHtml, debounce, focusHeading, initCopy, initMenus, redraw, rpcFetch, untilDrawn } from './shared.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
@@ -119,6 +119,35 @@ describe('initCopy', () => {
     box.textContent = 'Payment received.';
     vi.advanceTimersByTime(1500);
     expect(box.textContent).toBe('Payment received.');
+  });
+});
+
+describe('initMenus', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('closes an open More menu on a press elsewhere or Escape, not on a press inside', () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const inside = {};
+    const summary = { focus: vi.fn() };
+    const menu = { open: true, contains: (node: unknown) => node === inside, querySelector: () => summary };
+    vi.stubGlobal('document', {
+      activeElement: inside,
+      querySelectorAll: () => [menu],
+      addEventListener: (type: string, listen: (event: unknown) => void) => listeners.set(type, listen),
+    });
+    initMenus();
+    listeners.get('click')?.({ target: inside });
+    expect(menu.open).toBe(true);
+    listeners.get('click')?.({ target: {} });
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    listeners.get('keydown')?.({ key: 'a' });
+    expect(menu.open).toBe(true);
+    listeners.get('keydown')?.({ key: 'Escape' });
+    expect(menu.open).toBe(false);
+    expect(summary.focus).toHaveBeenCalledOnce();
   });
 });
 
@@ -294,21 +323,17 @@ describe('redraw', () => {
     expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
   });
 
-  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', (name) => {
+  const keepsItsControl = (name: string): void => {
     const at = (value: string): string => `<button type="button" ${name}="${value}"></button>`;
     draw(at('old'));
     by(name, 'old')?.focus();
     draw(at('new') + at('old'));
     expect(page.activeElement?.getAttribute(name)).toBe('old');
-  });
+  };
 
-  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', (name) => {
-    const at = (tx: string): string => `<button type="button" ${name}="${tx}"></button>`;
-    draw(at('old'));
-    by(name, 'old')?.focus();
-    draw(at('new') + at('old'));
-    expect(page.activeElement?.getAttribute(name)).toBe('old');
-  });
+  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', keepsItsControl);
+
+  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', keepsItsControl);
 
   it('puts the focus on the next heading, and keeps it there over a redraw', () => {
     const html = '<section aria-label="Inflow"><h2></h2></section>';

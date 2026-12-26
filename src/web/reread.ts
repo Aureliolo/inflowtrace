@@ -65,10 +65,11 @@ export async function rereadTurn(reads: Reads): Promise<Turn | undefined> {
   };
 }
 
-export function backoff(): { skips: () => boolean; ran: (worked: boolean) => void } {
+export function backoff(): { skips: () => boolean; waiting: () => boolean; ran: (worked: boolean) => void } {
   let failures = 0;
   let skip = 0;
   return {
+    waiting: () => skip > 0,
     skips: () => {
       if (skip === 0) return false;
       skip -= 1;

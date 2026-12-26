@@ -108,9 +108,9 @@ describe('unmatched status and reason', () => {
       table([
         stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43', ...settled }),
       ]).replace(/<[^>]*>/g, '');
-    expect(text({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd, Customer 43)`);
+    expect(text({ to })).toContain(`to ${shortId(to)} (credited to Alice Ltd, Customer 43)`);
     expect(text({})).not.toContain('to Alice Ltd');
-    expect(text({})).not.toContain('booked for');
+    expect(text({})).not.toContain('credited to');
   });
 
   it('leaves the customer out of a result when the deposit names none', () => {
@@ -119,7 +119,7 @@ describe('unmatched status and reason', () => {
     const html = table([credited, released]);
     const text = html.replace(/<[^>]*>/g, '');
     expect(text).toContain(`to ${shortId(deployments.deployer)}`);
-    expect(text).not.toMatch(/to None|to Not recorded|booked for/);
+    expect(text).not.toMatch(/to None|to Not recorded|credited to/);
   });
 
   it('calls a released deposit Released here as on every other page', () => {

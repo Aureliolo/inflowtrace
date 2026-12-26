@@ -495,7 +495,7 @@ function start(customerId: string, amount: string): void {
           missing: false,
           account,
           ...(contract && {
-            warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.`,
+            warning: `${account} is a contract wallet. A refund would go back to it and may be stuck. Pay from an ordinary wallet if you can.`,
           }),
         };
         void loadBalance(account);
