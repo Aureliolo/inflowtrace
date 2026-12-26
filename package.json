@@ -87,6 +87,10 @@
     "./guard": {
       "types": "./dist/guard/index.d.ts",
       "default": "./dist/guard/index.js"
+    },
+    "./memos": {
+      "types": "./dist/memos/index.d.ts",
+      "default": "./dist/memos/index.js"
     }
   }
 }

@@ -14,7 +14,7 @@ const factory = {
 const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
 const factoryAbi = parseAbi(['function sweep(uint64 customerId) returns (uint256 amount)']);
 
-function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable = true) {
+function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable = true, fails = '') {
   const calls: { to: string; data: Hex }[] = [];
   const sent: Hex[] = [];
   const transport = custom({
@@ -32,6 +32,7 @@ function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n, readable =
           ? { eth_getTransactionReceipt: receiptOf(HASH, status) }
           : { eth_getTransactionByHash: { hash: HASH } }),
       };
+      if (method === fails) return Promise.reject(new Error('timed out'));
       return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
     },
   });
@@ -76,6 +77,21 @@ describe('evmSweeps', () => {
 
   it('says the sweep may have been sent when its receipt cannot be read', async () => {
     await expect(sweeps(fakeChain(0n, '0x1', 10n ** 18n, false)).sweep(43n)).rejects.toBeInstanceOf(BurnSentError);
+  });
+
+  it('says the sweep may have been sent when the answer to the send is lost', async () => {
+    const chain = fakeChain(0n, '0x1', 10n ** 18n, true, 'eth_sendRawTransaction');
+    await expect(sweeps(chain).sweep(43n)).rejects.toBeInstanceOf(BurnSentError);
+  });
+
+  it('does not say the sweep may have been sent when it fails before the send', async () => {
+    const chain = fakeChain(0n, '0x1', 10n ** 18n, true, 'eth_estimateGas');
+    const failed = await sweeps(chain)
+      .sweep(43n)
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(BurnSentError);
+    expect(chain.sent).toEqual([]);
   });
 
   it('throws when the sweep is mined as a failure', async () => {
