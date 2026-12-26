@@ -99,6 +99,26 @@ export const copyHtml = (
   `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
   `</button>`;
 
+export function initMenus(): void {
+  const close = (pressed?: EventTarget | null): void => {
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu-pop[open]')) {
+      if (pressed && menu.contains(pressed as Node)) continue;
+      menu.open = false;
+      if (pressed === undefined && menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+    }
+  };
+  document.addEventListener(
+    'click',
+    ({ target }) => {
+      close(target);
+    },
+    true,
+  );
+  document.addEventListener('keydown', ({ key }) => {
+    if (key === 'Escape') close();
+  });
+}
+
 export function debounce(run: () => void, ms: number): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return () => {

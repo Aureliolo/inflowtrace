@@ -350,10 +350,52 @@ describe('the decision card', () => {
     expect(text(done.html)).not.toContain('Confirming');
   });
 
+  it('tells a visitor who plays both approvers that the second press is theirs', () => {
+    const both: DecisionView = { ...strong, bothYours: true, needsSecond: true };
+    expect(read(both).status).toContain('Two approvers must agree. In Test mode you press for both.');
+    for (const [second, key] of [
+      ['postQuantum', 'the post-quantum key'],
+      ['stellar', 'the Stellar test key'],
+    ] as const) {
+      const got = read({ ...both, approvals: { ...approvals, second, tx: 'e'.repeat(64) } });
+      expect(text(got.html)).toContain(`Your turn again: press as the second approver, with ${key}`);
+      expect(got.button).toBe('Approve as second approver');
+      expect(got.html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${'e'.repeat(64)}"`);
+    }
+  });
+
+  it('says a settled ID was never issued and who was credited', () => {
+    const progress = { ...sent, state: 'arrived', choice: approvals.choice } as const;
+    const got = text(read({ ...strong, progress }, {}).html);
+    expect(got).toContain('Customer ID 443 was never issued. Credited to Alice Ltd.');
+    expect(got).not.toContain('does not exist');
+    expect(text(read({ ...strong, progress: { ...sent, state: 'arrived' } }, {}).html)).toContain(
+      'Customer ID 443 was never issued. From',
+    );
+  });
+
+  it('explains an exact amount above the rounded one', () => {
+    const back = 'This includes what was left of the bridge fee. A refund sends back all of it.';
+    expect(text(read({ ...strong, leftover: true }).html)).toContain(back);
+    expect(text(read(strong).html)).not.toContain(back);
+    expect(text(read({ ...strong, leftover: true, noRefund: 'x' }).html)).not.toContain('A refund sends back');
+  });
+
+  it('keeps the link to the source payment the page sent', () => {
+    const item = stray({ hookCustomerId: 443n });
+    const view = decisionView(item, {
+      customers: config.customers,
+      treasury: config.treasury,
+      issued: ['43'],
+      paidTx: '0xpaid',
+    });
+    expect(view.sent?.url).toMatch(/\/tx\/0xpaid$/);
+  });
+
   it('writes the two approval lines and locks the switch', () => {
     const view: DecisionView = { ...strong, pqSwitch: true, approvals: { ...approvals, second: 'postQuantum' } };
     const { html } = read(view);
-    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC The post-quantum key is the second approver');
+    expect(text(html)).toContain('approved this credit, 24 Dec, 08:50 UTC Your turn again');
     expect(html).toContain('role="switch" data-f="pq" aria-describedby="dc-pqh" checked disabled');
     expect(text(html)).toContain('A newer kind of key, built to resist quantum computers.');
   });

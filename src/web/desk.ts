@@ -13,7 +13,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
-import { approvedBefore, holdsVote, ruleOf, withApproval } from './approvals.ts';
+import { approvedBefore, holdsVote, ruleOf, withApproval, withVoteTx } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
@@ -106,6 +106,7 @@ import {
   control,
   focusHeading,
   initCopy,
+  initMenus,
   initExpand,
   initTheme,
   redraw,
@@ -154,6 +155,7 @@ let openCard: ReturnType<typeof mountDecisionCard> | undefined;
 const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mountDecisionCard> }>();
 const opened = new Set<string>();
 const flights = new Map<string, Flight>();
+const voteTxs = new Map<string, string>();
 const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
 const failures = new Map<string, string>();
 const claims = new Map<string, ClaimRead>();
@@ -189,6 +191,7 @@ const { deployments } = config;
 byId('app').innerHTML = deskShell(VIEWS, sandboxed);
 initTheme();
 initCopy();
+initMenus();
 initExpand();
 mountPayLink(config, () => rows);
 
@@ -358,7 +361,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
   const leg = watcher.legs.get(tx);
   if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
   const { paid, done } = groupDesk(desk.items);
-  return unmatchedView(item, {
+  const shownView = unmatchedView(item, {
     treasury: desk.treasury,
     customers: config.customers,
     issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
@@ -375,6 +378,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
     rule: ruleOf(item.deposit, config.deployments),
     approvers,
   });
+  return withVoteTx(shownView, voteTxs.get(tx));
 }
 
 const hooks: DecisionHooks = {
@@ -733,6 +737,7 @@ async function approve(action: StrayAction): Promise<void> {
     else if (flight) flight.doneAt = now();
   } else if (outcome.message === RECORDED) {
     flights.delete(tx);
+    if (outcome.signed) voteTxs.set(tx, outcome.signed.hash);
     const approver = { kind: 'stellar' as const, id: signer };
     current &&= {
       ...current,
@@ -1120,7 +1125,7 @@ const openTestCard = (): boolean => {
   return slot?.hidden === false && slot.dataset['over'] !== 'true';
 };
 const idle = idleClock(window);
-window.setInterval(() => {
+const rereadNow = (idleMs: number): void => {
   const state = {
     hidden: document.hidden,
     view,
@@ -1128,12 +1133,18 @@ window.setInterval(() => {
     card: openTestCard(),
     dialog: document.querySelector('dialog[open]') !== null,
     reading: reading > 0,
-    idleMs: idle(),
+    idleMs,
   };
   if (!rereadDue(state)) return;
   if (view === 'sandbox') void sandboxRefresh?.();
   else if (!waits.skips()) void reread();
+};
+window.setInterval(() => {
+  rereadNow(idle());
 }, REREAD_MS);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) rereadNow(0);
+});
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });

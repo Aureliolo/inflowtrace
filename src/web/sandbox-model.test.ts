@@ -197,6 +197,14 @@ describe('the sandbox cards after a settlement', () => {
     expect(isExample(paid(15_000_000n), '15000000')).toBe(true);
   });
 
+  it('marks a test payment that left part of the bridge fee over', () => {
+    const facts = { config, items: [], issued: ['43'], treasury: config.treasury };
+    const view = (sender: string, amount: bigint) => testView(stray({ sender, amount }), facts);
+    expect(view(sandboxSender.address, 13_500_270n)).toMatchObject({ bothYours: true, leftover: true });
+    expect(view(sandboxSender.address, 13_500_000n).leftover).toBeUndefined();
+    expect(view(`0x${'1'.repeat(40)}`, 13_500_270n).leftover).toBeUndefined();
+  });
+
   it('says which key needs a second approver', () => {
     const limited = { ...config.deployments, approverLimit: '30000000', pqApproverLimit: '15000000' };
     const facts = { items: [], issued: [], treasury: config.treasury };

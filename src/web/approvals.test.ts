@@ -49,7 +49,7 @@ describe('the two-approver rule on Test mode', () => {
   it('settles 1.35 USDC with one press and asks a second approver for 2.00', () => {
     expect(words(testCard(deposit(13_500_000n)))).toContain('Cannot be undone.');
     const large = words(testCard(deposit(20_000_000n)));
-    expect(large).toContain('A second approver must agree.');
+    expect(large).toContain('Two approvers must agree. In Test mode you press for both.');
     expect(large).not.toContain('Cannot be undone.');
   });
 
@@ -96,7 +96,7 @@ describe('the two-approver rule on Test mode', () => {
     ]);
     const view = testCard({ ...held, deposit: read ?? held.deposit });
     expect(view.approvals).toBeUndefined();
-    expect(words(view)).toContain('A second approver must agree.');
+    expect(words(view)).toContain('Two approvers must agree. In Test mode you press for both.');
   });
 });
 

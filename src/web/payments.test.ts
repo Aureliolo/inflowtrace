@@ -925,7 +925,7 @@ describe('payments table', () => {
   it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
     const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
     expect(html).toContain('Could not read payments in transit. Reload to try again.');
-    expect(html).toContain('<span class="asof">As of 15 Dec</span>');
+    expect(html).toContain('<span class="asof">As of 15 Dec, 11:26 UTC</span>');
     expect(html).not.toContain('Nothing in transit');
   });
 

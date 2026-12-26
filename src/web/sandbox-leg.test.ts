@@ -145,6 +145,23 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('sepolia.etherscan.io/token/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238?a=0x');
   });
 
+  it('opens the arrival from the History row and says when the page saw it', () => {
+    const answered: RefundLeg = { ...leg, answer: { kind: 'received', tx: receive } };
+    const item = done(answered);
+    const { txHash } = item.deposit;
+    const html = historyHtml([item], {
+      treasury: config.treasury,
+      legs: new Map([[txHash, answered]]),
+      approved: new Map([
+        [txHash, { choice: { kind: 'refund' }, at: leg.sentAt, postQuantum: false, tx: burn, doneAt: leg.sentAt + 60 }],
+      ]),
+      expanded: new Set([txHash]),
+    });
+    expect(html).toMatch(new RegExp(`sepolia\\.etherscan\\.io/tx/${receive}"[^>]*>View</a>`));
+    expect(html).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
+    expect(html).toContain(`Seen here at ${new Date((leg.sentAt + 60) * 1000).toISOString().slice(11, 16)} UTC.`);
+  });
+
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });

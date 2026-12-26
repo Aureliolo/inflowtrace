@@ -161,7 +161,7 @@ describe('customers list', () => {
   it('dates the totals when they come from saved data', () => {
     expect(html).not.toContain('As of');
     expect(customersHtml(config.deployments, config.customers, rows, 1_797_333_998)).toContain(
-      '<span class="asof">As of 15 Dec</span>',
+      '<span class="asof">As of 15 Dec, 11:26 UTC</span>',
     );
   });
 

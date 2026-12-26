@@ -14,6 +14,9 @@ import { csvText, shortId } from './shared.ts';
 import type { PastDeposit } from '../recovery/rank.ts';
 import { isOwnAccount } from '../recovery/own-keys.ts';
 
+export const burnTxOf = ({ deposit, links }: DeskItem): string | undefined =>
+  deposit.chain?.cctp?.burnTx ?? links.find((l) => l.label.startsWith('Sent from '))?.value;
+
 export function lateText(time: number, now: number): string | undefined {
   const days = Math.floor((now - time) / 86_400);
   return now - time > 86_400 ? `Late, ${String(days)} ${days === 1 ? 'day' : 'days'}` : undefined;

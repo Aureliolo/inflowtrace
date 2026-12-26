@@ -97,6 +97,7 @@ export function mountTestPayment(
     const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
     const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
     if (send.dataset['label'] !== label) send.innerHTML = send.dataset['label'] = label;
+    byId('test-payment-cancel').textContent = sending ? 'Close' : 'Cancel';
     send.disabled =
       toSettle === undefined &&
       (sending || held || Date.now() < restUntil || availability === undefined || id === undefined || refusal !== '');

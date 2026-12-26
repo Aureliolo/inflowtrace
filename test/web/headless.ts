@@ -607,7 +607,7 @@ try {
   );
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk
-    .locator('#test-payment-wait', { hasText: 'You can send in 0 min' })
+    .locator('#test-payment-wait', { hasText: 'You can send in under a minute' })
     .waitFor({ timeout: 5000 })
     .catch(() => {
       problems.push('desk: a refused test payment does not show its wait before the press.');
