@@ -53,6 +53,18 @@ describe('treasury page', () => {
     expect(once).toContain('<dt>Current contract</dt><dd><a class="ext"');
   });
 
+  it('keeps the amount of an older contract that holds the whole balance', () => {
+    const treasury = { ...config.deployments.treasury, id: 'COLDER' };
+    const deployments = { ...config.deployments, history: [{ ...config.deployments, treasury }] };
+    const [current] = treasuriesOf(config.deployments);
+    const read = [
+      { treasury: current?.treasury ?? '', balance: 0n },
+      { treasury: treasury.id, balance: 30_000_000n },
+    ];
+    const both = treasuryList(deployments, config.treasury, rows, undefined, read);
+    expect(both).toContain('<dt>Previous contract</dt><dd><span title="3.00">3.00</span> USDC');
+  });
+
   it('puts the balance card across both columns, over the two tables', () => {
     expect(html).toContain('<div class="tre"><div class="card">');
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(

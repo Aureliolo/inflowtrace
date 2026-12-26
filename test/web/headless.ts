@@ -851,6 +851,14 @@ const walletButton = async (run: Run): Promise<void> => {
     problems.push('desk: Unmatched offers the wallet on the card and again in the header.');
   if ((await install.getAttribute('href')) !== 'https://varialwallet.com')
     problems.push('desk: Install wallet does not link to Varial.');
+  await desk.locator('#top-search').fill('zzzz-no-match');
+  await desk
+    .locator('.top #connect')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: a search with no match leaves no way to connect a wallet.');
+    });
+  await desk.locator('#top-search').fill('');
   const before = await Promise.all([box('.top .search'), box('.top')]);
   await desk.evaluate(() => {
     document
@@ -1208,8 +1216,10 @@ const headerWhileWalletLoads = async (run: Run): Promise<void> => {
     );
     return JSON.stringify([wallet?.width, send?.x]);
   };
+  await steady.locator('[data-t="done"]').click();
+  await steady.locator('.top #connect').waitFor({ timeout: 30_000 });
   const early = await headerAt();
-  await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
   if (early !== (await headerAt()))
     problems.push('desk: the header Send test payment or wallet button moves while Varial is detected.');
   await steady.close();

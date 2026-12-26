@@ -601,12 +601,12 @@ nav.menu {
   order: 2;
 }
 
-body:has([data-tab='open']:not([hidden]) [data-a='connect']) #wal {
+body:has([data-tab='open']:not([hidden]) .split:not([hidden]) :is([data-a='connect'], [data-wallet-wait])) #wal {
   display: none;
 }
 
 @media (width <= 860px) {
-  body:has([data-tab='open']:not([hidden]) .split[data-m='list']) #wal {
+  body:has([data-tab='open']:not([hidden]) .split:not([hidden])[data-m='list']) #wal {
     display: contents;
   }
 }

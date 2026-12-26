@@ -668,7 +668,8 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
           `${icon('copy')}Copy link for the second approver</button>`;
   if (view.wallet?.kind === 'none') {
     const attrs = 'type="button" class="btn primary main-act" data-f="main"';
-    if (view.wallet.looking) return `<button ${attrs} aria-disabled="true">${spinIcon}Looking for a wallet</button>`;
+    if (view.wallet.looking)
+      return `<button ${attrs} aria-disabled="true" data-wallet-wait>${spinIcon}Looking for a wallet</button>`;
     const get = view.wallet.missing ? installWallet() : '';
     return `${get}<button ${attrs} data-a="connect">Connect to approve</button>`;
   }
