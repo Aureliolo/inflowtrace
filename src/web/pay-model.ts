@@ -7,7 +7,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, exactIfRounded, formatRounded } from '../recovery/format.ts';
-import { closes, covers, unrecorded } from '../recovery/rank.ts';
+import { closes, covers, exactInvoice, unrecorded } from '../recovery/rank.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import type { Invoice } from '../recovery/types.ts';
@@ -57,25 +57,29 @@ export function parsePayLink(search: string, pageHost: string): PayLink {
   };
 }
 
-export function withInvoiceAmount(link: PayLink, { customers }: WebConfig): PayLink {
-  if (link.amount !== undefined) return link;
-  const customer = customers.find((c) => String(c.id) === link.customerId);
-  const invoice = customer?.openInvoices.find((i) => i.reference === link.invoice);
+export function withInvoiceAmount(link: PayLink, config: WebConfig): PayLink {
+  const { customerId = '' } = link;
+  if (link.amount !== undefined || !WHOLE_ID.test(customerId)) return link;
+  const invoice = invoicesOf(config, customerId).find((i) => i.reference === link.invoice);
   return invoice ? { ...link, amount: fromStellarUnits(invoice.amount) } : link;
 }
 
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 const MAX_USDC = 10_000_000n;
+const REFERENCE_SHOWN = 40;
 
-export function billed({ customers }: WebConfig, customerId: string, units: bigint, reference?: string): Invoice[] {
-  const owed = customers.find((c) => c.id === BigInt(customerId))?.openInvoices.filter((i) => i.amount === units) ?? [];
+export const invoicesOf = ({ customers }: WebConfig, customerId: string): readonly Invoice[] =>
+  customers.find((c) => c.id === BigInt(customerId))?.openInvoices ?? [];
+
+export function billed(config: WebConfig, customerId: string, units: bigint, reference?: string): Invoice[] {
+  const owed = invoicesOf(config, customerId).filter((i) => i.amount === units);
   const named = owed.find((i) => i.reference === reference);
   return named ? [named] : owed.filter((i) => !i.recurring);
 }
 
 export function linkProblem(
-  { customerId, amount }: PayLink,
+  { customerId, amount, invoice }: PayLink,
   config: WebConfig,
   subject = 'The amount in the link',
 ): string | undefined {
@@ -84,6 +88,10 @@ export function linkProblem(
   if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return 'The customer ID in the link is too long.';
   if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)))
     return 'No customer has the ID in the link.';
+  const named = invoice === undefined ? [] : invoicesOf(config, customerId).filter((i) => i.reference === invoice);
+  const asked = invoice ?? '';
+  const reference = asked.length > REFERENCE_SHOWN ? `${asked.slice(0, REFERENCE_SHOWN)}...` : asked;
+  if (invoice !== undefined && named.length === 0) return `This customer has no invoice ${reference}.`;
   if (amount === undefined) return 'The link has no amount.';
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
   if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
@@ -93,6 +101,9 @@ export function linkProblem(
     return `${subject} is above the ${MAX_USDC.toLocaleString('en-US')} USDC limit.`;
   if (toStellarUnits(amount) < config.treasury.minAmount)
     return `${subject} is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
+  const [first] = named;
+  if (first && !named.some((i) => i.amount === toStellarUnits(amount)))
+    return `This link asks ${exactText(toStellarUnits(amount))} USDC, but invoice ${reference} is ${exactText(first.amount)} USDC. Ask ${MERCHANT_NAME} for a new link.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
   return plans.some((plan) => plan.ok) ? undefined : 'No network can take this payment.';
 }
@@ -218,10 +229,10 @@ export interface Observed {
 }
 
 export type Progress =
-  | { stage: 'waiting'; earlier?: bigint }
+  | { stage: 'waiting'; earlier?: bigint; elsewhere?: Invoice }
   | { stage: 'sent'; sent: bigint }
   | { stage: 'received' | 'delayed'; received: bigint }
-  | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true }
+  | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true; elsewhere?: Invoice }
   | {
       stage: 'credited' | 'overpaid';
       received: bigint;
@@ -290,6 +301,7 @@ export interface Session {
   base: bigint;
   baseNetwork?: NetworkId;
   sent?: Sent | undefined;
+  after?: number;
 }
 
 export interface Sent {
@@ -358,6 +370,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       held?: unknown;
       base?: unknown;
       baseNetwork?: unknown;
+      after?: unknown;
       sent?: {
         tx?: unknown;
         network?: unknown;
@@ -393,7 +406,10 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
           }
         : undefined;
     if (sent && sent.at > now) return undefined;
-    if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent))
+    if (
+      now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS ||
+      (typeof raw.ledger !== 'number' && typeof raw.after !== 'number' && !sent)
+    )
       return undefined;
     if (
       typeof raw.held !== 'string' ||
@@ -411,6 +427,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       ...(isNetwork(raw.network) && { network: raw.network }),
       ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }),
       ...(sent && { sent }),
+      ...(typeof raw.after === 'number' && { after: raw.after }),
     };
   } catch {
     return undefined;
@@ -457,6 +474,36 @@ export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId
   const least = network === 'stellar' || minimum > MIN_SWEEP * BURN_TO_STELLAR ? minimum : MIN_SWEEP * BURN_TO_STELLAR;
   return remaining > least ? remaining : least;
 };
+
+export function ofThisLink(
+  arrivals: readonly Arrival[],
+  requested: bigint,
+  minimum: bigint,
+  network: NetworkId,
+  open: readonly Invoice[],
+): { mine: Arrival[]; elsewhere: Invoice | undefined; gone: bigint; held: (units: bigint) => bigint } {
+  const mine: Arrival[] = [];
+  let elsewhere: Invoice | undefined;
+  let counted = 0n;
+  let gone = 0n;
+  const otherInvoice = (paid: Pick<Arrival, 'amount' | 'fee'>): Invoice | undefined => {
+    const rest = counted > 0n && counted < requested ? restToPay(requested - counted, minimum, network) : requested;
+    const asked = [requested, rest].some((units) => paid.amount === units || paid.amount + (paid.fee ?? 0n) === units);
+    return asked ? undefined : exactInvoice(open, paid);
+  };
+  for (const arrival of arrivals) {
+    const other = otherInvoice(arrival);
+    const sent = arrival.amount + (arrival.fee ?? 0n);
+    if (other) {
+      elsewhere = other;
+      gone += sent;
+    } else {
+      mine.push(arrival);
+      counted += sent;
+    }
+  }
+  return { mine, elsewhere, gone, held: (units) => (units > 0n && !otherInvoice({ amount: units }) ? units : 0n) };
+}
 
 export interface Headline {
   tone: 'ok' | 'warn' | 'info';
@@ -513,12 +560,12 @@ export function headline(
             tone: 'info',
             icon: 'clock',
             title: 'Payment sent',
-            sub: `${partText(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
+            sub: `${partText(progress.received)} of ${partText(requested)} USDC has arrived so far. The rest is on its way.`,
           }
         : {
             tone: 'warn',
             icon: 'alert',
-            title: `${partText(progress.received)} of ${formatRounded(requested)} USDC arrived`,
+            title: `${partText(progress.received)} of ${partText(requested)} USDC arrived`,
             sub: `Pay ${partText(progress.remaining)} USDC more.`,
           };
     case 'delayed':
