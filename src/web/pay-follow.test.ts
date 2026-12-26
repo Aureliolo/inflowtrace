@@ -48,7 +48,6 @@ describe('readsOf', () => {
     );
     vi.stubGlobal('fetch', fetchFn);
     await expect(readsOf(config, 7n).deposits(600)).resolves.toEqual([]);
-    vi.unstubAllGlobals();
   });
 });
 
@@ -68,7 +67,6 @@ describe('readsOf on a source chain', () => {
         : { result: method === 'eth_getTransactionReceipt' ? { status: '0x1' } : '0x6' },
     );
     const report = await readsOf(config, 7n).source({ ...sent, network }, 0);
-    vi.unstubAllGlobals();
     return { report, hosts };
   };
 
@@ -109,7 +107,6 @@ describe('readsOf when a send looks missing', () => {
       return { result: results[method] };
     });
     const { state } = await readsOf(config, 7n).source(sent, 0);
-    vi.unstubAllGlobals();
     return { state, asked: hosts.length };
   };
 

@@ -173,7 +173,6 @@ describe('tryAttack', () => {
     });
     expect(slot.innerHTML).toContain('could not run');
     expect(page.activeElement).toBe(moved ? elsewhere : button);
-    vi.unstubAllGlobals();
   });
 
   it('does not call another error a refusal', async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import {
   legMemory,
   legWaiting,
@@ -33,6 +33,10 @@ const panel = (l: RefundLeg, now = l.sentAt + 60): string => {
 const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('the refund legs on a settled sandbox card', () => {
   it('shows the Stellar burn and the receive once the route answers', async () => {
@@ -213,10 +217,10 @@ describe('the refund watcher', () => {
     });
     return { calls, watcher };
   }
-  const settle = () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  const settle = () => vi.advanceTimersByTimeAsync(200);
 
   it('starts on track, asks the route for the burn, records the answer, redraws and stops', async () => {
     const { calls, watcher } = build(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }));

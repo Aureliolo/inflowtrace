@@ -1,6 +1,6 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Account, Keypair, Networks, scValToNative, type xdr, type Transaction } from '@stellar/stellar-sdk';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
@@ -80,7 +80,9 @@ describe('the post-quantum approval', () => {
 
   it('names the sandbox key by the SHA-256 of its 1312 bytes', () => {
     expect(Buffer.from(sandboxPqKey.publicKey, 'hex')).toHaveLength(1312);
-    expect(pqKeyId(sandboxPqKey.publicKey)).toMatch(/^[0-9a-f]{64}$/);
+    expect(pqKeyId(sandboxPqKey.publicKey)).toBe(
+      createHash('sha256').update(Buffer.from(sandboxPqKey.publicKey, 'hex')).digest('hex'),
+    );
     expect(Object.keys(sandboxPqKey).sort()).toEqual(['note', 'publicKey']);
   });
 
@@ -106,7 +108,7 @@ describe('the post-quantum approval', () => {
     ).toBe(true);
   });
 
-  it('reports the hash of a credit before it is sent', async () => {
+  it('passes the signed hash of a credit on', async () => {
     const { settler } = setup();
     const hashes: string[] = [];
     await settler.settleCredit(0, NONCE, 43n, (h) => hashes.push(h));
