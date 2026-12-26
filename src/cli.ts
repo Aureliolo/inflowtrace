@@ -230,7 +230,9 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
     run: async (args, io) => {
       const { runRefund, REFUND_USAGE } = await import('./refund/refund.ts');
-      return withDeployments(args, REFUND_USAGE, (rest, path) => runRefund(rest, io, io.live(path)));
+      return withDeployments(args, REFUND_USAGE, (rest, path) =>
+        runRefund(rest, { ...io, demoRecord: root('test/fixtures/demo/refunds.json') }, io.live(path)),
+      );
     },
   },
   'receive-refund': {
