@@ -328,7 +328,8 @@ export function unsignedOf(
 }
 
 export const headingOf = (result: SendBack): string => {
-  if (result.ok) return 'No sign against a refund';
+  if (result.ok)
+    return result.after === undefined ? 'No sign against a refund' : 'The sender used a memo after this deposit';
   return result.code === 'already' ? 'Sent back' : 'Do not refund yet';
 };
 
@@ -337,7 +338,10 @@ export function passLines(
   network: Network,
   possibleFrom = STEADY_FROM,
 ): string[] {
+  const credit = (memo: string, when: string): string =>
+    `The sender used memo ${printable(JSON.stringify(memo))} ${when}. Crediting that customer may be the better step. Ask first.`;
   const lines = [
+    ...(after === undefined ? [] : [credit(after, 'after this deposit, maybe for a new order')]),
     `The sender's account exists and can receive ${deposit.asset}. It does not ask for a memo.`,
     'directory' in network
       ? 'StellarExpert does not list it.'
@@ -345,11 +349,8 @@ export function passLines(
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset} and no account has paid it the same amount or up to 1 ${deposit.asset} less, apart from any payment whose return memo names another transaction.`,
     'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
   ];
-  const credit = (memo: string, when: string): string =>
-    `The sender used memo ${printable(JSON.stringify(memo))} ${when}. Crediting that customer may be the better step. Ask first.`;
   if (owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom))
     lines.push(credit(owner.owner ?? '', 'before'));
-  if (after !== undefined) lines.push(credit(after, 'after this deposit, maybe for a new order'));
   return lines;
 }
 

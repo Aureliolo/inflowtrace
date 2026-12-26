@@ -252,6 +252,47 @@ describe('checking a refund on the page', () => {
   });
 });
 
+describe('what is open after a press', () => {
+  it('keeps the past case on first load and opens the first row of another account', async () => {
+    const { byId, answer, click, shows } = mount();
+    await shows('Done. 0 deposits read');
+    expect(byId('memo-body').innerHTML).toContain('data-memo-row="case" aria-current="true"');
+    answer.records = [{ ...unmemoed(), to: EXAMPLES[1][1] }];
+    click('memoExample', EXAMPLES[1][1]);
+    await shows('Done. 1 deposit read');
+    expect(byId('memo-body').innerHTML).toContain('data-memo-row="1" aria-current="true"');
+    expect(byId('memo-body').innerHTML.indexOf('data-memo-row="case"')).toBeLessThan(
+      byId('memo-body').innerHTML.indexOf('data-memo-row="1"'),
+    );
+  });
+
+  it('selects nothing for another account with no rows of its own', async () => {
+    const { byId, click, shows } = mount();
+    await shows('Done. 0 deposits read');
+    click('memoExample', EXAMPLES[1][1]);
+    await shows('Done. 0 deposits read');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(byId('memo-body').innerHTML).toContain('data-memo-row="case"');
+    expect(byId('memo-body').innerHTML).not.toContain('aria-current');
+    click('memoRow', 'case');
+    expect(byId('memo-body').innerHTML).toContain('data-memo-row="case" aria-current="true"');
+  });
+
+  it('marks the address field and says what is wrong beside it', async () => {
+    const { byId, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    submit('hello');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(byId('memo-account').getAttribute('aria-invalid')).toBe('true');
+    expect(byId('memo-bad').innerHTML).toContain('An account address starts with G.');
+    expect(byId('memo-body').innerHTML).not.toContain('aria-current');
+    submit(POOLED);
+    await shows('Done. 0 deposits read');
+    expect(byId('memo-account').getAttribute('aria-invalid')).toBe('false');
+    expect(byId('memo-bad').innerHTML).toBe('');
+  });
+});
+
 describe('drawing the page again', () => {
   it.each<[string, Record<string, string>]>([
     ['a Retry button', { 'data-memo-retry': '' }],
