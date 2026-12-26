@@ -459,6 +459,18 @@ describe('a testnet receiver on mainnet', () => {
     expect([...TESTNET_RECEIVERS].sort()).toEqual([...found].sort());
   });
 
+  it('is refused on mainnet as the hook recipient of the forwarder route', () => {
+    const [recipient = ''] = TESTNET_RECEIVERS;
+    const to = forwarder('mainnet');
+    const plan = good({
+      network: 'mainnet',
+      mintRecipient: to,
+      destinationCaller: to,
+      hookData: buildHookData({ recipient }),
+    });
+    expect(codes(plan)).toEqual(['RECEIVER_IS_TESTNET']);
+  });
+
   it('is refused on mainnet and passes on testnet, and another receiver is left alone', () => {
     for (const receiver of TESTNET_RECEIVERS) expect(onMainnet(receiver)).toEqual(['RECEIVER_IS_TESTNET']);
     const [first = ''] = TESTNET_RECEIVERS;

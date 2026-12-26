@@ -552,6 +552,14 @@ function checkHook(plan: BurnPlan): {
       fix: 'Set the hook recipient to the receiver contract or the destination account.',
     });
   }
+  if (plan.network === 'mainnet' && TESTNET_RECEIVERS.includes(recipient)) {
+    refusals.push({
+      code: 'RECEIVER_IS_TESTNET',
+      message:
+        'The hook recipient is the Inflowtrace receiver on testnet. There is none on mainnet, so the USDC would strand.',
+      fix: 'On mainnet, use a G or M address or a contract you deployed there.',
+    });
+  }
   if (recipient === usdcContract(plan.network)) {
     refusals.push({
       code: 'HOOK_RECIPIENT_IS_USDC',
