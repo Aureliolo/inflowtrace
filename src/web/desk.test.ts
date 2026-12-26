@@ -20,6 +20,8 @@ interface Desk {
   again: Mock<() => void>;
   test: Mock<() => Promise<void>>;
   mine: unknown;
+  settled: boolean;
+  live: boolean;
 }
 
 const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
@@ -39,6 +41,8 @@ const desk = vi.hoisted((): Desk => ({
   again: vi.fn(),
   test: vi.fn(() => Promise.resolve()),
   mine: undefined,
+  settled: false,
+  live: false,
 }));
 
 vi.mock('../../data/deployments.json?raw', async () => {
@@ -96,7 +100,15 @@ vi.mock('./desk-model.ts', async (original) => {
   const { stray } = await import('./testing.ts');
   const read = (config: Parameters<typeof real.snapshotDesk>[1]) => {
     const { deposit } = stray({ destination: config.deployments.treasury.id, amount: 20_000_000n });
-    return real.snapshotDesk([{ ...deposit, decisions: desk.decisions as never }], config);
+    const first = { ...deposit, decisions: desk.decisions as never };
+    if (!desk.live) return real.snapshotDesk([first], config);
+    const settled = { kind: 'credit' as const, txHash: 'd'.repeat(64), customerId: '43' };
+    const chain = first.chain && { ...first.chain, ...(desk.settled && { settled }) };
+    const second = { ...deposit, txHash: 'c'.repeat(64), ledgerTime: deposit.ledgerTime + 300 };
+    return real.snapshotDesk([{ ...first, ...(chain && { chain }) }, second], config).then((view) => {
+      delete view.recordedOnly;
+      return view;
+    });
   };
   return {
     ...real,
@@ -293,6 +305,48 @@ describe('approving on the main desk above the approver limit', () => {
     });
     expect(view().progress).toBeUndefined();
     expect(view().approvals?.second).toBe('you');
+  });
+});
+
+describe('a deposit that someone else settles while it is open', () => {
+  afterEach(() => {
+    desk.settled = false;
+    desk.live = false;
+  });
+
+  it.each([
+    ['a later read', () => undefined],
+    [
+      'a refused press',
+      () => {
+        desk.answer = () =>
+          Promise.resolve({ outcome: { ok: false, kind: 'failed', message: 'Error(Contract, #3)' }, declined: false });
+        hooks().approve({ kind: 'refund' }, false);
+      },
+    ],
+  ])('stays on the card after %s', async (_name, act) => {
+    vi.resetModules();
+    desk.live = true;
+    desk.decisions = [];
+    desk.views = [];
+    desk.hooks = undefined;
+    await open();
+    await vi.waitFor(() => {
+      expect(view().id).toBe('a'.repeat(64));
+    });
+    hooks().connect();
+    await vi.waitFor(() => {
+      expect(view().wallet).toBeUndefined();
+    });
+    expect(view().twinApart).toBe(300);
+    desk.settled = true;
+    act();
+    hooks().lookAgain();
+    await vi.waitFor(() => {
+      expect(view().stayed).toBe(true);
+    });
+    expect(view().id).toBe('a'.repeat(64));
+    expect(view().progress?.state).toBe('resolved');
   });
 });
 

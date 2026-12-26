@@ -25,13 +25,13 @@ class Result extends FakeElement {
   }
 }
 
-function open() {
+function open(typed: string = EXAMPLE_TX) {
   const byId = elementsById(() => new Fake());
   const result = new Result();
   const page = { body: new Fake(), activeElement: new Fake() };
   const button = new Fake();
   byId('claim').holds('button', button);
-  vi.stubGlobal('location', { search: `?tx=${EXAMPLE_TX}` });
+  vi.stubGlobal('location', { search: `?tx=${encodeURIComponent(typed)}` });
   vi.stubGlobal('localStorage', fakeStorage());
   vi.stubGlobal('window', {});
   vi.stubGlobal(
@@ -109,6 +109,12 @@ describe('what the Find a deposit page says and focuses', () => {
     expect(travelling.result.innerHTML).toContain('Check again');
     const arrived = await shows({ state: { kind: 'arrived' }, transfer });
     expect(arrived.said.textContent).toBe('Arrived on Stellar');
+  });
+
+  it('looks up the hash in a pasted explorer link', async () => {
+    reader.lookUp.mockResolvedValue({ state: { kind: 'not-found' } });
+    await open(`https://sepolia.basescan.org/tx/${EXAMPLE_TX}`).loaded;
+    expect(reader.lookUp).toHaveBeenCalledWith(expect.anything(), expect.anything(), EXAMPLE_TX, expect.anything());
   });
 
   it('speaks a transfer it did not find', async () => {

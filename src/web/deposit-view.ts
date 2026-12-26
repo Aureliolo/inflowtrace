@@ -47,8 +47,18 @@ const heldId = (badId: bigint | null | undefined): string => {
     : `The payment names customer ID ${String(badId)}, which this treasury never issued. `;
 };
 const REVIEW = 'A person at the business reviews it, and nothing is lost.';
+const REPLACED =
+  'This Test mode treasury has been replaced, so these pages cannot settle the payment. ' +
+  'The test USDC stays in the old contract, where only its approvers can send it back, directly on chain.';
 
-function headline(state: State): [Tone, IconName, string, string] {
+const paidIntoOf = ({ transfer, into }: Found) => (transfer ? (transfer.target ?? transfer.unbooked) : into);
+
+const isReplaced = (found: Found): boolean => {
+  const paidInto = paidIntoOf(found);
+  return paidInto?.kind === 'test' && paidInto.past === true;
+};
+
+function headline(state: State, replaced: boolean): [Tone, IconName, string, string] {
   switch (state.kind) {
     case 'not-found':
       return [
@@ -127,9 +137,30 @@ function headline(state: State): [Tone, IconName, string, string] {
     case 'credited':
       return ['ok', 'check', `Credited to customer ID ${escapeHtml(state.customerId)}`, 'Nothing more to do.'];
     case 'held':
-      return ['warn', 'alert', 'Held for review', heldId(state.badId) + REVIEW];
+      return replaced
+        ? ['warn', 'alert', 'Held on a replaced treasury', heldId(state.badId) + REPLACED]
+        : ['warn', 'alert', 'Held for review', heldId(state.badId) + REVIEW];
     case 'by-hand':
-      return ['ok', 'user', 'Matched by hand', 'A person at the business matched this payment.'];
+      return [
+        'ok',
+        'user',
+        `Credited to customer ID ${escapeHtml(state.customerId)}`,
+        'Matched by hand. A person at the business approved this credit.',
+      ];
+    case 'minted':
+      return state.of === undefined
+        ? [
+            'info',
+            'info',
+            'This transaction brought USDC to a wallet',
+            'It is not a payment to this business. Paste the hash of your payment.',
+          ]
+        : [
+            'ok',
+            'back',
+            'This is a refund',
+            `It sent back the USDC of deposit ${shortId(state.of)}. This transaction is not a payment.`,
+          ];
     case 'paid-out':
       return ['ok', 'check', 'Paid out', 'The business paid this money out of its treasury.'];
     case 'refunded':
@@ -180,14 +211,14 @@ function outcome(found: Found, from: ChainName): string {
     }
     case 'by-hand':
       return done(
-        'Matched by hand',
+        `Matched by hand to customer ID ${escapeHtml(state.customerId)}`,
         settled?.creditTx === undefined ? settled?.at : settled.creditAt,
         settled?.creditTx ?? settled?.txHash,
       );
     case 'paid-out':
       return done('Paid out', settled?.at, state.tx);
     case 'held':
-      return step('warn', 'Held for review');
+      return step('warn', isReplaced(found) ? 'Held' : 'Held for review');
     case 'refunded': {
       const { refund } = state;
       const label = `Refund received on ${CHAINS[refund?.chain ?? from].label}`;
@@ -237,7 +268,7 @@ export function stepsHtml(found: Found): string {
 }
 
 function details(found: Found): string {
-  const { state, transfer, deposit, burnAt, payment, into } = found;
+  const { state, transfer, deposit, burnAt, payment } = found;
   const own = payment
     ? (payment.amount === undefined ? '' : row('Your amount', `${formatUsdc(payment.amount)} USDC`)) +
       row('Your transaction', txLink(CHAINS[payment.chain].explorer, payment.tx))
@@ -256,7 +287,8 @@ function details(found: Found): string {
   const amount = paid !== undefined && !deposit ? undefined : (deposit?.amount ?? transfer?.amount);
   const named = deposit?.hookCustomerId ?? transfer?.customerId;
   const stellar = deposit?.txHash ?? transfer?.arrivedTx;
-  const paidInto = transfer ? (transfer.target ?? transfer.unbooked) : into;
+  const paidInto = paidIntoOf(found);
+  const unread = transfer && !transfer.complete;
   const steps = stepsHtml(found);
   return (
     steps +
@@ -264,7 +296,7 @@ function details(found: Found): string {
     (amount === undefined ? '' : row(payment ? 'Amount moved on' : 'Amount', `${formatUsdc(amount)} USDC`)) +
     network +
     own +
-    row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
+    row('Customer ID on the payment', named === undefined ? (unread ? 'Cannot be read yet' : 'None') : String(named)) +
     (steps === ''
       ? row(payment ? 'Moved on' : 'Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime)))
       : '') +
@@ -337,13 +369,17 @@ const SWEPT =
 const MORE =
   '<p class="muted">This transaction holds more than one payment to this business. This page shows only one of them.</p>';
 
+const refundedLink = (of: string): string =>
+  `<div class="acts"><a class="btn" href="deposit.html?tx=${escapeHtml(of)}">See that deposit</a></div>`;
+
 export function resultHtml(found: Found): string {
   const { kind } = found.state;
   const more = found.payment?.more ?? found.transfer?.more;
   return (
     status(
-      ...headline(found.state),
-      (found.payment && found.transfer ? SWEPT : '') +
+      ...headline(found.state, isReplaced(found)),
+      (found.state.kind === 'minted' && found.state.of !== undefined ? refundedLink(found.state.of) : '') +
+        (found.payment && found.transfer ? SWEPT : '') +
         (more ? MORE : '') +
         details(found) +
         (WAITING.includes(kind) || (found.state.kind === 'refunded' && !found.state.refund) ? again(CHECK_AGAIN) : ''),

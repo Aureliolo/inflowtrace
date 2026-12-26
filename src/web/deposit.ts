@@ -32,6 +32,7 @@ import {
   announce,
   byId,
   control,
+  hashInLink,
   initCopy,
   initTheme,
   irisFetch,
@@ -41,7 +42,7 @@ import {
 } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();
+const tx = hashInLink((new URLSearchParams(location.search).get('tx') ?? '').trim());
 const reads: Reads = { iris: pacedFetch(irisFetch), rpc: rpcFetch, sourceTime, code: codeOf, open: openSource };
 
 initTheme();
