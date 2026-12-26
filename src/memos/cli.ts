@@ -260,7 +260,8 @@ async function beforeSending({ before, network, json }: Before, { fetch, sleep }
       ...result.warnings.map((w) => `- warning ${w.code}: ${w.text}`),
     ];
     const heading = result.ok ? 'Not refused, but check this first.' : 'Refused: do not send this payment.';
-    const text = result.ok && notes.length === 0 ? passText(before, network, result.listedAs) : [heading, ...notes].join('\n');
+    const text =
+      result.ok && notes.length === 0 ? passText(before, network, result.listedAs) : [heading, ...notes].join('\n');
     const out = json ? printable(JSON.stringify(result, null, 2)) : text;
     return { code: result.ok ? 0 : 1, out };
   } catch (error) {

@@ -157,6 +157,44 @@ describe('checking a withdrawal', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('refuses XLM to the M address of a missing account', async () => {
+    const { ok, refusals, warnings } = await missing({ address: muxed(address(9)), asset: 'XLM', amount: '100' });
+    expect({ ok, warnings }).toEqual({ ok: false, warnings: [] });
+    expect(refusals).toMatchObject([{ code: 'ACCOUNT_MISSING' }]);
+    expect(refusals[0]?.text).toContain('cannot carry the customer number');
+  });
+
+  it.each([
+    ['memo-required', 'MEMO_REQUIRED'],
+    ['exchange', 'POOLED_WITHOUT_MEMO'],
+  ])('refuses XLM with no memo to a missing account listed as %s', async (tag, code) => {
+    const listing = { name: 'Binance', tags: [tag] };
+    expect(await missing({ asset: 'XLM', amount: '100' }, listing)).toMatchObject({ ok: false, refusals: [{ code }] });
+  });
+
+  it('says an XLM payment to the USDC issuer goes to the issuer', async () => {
+    const { options } = net({ account: binance.account });
+    const asked = { address: STELLAR_USDC_ISSUER.mainnet, asset: 'XLM', memo: '12345' } as const;
+    const { ok, warnings } = await checkWithdrawal(asked, options);
+    expect(ok).toBe(true);
+    expect(warnings).toMatchObject([{ code: 'ISSUER_ADDRESS' }]);
+    expect(warnings[0]?.text).toContain("issues Circle's USDC");
+  });
+
+  it('refuses no address as BAD_ADDRESS', async () => {
+    const { refusals } = await checkWithdrawal({} as Withdrawal, net({}).options);
+    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+  });
+
+  it.each([`${kraken.address}\u{200B}`, `\u{FEFF}${kraken.address}`])(
+    'names the invisible character around %j',
+    async (to) => {
+      const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
+      expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+      expect(refusals[0]?.text).toContain('an invisible character at its start or end');
+    },
+  );
+
   it('refuses USDC to a missing account', async () => {
     expect(await missing({ amount: '25' })).toMatchObject({ ok: false, refusals: [{ code: 'ACCOUNT_MISSING' }] });
   });
