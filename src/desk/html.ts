@@ -66,7 +66,7 @@ const DONE_TAGS = {
   payout: 'Settled: paid out',
 };
 
-const decided = (item: StrayItem): StrayItem['choice'] =>
+export const decided = (item: StrayItem): StrayItem['choice'] =>
   item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
 
 const shownKind = (item: StrayItem): keyof typeof DONE_TAGS =>

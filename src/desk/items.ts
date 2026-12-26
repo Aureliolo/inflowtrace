@@ -216,6 +216,43 @@ export function viaDepositAddress(
   );
 }
 
+function checkedApproval(
+  decision: Decision,
+  d: Deposit,
+  reason: Exception['reason'],
+  approvers: readonly Approver[],
+  verdictOf: (c: Choice, refundTo: string) => string,
+): Approval {
+  const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
+  const matches =
+    decision.amount === d.amount &&
+    decision.asset === d.asset &&
+    decision.sourceChain === d.sourceChain &&
+    decision.reason === reason &&
+    decision.refundTo === (decision.kind === 'refund' ? d.sender : null);
+  const approved = choiceOf(decision);
+  return {
+    by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
+    at: decision.decidedAt,
+    signature: !listed ? 'unlisted' : matches && verify(decision, listed.publicKey) ? 'valid' : 'mismatch',
+    decision,
+    choice: approved,
+    verdict: verdictOf(approved, decision.refundTo ?? d.sender),
+  };
+}
+
+function deskState(d: Deposit, approval: Approval | null, refunds: readonly RefundRecord[]): DeskState {
+  const settledOnChain = d.chain?.settled !== undefined;
+  const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
+  return done
+    ? settledOnChain || approval?.signature === 'valid'
+      ? 'done'
+      : 'alert'
+    : approval?.signature === 'valid'
+      ? 'approved'
+      : 'suggested';
+}
+
 export function deskItems({
   deposits,
   records,
@@ -284,34 +321,8 @@ export function deskItems({
     const decision = newestApproval(approvals, d.txHash);
     const taken = decision !== undefined && claimed.has(decision);
     if (decision && !taken) claimed.add(decision);
-    let approval: Approval | null = null;
-    if (decision && !taken) {
-      const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
-      const matches =
-        decision.amount === d.amount &&
-        decision.asset === d.asset &&
-        decision.sourceChain === d.sourceChain &&
-        decision.reason === e.reason &&
-        decision.refundTo === (decision.kind === 'refund' ? d.sender : null);
-      const approved = choiceOf(decision);
-      approval = {
-        by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
-        at: decision.decidedAt,
-        signature: !listed ? 'unlisted' : matches && verify(decision, listed.publicKey) ? 'valid' : 'mismatch',
-        decision,
-        choice: approved,
-        verdict: verdictOf(approved, decision.refundTo ?? d.sender),
-      };
-    }
-    const settledOnChain = d.chain?.settled !== undefined;
-    const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
-    const state: DeskState = done
-      ? settledOnChain || approval?.signature === 'valid'
-        ? 'done'
-        : 'alert'
-      : approval?.signature === 'valid'
-        ? 'approved'
-        : 'suggested';
+    const approval = decision && !taken ? checkedApproval(decision, d, e.reason, approvers, verdictOf) : null;
+    const state = deskState(d, approval, refunds);
     return {
       ...base,
       status: 'stray',

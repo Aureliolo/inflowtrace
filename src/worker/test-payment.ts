@@ -1,6 +1,7 @@
 import { formatUnits, type Hex } from 'viem';
 import { USDC_DECIMALS } from '../burn/chains.ts';
 import { grossUp } from '../burn/fee.ts';
+import { U64_MAX } from '../cctp.ts';
 import { planBurn } from '../burn/plan.ts';
 import type { WebConfig } from '../web/config.ts';
 import {
@@ -39,7 +40,6 @@ export const ALLOWED_ORIGINS = [ALLOWED_ORIGIN, 'https://inflowtrace.pages.dev']
 const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
-const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
 
 export interface TestPayment {
@@ -157,7 +157,7 @@ async function readAsked(request: Request): Promise<Asked | 'bad' | 'big'> {
   if (keys.length !== 1 || keys[0] !== 'customerId') return 'bad';
   if (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
     return { customerId: BigInt(id), large: large === true };
-  if (typeof id === 'string' && DECIMAL.test(id) && BigInt(id) <= MAX_U64)
+  if (typeof id === 'string' && DECIMAL.test(id) && BigInt(id) <= U64_MAX)
     return { customerId: BigInt(id), large: large === true };
   return 'bad';
 }

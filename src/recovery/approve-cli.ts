@@ -1,7 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
 import { readIfThere, type CliResult } from '../result.ts';
-import { choiceOf, json, newestApproval, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
+import { choiceText, json, newestApproval, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision } from './decide.ts';
 import { formatExact } from './format.ts';
 import { SETTLED_DONE } from './types.ts';
@@ -95,7 +95,7 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
         const theirs = earlier.filter((d) => d.decidedBy === a.publicKey && a.publicKey !== approver);
         return newestApproval(theirs, decision.txHash) ?? [];
       })
-      .map((d) => `\n${d.decidedBy} also has an approval for this deposit: ${choiceOf(d)}.`)
+      .map((d) => `\n${d.decidedBy} also has an approval for this deposit: ${choiceText(d)}.`)
       .join('');
     return {
       code: 0,

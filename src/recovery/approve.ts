@@ -106,7 +106,7 @@ export function newestApproval(approvals: readonly Decision[], txHash: string): 
   return approvals.findLast((a) => a.txHash === txHash);
 }
 
-export function choiceOf({ kind, customerId, refundTo }: Decision): string {
+export function choiceText({ kind, customerId, refundTo }: Decision): string {
   if (kind === 'credit') return `credit to customer ${String(customerId)}`;
   return kind === 'refund' ? `a refund to ${String(refundTo)}` : kind;
 }
