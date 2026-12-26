@@ -237,7 +237,7 @@ describe('README', () => {
   it('quotes the screen and the guard as the code writes them', () => {
     for (const [label, source] of [
       ['Matches the balance held on Stellar.', './web/home.ts'],
-      ['Send payment', './web/home.ts'],
+      ['Send payment', './web/test-payment.ts'],
       ['Send test payment', './web/desk-shell.ts'],
       ['Approve as second approver', './web/decision-card.ts'],
       ['Post-quantum key', './web/decision-card.ts'],
@@ -708,7 +708,7 @@ describe('the docs match what the code does', () => {
   });
 
   it('names the Home figures and the reason field', () => {
-    expect(reference).toContain('the median time to settle and the share that arrived unmatched');
+    expect(reference).toContain('an example deposit from Test mode, inflow against the previous period');
     expect(reference).toContain('`unmatched_deposit.received` also has `reason`');
   });
 

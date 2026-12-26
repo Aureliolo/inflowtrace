@@ -5,7 +5,7 @@ import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { Lookups } from '../scan/scan.ts';
 import { type Outcome, type StrayAction } from './actions.ts';
-import { approvalsOf, approvedBefore, ruleOf, withVoteTx } from './approvals.ts';
+import { approvalsOf, approvedBefore, limitOf, ruleOf, withVoteTx } from './approvals.ts';
 import { refundBadge, refundState } from './badges.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
@@ -28,7 +28,15 @@ import {
   statusOf,
   pastDeposits,
 } from './stray-rows.ts';
-import { decisionView, elapsedText, stepHtml, type DecisionView, type Progress } from './decision-card.ts';
+import {
+  decisionView,
+  elapsedText,
+  evidenceTicks,
+  stepHtml,
+  type DecisionView,
+  type Progress,
+} from './decision-card.ts';
+import type { Example } from './home.ts';
 import { pqApproverMatches, pqKeyId } from '../refund/pq.ts';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 
@@ -915,6 +923,54 @@ export function testCards(
     waiting: live.filter((item) => item !== current),
     done: cards.filter((item) => item !== current && !open(item)).sort(newestResolved),
   };
+}
+
+export function exampleOf(
+  cards: readonly StrayItem[],
+  {
+    pinned,
+    approved,
+    config,
+    treasury,
+    issued,
+    items,
+  }: {
+    pinned: ReadonlyMap<string, unknown>;
+    approved: ReadonlyMap<string, Approval>;
+    config: WebConfig;
+    treasury: Treasury;
+    issued: readonly string[];
+    items: readonly DeskItem[];
+  },
+): Example {
+  const { current, done } = testCards(cards, pinned, undefined, limitOf(config.deployments));
+  if (current && isOpenCard(current)) {
+    const view = testView(current, { config, treasury, issued, items });
+    const owner = view.owners.find(({ id }) => view.suggested === `credit:${id}`);
+    return {
+      state: 'waiting',
+      tx: view.id,
+      amount: view.amount,
+      why: view.why,
+      named: view.named,
+      ...(owner && { owner: { name: owner.name, id: owner.id, ticks: evidenceTicks(owner, view.named, false) } }),
+    };
+  }
+  for (const item of done) {
+    const settled = settledOf(item, approved.get(item.deposit.txHash))?.settled;
+    if (!settled) continue;
+    const to =
+      settled.kind === 'credit' && settled.customerId !== undefined
+        ? ` to ${customerName(BigInt(settled.customerId), config.customers)}`
+        : '';
+    return {
+      state: 'settled',
+      amount: amountText(item, treasury),
+      outcome: `${RESOLUTION[settled.kind]}${to}`,
+      url: STELLAR_EXPLORER + settled.txHash,
+    };
+  }
+  return { state: 'none' };
 }
 
 export const YOURS = 'Your test payment';

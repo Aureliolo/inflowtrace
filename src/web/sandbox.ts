@@ -40,6 +40,7 @@ import {
   sandboxOutcome,
   testCards,
   testView,
+  exampleOf,
   heldAfterRefunds,
   loadPending,
   savePending,
@@ -67,6 +68,7 @@ import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import { mountTestPayment } from './test-payment-mount.ts';
 import { icon } from './icons.ts';
 import { depositHash } from './stray-rows.ts';
+import type { Example } from './home.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
@@ -153,12 +155,19 @@ interface SandboxOptions {
   sent?: () => void;
   onMine?: (payment: PendingPayment, arrived: boolean) => void;
   recovered?: () => void;
+  onExample?: (example: Example, open?: () => void) => void;
 }
 
 export function mountSandbox(
   app: HTMLElement,
   config: WebConfig,
-  { lookup, sent = () => undefined, onMine = () => undefined, recovered = () => undefined }: SandboxOptions = {},
+  {
+    lookup,
+    sent = () => undefined,
+    onMine = () => undefined,
+    recovered = () => undefined,
+    onExample = () => undefined,
+  }: SandboxOptions = {},
 ): ((auto?: boolean) => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   mountPage(app, config);
@@ -311,6 +320,26 @@ export function mountSandbox(
       else focusPending(pending[0]?.txHash ?? '');
     }
     updateSend();
+    tellExample(table);
+  }
+
+  function tellExample(table: Treasury): void {
+    if (failed) onExample({ state: 'failed' });
+    if (failed || saved) return;
+    const example = exampleOf(cards ?? [], {
+      pinned,
+      approved,
+      config: shown,
+      treasury: table,
+      issued: known,
+      items,
+    });
+    onExample(example, () => {
+      if (example.state !== 'waiting') return;
+      openTx = opened = example.tx;
+      render();
+      card.focusAmount();
+    });
   }
 
   function focusPending(tx: string): void {
@@ -437,6 +466,7 @@ export function mountSandbox(
         return false;
       }
       showNoData(config, top, cardHost, rest);
+      onExample({ state: 'failed' });
       return false;
     }
   }

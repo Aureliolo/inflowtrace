@@ -87,9 +87,9 @@ const deskHome = async (run: Run): Promise<void> => {
   if (!desk.url().endsWith('#unmatched')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home-body .strip').waitFor({ state: 'attached' });
+  await desk.locator('#home-body .home-top').waitFor({ state: 'attached' });
   const homeText = await desk.locator('#home-body').innerText();
-  for (const part of ['Treasury balance', 'In transit', 'Route health'])
+  for (const part of ['Treasury balance', 'In transit', 'Test mode', 'Route health'])
     if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
   if (
     (await desk.locator('nav, #home-body, #payments-body, #customers-body, [data-view="treasury"]').allInnerTexts())
@@ -118,7 +118,7 @@ const deskHome = async (run: Run): Promise<void> => {
     problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   await go('home');
   const [strip, grid, connectBox] = await Promise.all([
-    box('#home-body .strip'),
+    box('#home-body .home-top'),
     box('#home-body .hgrid'),
     box('.top .tsend'),
   ]);
@@ -646,40 +646,22 @@ const staleTestMode = async (run: TestRun): Promise<void> => {
 };
 
 const openTestModeFromHome = async (run: TestRun): Promise<void> => {
-  const { base, context, problems, listen, sandbox, at, openDeposits } = run;
+  const { base, context, problems, listen, openDeposits } = run;
   const waiter = await context.newPage();
-  listen(waiter, () => 'desk: Open Test mode');
+  listen(waiter, () => 'desk: Review in Test mode');
   await waiter.addInitScript(() => {
     for (const key of Object.keys(localStorage)) if (key.startsWith('desk-read:')) localStorage.removeItem(key);
   });
   await waiter.setViewportSize({ width: 1440, height: 400 });
   await openDeposits(waiter);
-  let drawSandbox: () => void = () => undefined;
-  const clicked = new Promise<void>((done) => {
-    drawSandbox = done;
-  });
-  await waiter.route('https://soroban-testnet.stellar.org/**', async (route) => {
-    if ((route.request().postData() ?? '').includes(at(sandbox.treasury.id))) await clicked;
-    await route.fallback();
-  });
   await waiter.goto(base + '#home');
-  await waiter.locator('[data-waiting]').click();
-  drawSandbox();
+  await waiter.locator('#home-body [data-example]').press('Enter');
   await waiter.locator('#sandbox-desk .det.dc').waitFor({ timeout: 60_000 });
   await waiter
     .waitForFunction(() => window.scrollY > 0, undefined, { timeout: 5000 })
     .catch(() => {
-      problems.push('desk: Open Test mode does not scroll to the waiting deposit once it is drawn.');
+      problems.push('desk: Review in Test mode does not scroll to the waiting deposit once it is drawn.');
     });
-  await waiter.evaluate(() => {
-    location.hash = 'home';
-  });
-  await waiter.locator('#home-body [data-try-dismiss]').press('Enter');
-  if (!(await waiter.evaluate(() => document.querySelector('#home-body')?.contains(document.activeElement) === true)))
-    problems.push('desk: dismissing Try it drops the focus.');
-  await waiter.evaluate(() => {
-    localStorage.removeItem('inflowtrace-try-dismissed');
-  });
   await waiter.close();
 };
 
@@ -830,18 +812,6 @@ const walletButton = async (run: Run): Promise<void> => {
   await go('home');
   if (await desk.locator('.top #connect').isVisible())
     problems.push('desk: Connect wallet shows on Home, where no wallet action exists.');
-  await desk
-    .locator('#home-body .tryit')
-    .waitFor({ timeout: 15_000 })
-    .catch(() => {
-      problems.push('desk: Home shows no Try it panel to a first-time visitor.');
-    });
-  await desk.locator('#home-body [data-try-dismiss]').click();
-  if (
-    (await desk.locator('#home-body .tryit').count()) !== 0 ||
-    (await desk.evaluate(() => localStorage.getItem('inflowtrace-try-dismissed'))) === null
-  )
-    problems.push('desk: dismissing Try it does not keep it dismissed.');
   await go('sandbox');
   if (await desk.locator('.top #connect').isVisible())
     problems.push('desk: Connect wallet shows in Test mode, where no wallet is needed.');
@@ -914,7 +884,7 @@ const unmatchedCard = async (run: Run): Promise<void> => {
 const firstVisit = async (run: Run): Promise<void> => {
   const { problems, open } = run;
   const first = await open('');
-  await first.locator('.strip').waitFor();
+  await first.locator('.home-top').waitFor();
   if ((await first.locator('.pitch').count()) !== 0) problems.push('desk: Home shows a banner above the balance.');
   await first.close();
 };
@@ -938,7 +908,7 @@ const savedData = async (run: Run): Promise<void> => {
   });
   await slow.goto(base);
   await slow.locator('#updated', { hasText: 'Updating' }).waitFor({ state: 'attached' });
-  await slow.locator('#home-body .strip').waitFor({ state: 'attached' });
+  await slow.locator('#home-body .home-top').waitFor({ state: 'attached' });
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open'])
     if ((await slow.locator(`${id} .skel`).count()) > 0)
       problems.push(`desk: ${id} shows skeleton rows while saved data is at hand.`);
@@ -1066,7 +1036,7 @@ const phoneVisits = async (run: Run): Promise<void> => {
   });
   const phone = await phoneContext.newPage();
   await phone.goto(base + '#home');
-  await phone.locator('#home-body .skel, #home-body .strip').first().waitFor();
+  await phone.locator('#home-body .skel, #home-body .home-top').first().waitFor();
   await phone.waitForTimeout(1000);
   if ((await phone.evaluate(() => window.scrollY)) !== 0)
     problems.push('desk: at 390 x 844 the desk does not open at the top of Home.');
@@ -1196,7 +1166,7 @@ const viewAllPayments = async (run: Run): Promise<void> => {
   const scrolled = await context.newPage();
   await scrolled.setViewportSize({ width: 390, height: 844 });
   await scrolled.goto(base);
-  await scrolled.locator('#home-body .strip').waitFor({ timeout: 120_000 });
+  await scrolled.locator('#home-body .home-top').waitFor({ timeout: 120_000 });
   await scrolled.evaluate(() => {
     window.scrollTo(0, 400);
   });

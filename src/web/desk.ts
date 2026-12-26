@@ -53,14 +53,12 @@ import {
   homeHtml,
   landingTracker,
   PERIODS,
-  TRY_KEY,
-  tryDone,
   updatedText,
+  type Example,
   type Mine,
   type Period,
-  type TryStep,
 } from './home.ts';
-import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled } from './home-live.ts';
+import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue } from './home-live.ts';
 import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink } from './customers.ts';
 import {
@@ -131,6 +129,8 @@ let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
+let example: Example = { state: 'reading' };
+let openExample: (() => void) | undefined;
 const landings = landingTracker();
 let reading = 0;
 let sourcesTurn = 0;
@@ -583,8 +583,6 @@ function savedAt(): number | undefined {
   return failed ? readAt : undefined;
 }
 
-const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(localStorage), step);
-
 function showHome(): void {
   const fresh = landings(rows, isLive(current, failed), Date.now());
   const html = homeHtml({
@@ -595,7 +593,7 @@ function showHome(): void {
     offline: failed,
     chain: chainBalance,
     saved: savedAt(),
-    guide: sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
+    example: sandboxed ? example : undefined,
     mine,
     fresh,
     unread: current?.unread,
@@ -862,11 +860,11 @@ async function loadApprovals(input: HTMLInputElement): Promise<void> {
 
 byId('home-body').addEventListener('click', ({ target }) => {
   if (!(target instanceof Element)) return;
-  if (target.closest('[data-try-send]')) document.querySelector<HTMLElement>('.tsend')?.click();
-  if (target.closest('[data-try-dismiss]')) {
-    localStorage.setItem(TRY_KEY, '1');
-    showHome();
-    focusHeading(byId('home-body'));
+  if (target.closest('[data-send]')) document.querySelector<HTMLElement>('.tsend')?.click();
+  if (target.closest('[data-example]')) {
+    go('sandbox', true);
+    openExample?.();
+    showWaiting();
   }
 });
 document.addEventListener('change', ({ target }) => {
@@ -1087,7 +1085,6 @@ document.addEventListener('click', (event) => {
   if (goTo?.dataset['go']) {
     event.preventDefault();
     go(goTo.dataset['go'], true);
-    if (goTo.dataset['waiting'] !== undefined) showWaiting();
   }
 });
 onRevisit(window, () => {
@@ -1141,18 +1138,13 @@ freighter
     if (current) show(current);
   });
 if (sandboxed)
-  watchSettled(byId('sandbox-body'), tried().includes('settle'), () => {
-    tried('settle');
-    if (current) showHome();
-  });
-if (sandboxed)
   sandboxRefresh = mountSandbox(byId('sandbox-body'), config, {
     lookup,
     sent: () => {
       go('sandbox', true);
     },
     onMine: (payment, arrived) => {
-      const next = onTestPayment(mine, payment, arrived, tried);
+      const next = onTestPayment(mine, payment, arrived);
       if (!next) return;
       mine = next;
       if (current) showHome();
@@ -1168,5 +1160,11 @@ if (sandboxed)
     },
     recovered: () => {
       if (failed) void refresh();
+    },
+    onExample: (next, open) => {
+      openExample = open;
+      if (JSON.stringify(next) === JSON.stringify(example)) return;
+      example = next;
+      if (current) showHome();
     },
   });
