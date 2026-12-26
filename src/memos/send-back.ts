@@ -15,8 +15,8 @@ import {
   type Operation as HorizonOperation,
   type Payment,
 } from './horizon.ts';
-import { printable, type Owner } from './owner.ts';
-import { ownerOfDeposit } from './rows.ts';
+import { printable, type History, type Owner } from './owner.ts';
+import { ownerFrom, readSender } from './rows.ts';
 
 const FEE_STROOPS = '10000';
 const VALID_SECONDS = 3600;
@@ -138,6 +138,7 @@ export async function checkSendBack(
   network: Network,
   account: string,
   hash: string,
+  history?: History,
 ): Promise<SendBack> {
   let service = 'Horizon';
   try {
@@ -168,7 +169,8 @@ export async function checkSendBack(
       service = 'Horizon';
     }
     const recent = (await ledger.recent(deposit.sender)) ?? [];
-    const owner = await ownerOfDeposit(ledger, account, deposit.time, [], deposit);
+    const read = await readSender(ledger, account, deposit);
+    const owner = ownerFrom(read, deposit.time, [], deposit, history);
 
     const refuse = (code: Refusal, text: string, link?: string): SendBack => refusal(code, text, deposit, link);
     const payments = recent.flatMap((op) => counted(op, network));
@@ -256,7 +258,11 @@ export const headingOf = (result: SendBack): string => {
   return result.code === 'already' ? 'Sent back' : 'Do not refund yet';
 };
 
-export function passLines({ deposit, owner }: Extract<SendBack, { ok: true }>, network: Network): string[] {
+export function passLines(
+  { deposit, owner }: Extract<SendBack, { ok: true }>,
+  network: Network,
+  possibleFrom = 0,
+): string[] {
   const lines = [
     `The sender's account exists and can receive ${deposit.asset}. It does not ask for a memo.`,
     'directory' in network
@@ -265,7 +271,7 @@ export function passLines({ deposit, owner }: Extract<SendBack, { ok: true }>, n
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset}, apart from any refund whose return memo names another transaction.`,
     'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds from or to other accounts.',
   ];
-  if (owner.answer === 'likely' || owner.answer === 'possible')
+  if (owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom))
     lines.push(
       `The sender used memo ${printable(JSON.stringify(owner.owner ?? ''))} before. Crediting that customer may be the better step. Ask first.`,
     );
