@@ -5,7 +5,7 @@
 Inflowtrace suggests who owns a deposit that arrived with a missing or wrong customer ID. On Stellar mainnet it lists the deposits that came without an ID. On testnet, for USDC from another chain, a person approves and a contract credits that customer or refunds the sender. It is for a business that credits many customers from one Stellar account, such as an exchange or a wallet.
 
 - **Real deposits wait for days.** Of 185 plain Stellar payments we traced to Binance without a nine-digit memo, at least 66 came back to the sender, after a median 67 hours ([list and method](docs/market.md#what-happens-to-such-a-deposit)).
-- **A wrong customer ID, credited to its likely owner.** On testnet, our own 1.35 USDC test payment [arrived](https://stellar.expert/explorer/testnet/tx/5099bf107aa34e5a246f44eea7546fdca63514d08f8b7add69e7b5fdfd425f35) for ID 443, which nobody holds. The desk ranks customer 43 first: one digit off, and the amount matches their recurring demo charge. An approver key signed and the contract [credited 43](https://stellar.expert/explorer/testnet/tx/5460a9319d2dbe92a2e64a973ac8935899ad8b7a50da2c9a6217bd40b27a50c9).
+- **A wrong customer ID, credited to its likely owner.** On testnet, our own 1.35 USDC test payment [arrived](https://stellar.expert/explorer/testnet/tx/5099bf107aa34e5a246f44eea7546fdca63514d08f8b7add69e7b5fdfd425f35) for ID 443, which nobody holds. An approver key signed and the contract [credited customer 43](https://stellar.expert/explorer/testnet/tx/5460a9319d2dbe92a2e64a973ac8935899ad8b7a50da2c9a6217bd40b27a50c9), one digit off.
 - **A deposit nobody owned, sent back.** 2 USDC [left Ethereum Sepolia](https://sepolia.etherscan.io/tx/0x6d68a1c7c163590a821fa2678f550cd9b9140a63436b93bac9638183c801cf3a), was [refunded once both approver keys had signed](https://stellar.expert/explorer/testnet/tx/8fbd0ade626edeefefb9ba5ed2338c106c61417989e78ad7b0bdaa84ab95cf11) and [reached its sender](https://sepolia.etherscan.io/tx/0xbc4ee0e2edd97bdc91c3d3351486999b2047a5ece6413706c878ce0cb46cf5c6).
 
 With Node 24 or newer and no keys, the first command installs and replays recorded testnet deposits. The second refuses the plan of a real transfer that left 20 USDC stuck, and exits 1:
@@ -15,10 +15,10 @@ npm ci && npm run demo
 npm run guard -- examples/stranded/2026-10-03-base-20.json
 ```
 
-- **[Try it in Test mode](https://inflowtrace.paradisia.ch/#sandbox)**, with no wallet or account, or open the [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2)
+- Try it, no wallet or account: **[real mainnet deposits](https://inflowtrace.paradisia.ch/#memos)** or **[Test mode](https://inflowtrace.paradisia.ch/#sandbox)**
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
 
-![The Unmatched page of the live desk, one deposit selected with its reason and likely owner](docs/desk.png)
+![The live desk's Unmatched page, one deposit with its reason and likely owner](docs/desk.png)
 
 ## The problem
 
@@ -33,20 +33,21 @@ Its limits:
 
 USDC from another chain almost never names a customer: only [3 of 63,298 deliveries we counted](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
 
-Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md).
-One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than on its payment 12 minutes before, 399245431. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. Missing memos lists it, since almost every number there has 9 digits. A wrong digit that keeps the length is not seen. The desk settles only USDC from another chain.
+Some depositors already pay: of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md).
+On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than on its payment 12 minutes before, 399245431. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. Inflowtrace spots it (step 1 below), since almost every number there has 9 digits. A wrong digit that keeps the length is not seen. The desk settles only USDC from another chain.
 
-We found five stuck mainnet transfers from other chains, 26.1 USDC, likely developers testing. Each went to a Stellar address where no contract exists. Our guard refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
+We found five stuck mainnet transfers from other chains, 26.1 USDC, likely developers testing. Our guard refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
 
 ## Three links, two minutes
 
-1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit waits for ID 443, which was never issued. The desk ranks Alice Ltd first: its ID 43 is one typo away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link. One press settles it, since 1.35 is under the 1.50 USDC limit. Our server signs with a testnet key. Alice Ltd and its invoices are demo data. The credit moves no USDC, since the treasury already holds it.
-   - None waiting? Press "Send test payment", then "Send payment". It arrives in about 1 to 2 minutes.
-   - For two approvers, press "Send test payment", keep the ID, turn on "Send 2.00 USDC, which needs two approvers" and send. Pick a customer or a refund, approve, then press "Approve as second approver" (post-quantum).
-2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
+1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** The top panel, "One wrong digit, 13 December 2026", shows a real deposit and its return. It names the possible owner, 399245431. Below are Coinbase's deposits with no memo from the last seven days. Many name no owner. "Check refund" on a row looks for reasons not to send the money back. A pass is not proof.
+2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd and its invoices are demo data. The credit moves no USDC, since the treasury already holds it.
+   - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
+   - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".
+   - The [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2) tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
 
-Test mode is shared, so you may meet a limit:
+Test mode is shared, with limits:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
 - With five unmatched deposits open, only payments to a real customer go out.
@@ -57,12 +58,13 @@ Test mode is shared, so you may meet a limit:
 
 ## What you can check
 
-The contracts are on testnet only. The credit and refund at the top ran in Test mode. The main treasury, behind the Live desk, keeps an [older build](#what-the-contract-enforces).
+The contracts are on testnet only. The credit and refund at the top ran in Test mode. The Live desk uses the main treasury, an [older build](#what-the-contract-enforces).
 
 | Claim | How to check it | What you see |
 | --- | --- | --- |
-| A person settles an unmatched deposit on chain | Step 1 above, or the credit at the top | A testnet transaction on stellar.expert |
-| The contracts refuse attacks | Press "Run all" under "Try to break it", at the end of Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) and [six more real attacks](docs/deployment.md#attacks-sent-and-refused) | "Refused by the contract" for four simulated attacks on the main contracts. All seven real ones were refused in Test mode |
+| It spots a real wrong digit on mainnet | Step 1 above | The possible owner and three links |
+| A person settles an unmatched deposit on chain | Step 2 above, or the credit at the top | A testnet transaction on stellar.expert |
+| The contracts refuse attacks | Press "Run all" under "Try to break it" in Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) and [six more real attacks](docs/deployment.md#attacks-sent-and-refused) | "Refused by the contract" for four simulated attacks on the main contracts. All seven real ones were refused in Test mode |
 | The guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
 | A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) for 2 to 15 December |
 | Deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
@@ -72,17 +74,16 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 ## What it does
 
 - **Guard.** Circle's CCTP burns USDC on one chain and mints it on another. The guard checks that burn before anything is sent. It refuses a recipient, or a `destinationCaller` (the one address allowed to finish the transfer), that would strand the mint. It also refuses bad hook data, an ID not on your list, a wrong domain, amount or fee and, on testnet, a wrong token. With `--live` it also refuses an account that is missing or cannot take the USDC.
-- **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed contract address (CAP-84), the W address. Each customer ID also has [an address on each of the five EVM testnets](docs/reference.md#deposit-addresses-on-the-evm-testnets) that takes a plain transfer.
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, the paying wallet can sign a claim link. It proves only that this wallet asks, and a person decides.
-- **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo or one that does not fit, and whose each likely is. [Tested on real deposits](docs/real-deposits.md).
+- **Missing memos.** The page and `inflowtrace memos` list deposits with no memo or one that does not fit, and any likely owner. [Tested on real deposits](docs/real-deposits.md).
 - **Post-quantum signatures.** An ML-DSA-44 key (CAP-87) can approve a settlement. In Test mode, pick a decision, turn on Post-quantum key and approve.
 
 ## Add it to your stack
 
-1. **See what is missing, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>` lists the deposits with no memo.
-2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. The guard checks that number against your list before any money moves. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
+1. **List deposits with no memo, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`
+2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
 3. **Settle on chain, on testnet for now.** From a clone, [these steps](docs/reference.md#your-own-pair) deploy your own treasury and receiver. [Webhooks](docs/webhooks.md) tell your system about each event.
 4. **Check a withdrawal before you send it.** `memos --before-sending <address>` refuses a missing memo or trustline. [Or call it from your code](docs/reference.md#check-a-withdrawal).
 
@@ -96,18 +97,18 @@ npm run guard -- examples/plan.json
 npm test
 ```
 
-- `npm test` needs no Rust. `npm run gate` needs Rust stable, set up like this:
+- `npm test` needs no Rust. `npm run gate` needs Rust stable:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none
 cargo install cargo-shear
 ```
 
-Every command: [docs/reference.md](docs/reference.md). Testnet ids and recorded cases: [docs/deployment.md](docs/deployment.md).
+[Every command](docs/reference.md). Testnet ids and cases: [docs/deployment.md](docs/deployment.md).
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a duplicate check on the TypeScript and the receiver. `npm run check:web` loads the pages in a headless browser with an axe-core audit.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web`, run by hand, loads the pages in a headless browser with an axe-core audit.
 
 A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
 
@@ -116,8 +117,8 @@ A tool changed the Stellar contracts in 164 ways, and [the tests caught every on
 ### Where the code is
 
 - `contracts/`: receiver, treasury and EVM deposit factory. Start with `treasury/src/lib.rs`.
-- `src/recovery/`: who a deposit likely belongs to. `src/guard/`: the check before a transfer.
-- `src/web/` and `pages/`: desk, pay page and Test mode. `src/worker/`: relayer and test payments.
+- `src/guard/` checks a transfer, `src/relayer/` delivers it, `src/scan/` reads the chain, `src/recovery/` ranks owners, `src/refund/` signs the settlement.
+- `src/web/` and `pages/`: the pages. The rules and their tests are in the `*-model.ts` files. `src/worker/`: the hosted relayer and test payments.
 
 ## How it works
 
@@ -132,7 +133,7 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
                                               payout: only for USDC that has no arrival record
 ```
 
-- **Arrival.** The burn names our receiver as `mintRecipient` and as the only allowed `destinationCaller`, with the 8-byte customer ID as hook data. The receiver reads the ID from the attested message, pays the treasury at `W(treasury, id)` and stores the arrival under its source domain and CCTP nonce. A Stellar payment made through the receiver's `pay` is booked the same way. A plain transfer that skips it is matched by its W address off chain only.
+- **Arrival.** The Circle CCTP V2 burn names our receiver as `mintRecipient` and as the only allowed `destinationCaller`, with the 8-byte customer ID as hook data. The receiver reads the ID from the attested message, pays the treasury at `W(treasury, id)` and stores the arrival under its source domain and CCTP nonce. A Stellar payment made through the receiver's `pay` is booked the same way. A plain transfer that skips it is matched by its W address off chain only.
 
 ## What the contract enforces
 
@@ -154,7 +155,7 @@ The source in this repo also enforces that:
 It does not enforce these:
 
 - **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It cannot settle an unmatched deposit with its own key, but it can list its own approvers, credit it and release it.
-- A deposit that names the wrong issued customer counts as paid. No approver can refund or credit it. Only the admin's release moves it.
+- A deposit that names the wrong issued customer counts as paid. Only the admin's release moves it.
 - The limit is per deposit, not per day or in total. One person can hold two listed keys.
 
 ## How well the suggestions work
