@@ -2,6 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { escapeHtml } from '../desk/html.ts';
 import { check } from '../memos/check.ts';
 import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Network, type Payment } from '../memos/horizon.ts';
+import { oddMemos, STROOP } from '../memos/odd.ts';
 import { historyOf, printable, type Owner } from '../memos/owner.ts';
 import { historiesBySender, ownerFrom, readSender, type SenderRead } from '../memos/rows.ts';
 import {
@@ -48,6 +49,7 @@ export interface MemoRead {
   readonly now: number;
   readonly deposits: readonly Payment[];
   readonly owners: ReadonlyMap<bigint, Owner | 'failed'>;
+  readonly oddSent?: ReadonlyMap<bigint, SenderRead>;
   readonly oldestAt?: string;
   readonly capped: boolean;
   readonly limited?: boolean;
@@ -159,7 +161,22 @@ export async function readMemos(
       read = { ...read, unreached: true };
     }
   }
-  return update({ phase: 'done' });
+  const oddSent = new Map<bigint, SenderRead>();
+  for (const { deposit, digits } of oddMemos(week) ?? []) {
+    if (!current()) return read;
+    if (!digits) continue;
+    if (requests >= budget) {
+      read = { ...read, limited: true };
+      continue;
+    }
+    try {
+      oddSent.set(deposit.token, await readSender(ledger, account, deposit, STROOP));
+    } catch {
+      read = { ...read, unreached: true };
+      if (status === 429) break;
+    }
+  }
+  return update({ phase: 'done', oddSent });
 }
 
 const count = (n: number): string => n.toLocaleString('en-GB');
@@ -253,7 +270,7 @@ const external = (path: string, text: string, network: Network): string =>
 
 const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
 
-function answerHtml(found: Owner, week: boolean): string {
+function answerHtml(found: Owner, mixed: boolean): string {
   const { answer, owner = '', earlier, memos, historyCutOffAt } = found;
   const [tone, glyph, label, line] = (
     {
@@ -273,7 +290,7 @@ function answerHtml(found: Owner, week: boolean): string {
         '',
         'wallet',
         'Shared sender',
-        `This sender used ${count(memos)} memos${week ? ' this week' : ''}. Ask before refunding.`,
+        `This sender used ${plural(memos, 'memo')}${mixed ? ' in the deposits read' : ''}. Ask before refunding.`,
       ],
       unknown: ['', 'search', 'Unknown sender', 'No earlier deposit from this sender was seen. Ask the sender.'],
       unnamed: [
@@ -324,7 +341,7 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
   const unsigned = unsignedOf(result, account, network, now);
   return (
     head +
-    passLines(result, network)
+    passLines(result, network, 1)
       .map((text) => line(escapeHtml(text)))
       .join('') +
     `<dl class="kv">${fields.join('')}</dl>` +
@@ -393,6 +410,7 @@ function checkHtml(read: MemoRead): string {
     read.deposits.toSorted((a, b) => Number(a.token - b.token)),
     iso(read.now - HIDDEN_DAYS * DAY_MS),
   );
+  if (tally.checked === 0) return '';
   const { likely, possible, lastMemo } = tally;
   const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
     `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
@@ -432,7 +450,7 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (failed(read) && read.deposits.length === 0) return notes;
   const odd =
     read.phase === 'checking' || read.phase === 'done'
-      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network))
+      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network), read.oddSent)
       : '';
   return `${notes}${depositsHtml(read, panel)}${odd}${checkHtml(read)}`;
 }
