@@ -33,7 +33,7 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 - `src/ttl`: extends the lifetime of contract state.
 - `src/verify`: checks that the links in the docs and the deployed code match the chain.
 - `src/watch`: watches source chains for burns and delivers them.
-- `src/web`: the web app.
+- `src/web`: the web app. The Worker imports some of its files too.
 - `src/webhook`: builds and signs settlement events.
 - `src/worker`: the Cloudflare Worker: relayer, Test mode endpoints and webhooks.
 
