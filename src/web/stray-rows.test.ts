@@ -87,6 +87,23 @@ describe('unmatched status and reason', () => {
     expect(pastDeposits(item, paid).map((p) => p.customerId)).toEqual([43n, 43n, 43n]);
   });
 
+  it.each([
+    ['a payment made after the deposit', {}, 1],
+    ['a sender the ledger does not name', { sender: 'unknown (arrived through a mint)' }, 0],
+  ])('does not count %s, on the page or in the export', (_, changes, later) => {
+    const open = stray({ hookCustomerId: 43n });
+    const item = {
+      ...open,
+      deposit: { ...open.deposit, ...changes },
+      candidates: [{ ...candidate, customerId: 43n, evidence: ['Invoice evidence.'] }],
+    };
+    const made = earlier(item, 2);
+    const other = { ...made, deposit: { ...made.deposit, ledgerTime: item.deposit.ledgerTime + later } };
+    expect(pastDeposits(item, [other])).toEqual([]);
+    const csv = straysCsv([item], config.treasury, config.customers, [], [other]);
+    expect(csv).toContain(',Invoice evidence.,');
+  });
+
   it('counts a release to the customer as an earlier payment', () => {
     const item = stray({ hookCustomerId: 43n });
     const released = earlier(item, 3, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
