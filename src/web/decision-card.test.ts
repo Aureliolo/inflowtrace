@@ -73,7 +73,7 @@ const text = (html: string): string =>
 
 function read(view: DecisionView, ui: DecisionUi = { picked: defaultPick(view), check: OK }) {
   const html = decisionCard(view, ui, NOW);
-  const status = /role="status">(.*?)<\/div><div class="dc-slot" data-slot="foot">/s.exec(html)?.[1] ?? '';
+  const status = /role="status">(.*?)<\/div><div class="dc-slot" data-slot="pq">/s.exec(html)?.[1] ?? '';
   const button = /<button [^>]*main-act[^>]*>(.*?)<\/button>/.exec(html);
   return {
     html,
@@ -409,6 +409,11 @@ describe('the decision card', () => {
     expect(text(html)).toContain('A newer kind of key, built to resist quantum computers.');
   });
 
+  it('puts the post-quantum switch below the check line', () => {
+    const { html } = read({ ...strong, pqSwitch: true });
+    expect(html.indexOf('role="status"')).toBeLessThan(html.indexOf('data-f="pq"'));
+  });
+
   it('offers a refund as text when nobody is a likely owner', () => {
     const got = read(noOwner);
     expect(text(got.html)).toContain('No likely owner. Refund it. Credit a customer instead');
@@ -543,7 +548,7 @@ function mount(hooks: Partial<DecisionHooks> = {}) {
   const listeners = new Map<string, (event: unknown) => void>();
   const host = {
     set innerHTML(_shell: string) {
-      for (const name of ['head', 'top', 'pick', 'status', 'foot']) slots.set(name, new Slot());
+      for (const name of ['head', 'top', 'pick', 'status', 'pq', 'foot']) slots.set(name, new Slot());
     },
     querySelector(selector: string) {
       const slot = /data-slot="(\w+)"/.exec(selector)?.[1] ?? (selector === '[role="status"]' ? 'status' : undefined);

@@ -5,7 +5,7 @@ import { customersHtml, payLinkDialog, payLinkHtml, payLinkInvoices } from './cu
 import { paymentRows, rowAmount } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
-import { config, stray } from './testing.ts';
+import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from './testing.ts';
 
 const FACTORY = {
   address: '0xabababababababababababababababababababab',
@@ -179,6 +179,15 @@ describe('customers list', () => {
     expect(bob).toContain('<li>INV-9<b class="num">');
     expect(bob.indexOf('data-paylink')).toBeLessThan(bob.indexOf('Last payments'));
     expect(bob.indexOf('Last payments')).toBeLessThan(bob.indexOf('Addresses'));
+  });
+
+  it('says beside open invoices that Test mode credits are not counted, when there is a Test mode', () => {
+    const invoiced = config.customers.map((c) => ({ ...c, openInvoices: [{ reference: 'INV-9', amount: 1n }] }));
+    const note = 'Test mode credits are not counted here.';
+    expect(customersHtml(withSandboxTreasury(SANDBOX_TREASURY).deployments, invoiced, rows)).toContain(note);
+    const plain = { ...config.deployments };
+    delete plain.sandbox;
+    expect(customersHtml(plain, invoiced, rows)).not.toContain(note);
   });
 
   it('lists an invoice paid less the transfer fee as paid, and says the fee', () => {
@@ -388,7 +397,18 @@ describe('pay link', () => {
   it('says what is wrong with an amount and offers no link, and stays quiet while empty', () => {
     expect(link('1,5')).toContain('Use a dot for decimals');
     expect(link('1,5')).not.toContain('data-copy');
-    expect(link('')).toBe('');
+  });
+
+  it('offers a disabled copy button with the reason until the amount makes a link', () => {
+    for (const [amount, reason] of [
+      ['', 'Enter an amount to get the link.'],
+      ['0.5', 'The amount is below the 1.00 USDC minimum.'],
+    ] as const) {
+      const html = link(amount);
+      expect(html).toContain(`id="pay-link-why">${reason}</p>`);
+      expect(html).toContain('aria-disabled="true" aria-describedby="pay-link-why">Copy link</button>');
+      expect(html).not.toContain('data-copy');
+    }
   });
 
   it('keeps the gap of the dialog between the address and its button', () => {
