@@ -1176,7 +1176,7 @@ describe('the webhook routes and step', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(
-      { ...withGate(), WEBHOOK_URLS: 'https://hooks.example/a' },
+      Object.assign(withGate(), { WEBHOOK_URLS: 'https://hooks.example/a' }),
       0,
       main(),
       () => Promise.resolve(),
