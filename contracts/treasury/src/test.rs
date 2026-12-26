@@ -226,6 +226,7 @@ impl Fixture {
 }
 
 mod batch;
+mod pair;
 mod pq;
 mod property;
 mod sequence;
