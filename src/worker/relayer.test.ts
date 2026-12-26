@@ -16,7 +16,7 @@ import { SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET, type LiveStrays } from './strays.ts
 import type { RefundLegDeps } from './refund-leg.ts';
 import type { Outcome } from '../web/actions.ts';
 import { APPROVER_LOCK, namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
-import { memoryStorage, transfersRpc } from './testing.ts';
+import { memoryStorage, namespaceOf, transfersRpc } from './testing.ts';
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
@@ -208,6 +208,7 @@ describe('the relay route', () => {
       limit?: boolean;
       keepAlive?: (work: Promise<unknown>) => void;
       wire?: typeof wire;
+      gate?: GateNamespace;
       ip?: string;
       keys?: string[];
     } = {},
@@ -218,7 +219,7 @@ describe('the relay route', () => {
     };
     const found = {
       ...bindings,
-      SEND_GATE: gate,
+      SEND_GATE: over.gate ?? gate,
       REFUND_LEG_LIMIT: visitorLimit(over),
     };
     return fetchPublic(
@@ -268,14 +269,12 @@ describe('the relay route', () => {
   });
 
   it('hands the relay work to keepAlive so a dropped request still releases the send gate', async () => {
-    const keepAlive = vi.fn();
-    const stuck = (() => ({
-      attestOnce: () => new Promise(() => undefined),
-      receiveClient: () => ({ receive }),
-    })) as unknown as typeof wire;
-    void call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, wire: stuck });
-    await Promise.resolve();
-    expect(keepAlive).toHaveBeenCalledTimes(1);
+    const keepAlive = vi.fn<(work: Promise<unknown>) => void>();
+    const gate = namespaceOf();
+    await call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, gate });
+    expect(keepAlive).toHaveBeenCalledOnce();
+    await expect(keepAlive.mock.calls[0]?.[0]).resolves.toBe('done');
+    expect(await namespaceGate(gate).claim(false)).toBe(true);
   });
 });
 
