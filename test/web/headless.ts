@@ -206,14 +206,15 @@ const missingMemos = async (run: Run): Promise<void> => {
   await go('memos');
   await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
   const memoText = await desk.locator('[data-view="memos"]').innerText();
-  for (const part of ['Possible owner', 'Check with the memo hidden', 'Of 3 deposits. 25.00 XLM'])
+  for (const part of ['Possible owner', 'Same test on this account', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
   const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
   await desk.locator('#memo-form button[type="submit"]').click();
   await again.catch(() => {
     problems.push('desk: Check account does not read the same account again.');
   });
-  const refund = desk.locator('#memo-body tr.ex');
+  const refund = desk.locator('#memo-body .memo-result');
+  await desk.locator('#memo-body [data-memo-row]').nth(1).click();
   const beforeCheck = problems.length;
   await desk.locator('[data-memo-check]').click();
   await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
@@ -1676,6 +1677,7 @@ const accessibility = async (run: TestRun): Promise<void> => {
         if (path.startsWith('pay.html?id=999') || path === '404.html') await audit.locator('.co.inv').waitFor();
         await checkAccess(where);
         if (path === '#memos') {
+          await audit.locator('#memo-body [data-memo-row]').nth(1).click();
           await audit.locator('[data-memo-check]').click();
           await audit.locator('#memo-body h3', { hasText: 'Do not refund yet' }).waitFor({ timeout: 30_000 });
           await checkAccess(`${where} refund check`);

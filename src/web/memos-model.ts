@@ -27,7 +27,7 @@ import {
 import { UNIT } from '../recovery/usdc.ts';
 import { badge } from './badges.ts';
 import { icon } from './icons.ts';
-import { oddMemosHtml } from './odd-memos.ts';
+import { oddList, type OddList } from './odd-memos.ts';
 import { dateOf, dayOf } from './payments.ts';
 import { copyHtml, rowsSkeletonHtml, shortId } from './shared.ts';
 
@@ -39,6 +39,9 @@ export const EXAMPLES = [
 ] as const;
 
 export const DEMO_ACCOUNT = 'GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E';
+
+const nameFor = (account: string): string =>
+  account === DEMO_ACCOUNT ? 'the Testnet demo' : (EXAMPLES.find(([, id]) => id === account)?.[0] ?? shortId(account));
 
 export const networkOf = (account: string): Network => (account === DEMO_ACCOUNT ? NETWORKS.testnet : NETWORKS.public);
 
@@ -68,6 +71,7 @@ const TYPO_PAYMENTS = [
 ] as const;
 
 export interface MemoRead {
+  readonly account?: string;
   readonly network: Network;
   readonly phase: 'reading' | 'checking' | 'done' | 'invalid' | 'missing' | 'unreadable' | 'busy' | 'offline';
   readonly now: number;
@@ -116,7 +120,15 @@ export async function readMemos(
   network: Network = NETWORKS.public,
 ): Promise<MemoRead> {
   const owners = new Map<bigint, Owner | 'failed'>();
-  let read: MemoRead = { network, phase: 'reading', now: io.now().getTime(), deposits: [], owners, capped: false };
+  let read: MemoRead = {
+    account,
+    network,
+    phase: 'reading',
+    now: io.now().getTime(),
+    deposits: [],
+    owners,
+    capped: false,
+  };
   const update = (change: Partial<MemoRead>): MemoRead => {
     read = { ...read, ...change };
     if (current()) show(read);
@@ -275,22 +287,51 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   const value = named === '' ? (parts.shift() ?? '0 named') : named;
   const warning = named === '' && shared > 0 ? 'Not safe to refund to the sender.' : '';
   const rest = parts.length === 0 ? '' : `${parts.join(', ')}.`;
-  return [value, [warning, rest].filter(Boolean).join(' ')];
+  if (named === '') return [value, [warning, rest].filter(Boolean).join(' ')];
+  const ask = shared + unknown + unnamed;
+  const who = [
+    shared > 0 ? `${count(shared)} shared ${shared === 1 ? 'sender' : 'senders'}` : '',
+    unknown > 0 ? `${count(unknown)} unknown` : '',
+    unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
+  ].filter(Boolean);
+  const more = ask === 0 ? '' : `${count(ask)} more: ask before refunding. ${who.join(', ')}.`;
+  const open = [
+    unchecked > 0 ? `${count(unchecked)} not checked.` : '',
+    !failed(read) && pending > 0 ? `${count(pending)} still to check.` : '',
+  ];
+  return [value, [more, ...open].filter(Boolean).join(' ')];
 }
 
 const cell = (label: string, value: string, caption: string): string =>
   `<section class="cell"><div class="kpi-h">${label}</div><div class="kpi-v">${value}</div>` +
   `<div class="kpi-c">${caption}</div></section>`;
 
+const outside = (href: string, text: string): string =>
+  `<a href="${href}" target="_blank" rel="noreferrer noopener">${text}</a>`;
+
+const testedCell = (): string =>
+  cell(
+    'Tested on 10,148 deposits',
+    '657 of 665 <small>likely owners right</small>',
+    `Possible owners 422 of 518. ${outside(REAL_DEPOSITS, 'How we tested')}`,
+  );
+
+const periodLabel = (read: MemoRead): string => {
+  const on = read.account === undefined ? '' : ` on ${nameFor(read.account)}`;
+  return read.capped || cutByHistory(read)
+    ? `No memo${on}, since ${shortDay(backTo(read))}`
+    : `No memo${on}, last ${String(daysOf(read))} days`;
+};
+
 export function stripHtml(read: MemoRead): string {
-  if (read.deposits.length === 0) return '';
+  if (read.deposits.length === 0) {
+    if (read.phase !== 'reading') return '';
+    const skeleton = '<div class="skel"></div>';
+    return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Owner', skeleton, '')}${testedCell()}</div>`;
+  }
   const rows = noMemo(read);
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
-  const label =
-    read.capped || cutByHistory(read)
-      ? `No memo, since ${shortDay(backTo(read))}`
-      : `No memo, last ${String(daysOf(read))} days`;
   const [owner, others] = ownerLine(
     rows.map((row) => read.owners.get(row.token)),
     read,
@@ -298,12 +339,13 @@ export function stripHtml(read: MemoRead): string {
   return (
     `<div class="strip">` +
     cell(
-      label,
+      periodLabel(read),
       count(rows.length),
       `Of ${plural(read.deposits.length, 'deposit')}. ${sum('XLM')} XLM and ${sum('USDC')} USDC.` +
         (failed(read) ? ' Incomplete.' : ''),
     ) +
     cell('Owner', owner, others) +
+    testedCell() +
     `</div>`
   );
 }
@@ -314,48 +356,81 @@ const external = (path: string, text: string, network: Network): string =>
 
 const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
 
-function answerHtml(found: Owner, mixed: boolean): string {
+type Glyph = 'check' | 'alert' | 'wallet' | 'search' | 'clock';
+
+interface Told {
+  readonly tone: string;
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly fact: string;
+  readonly evidence: string;
+  readonly next: string;
+  readonly proof?: string;
+}
+
+function toldOf(found: Owner, mixed: boolean): Told {
   const { answer, owner = '', earlier, memos, withoutMemo = 0, historyCutOffAt } = found;
   const without = withoutMemo === 0 ? '' : `${count(withoutMemo)} without one`;
   const and = without === '' ? '' : `, and ${without}`;
   const had = withoutMemo === 1 ? 'deposit had' : 'deposits had';
   const bare = withoutMemo === 0 ? '' : ` ${count(withoutMemo)} earlier ${had} no memo.`;
-  const [tone, glyph, label, line] = (
+  const times = earlier === 1 ? 'once' : `${count(earlier)} times`;
+  const named = { fact: `Memo ${escapeHtml(printable(owner))}, ${times}`, next: 'Confirm before crediting.' };
+  const told = (
     {
-      likely: [
-        'ok',
-        'check',
-        'Likely owner',
-        `${memoText(owner)}. ${count(earlier)} earlier deposits with a memo from this sender, all with it${and}.`,
-      ],
-      possible: [
-        'warn',
-        'alert',
-        'Possible owner',
-        `${memoText(owner)}, on ${plural(earlier, 'earlier deposit')} with a memo${and}. Confirm before crediting.`,
-      ],
-      shared: [
-        '',
-        'wallet',
-        'Shared sender',
-        `This sender used ${plural(memos, 'memo')}${mixed ? ' in the deposits read' : ''}.${bare} Ask before refunding.`,
-      ],
-      unknown: [
-        '',
-        'search',
-        'Unknown sender',
-        `No earlier deposit with a memo from this sender was seen${without === '' ? '' : `, only ${without}`}. Ask the sender.`,
-      ],
-      unnamed: [
-        '',
-        'search',
-        'No owner named',
-        'This account gets a new memo for almost every deposit. Ask the sender.',
-      ],
-    } satisfies Record<Owner['answer'], [string, 'check' | 'alert' | 'wallet' | 'search', string, string]>
+      likely: {
+        tone: 'ok',
+        glyph: 'check',
+        label: 'Likely owner',
+        ...named,
+        evidence: `${memoText(owner)}. ${count(earlier)} earlier deposits with a memo from this sender, all with it${and}.`,
+        proof: 'Likely owners were right 657 of 665 times.',
+      },
+      possible: {
+        tone: 'warn',
+        glyph: 'alert',
+        label: 'Possible owner',
+        ...named,
+        evidence: `${memoText(owner)}, on ${plural(earlier, 'earlier deposit')} with a memo${and}.`,
+        proof: 'Possible owners were right 422 of 518 times.',
+      },
+      shared: {
+        tone: '',
+        glyph: 'wallet',
+        label: 'Shared sender',
+        fact: `${count(memos)} memos used`,
+        evidence:
+          `This sender used ${plural(memos, 'memo')}${mixed ? ' in the deposits read' : ''}.${bare} ` +
+          'A shared sender is one account that pays for several customers.',
+        next: 'Ask before refunding.',
+      },
+      unknown: {
+        tone: '',
+        glyph: 'search',
+        label: 'Unknown sender',
+        fact: 'No earlier memo',
+        evidence: `No earlier deposit with a memo from this sender was seen${without === '' ? '' : `, only ${without}`}.`,
+        next: 'Ask the sender.',
+      },
+      unnamed: {
+        tone: '',
+        glyph: 'search',
+        label: 'No owner named',
+        fact: 'New memos each time',
+        evidence: 'This account gets a new memo for almost every deposit.',
+        next: 'Ask the sender.',
+      },
+    } satisfies Record<Owner['answer'], Told>
   )[answer];
   const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
-  return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;
+  return { ...told, evidence: `${told.evidence}${cut}` };
+}
+
+function answerOf(deposit: Payment, read: MemoRead, mixed: boolean): Told {
+  const found = read.owners.get(deposit.token);
+  if (found !== undefined && found !== 'failed') return toldOf(found, mixed);
+  const label = found === 'failed' || failed(read) ? 'Not checked' : 'Checking';
+  return { tone: '', glyph: 'clock', label, fact: '', evidence: 'The sender is not checked yet.', next: '' };
 }
 
 export interface Panel {
@@ -402,63 +477,190 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
   );
 }
 
-function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean, panel: Panel | undefined): string {
-  const found = read.owners.get(deposit.token);
-  const received = `${dateOf(Date.parse(deposit.time) / 1000)} UTC`;
-  const from = external(`account/${deposit.sender}`, deposit.sender, read.network);
-  const transaction = external(`tx/${deposit.hash}`, deposit.hash, read.network);
-  const own = panel?.token === deposit.token ? panel : undefined;
-  const name = `Check refund of ${money(deposit.amount)} ${deposit.asset} from ${shortId(deposit.sender)}`;
-  const attributes = ` aria-label="${escapeHtml(name)}" aria-expanded="${String(own !== undefined)}"`;
-  const check = read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check refund', attributes)}</div>` : '';
-  const opened = own ? `<tr class="ex"><td colspan="5">${own.html}</td></tr>` : '';
-  const owner =
-    found === undefined
-      ? `<span class="muted">${failed(read) ? 'Not checked' : 'Checking'}</span>`
-      : found === 'failed'
-        ? '<span class="muted">Not checked</span>'
-        : answerHtml(found, mixed);
+export interface MemoView {
+  readonly selected?: bigint | undefined;
+  readonly detail?: boolean;
+  readonly panel?: Panel | undefined;
+}
+
+interface Row {
+  readonly key: string;
+  readonly amount: string;
+  readonly time: string;
+  readonly badge: string;
+  readonly why: string;
+}
+
+const then = (next: string): string => (next === '' ? '' : `<span class="next">. ${next}</span>`);
+
+const rowHtml = ({ key, amount, time, badge: label, why }: Row, current: boolean): string =>
+  `<button type="button" class="row" data-memo-row="${key}"${current ? ' aria-current="true"' : ''}>` +
+  `<span class="amt">${amount}</span><span class="when muted">${shortDay(time)}</span>${label}` +
+  `<span class="why muted">${why}</span></button>`;
+
+const BACK = `<button type="button" class="btn back" data-memo-back>${icon('back')}Deposits</button>`;
+
+const amountHtml = (tag: 'h2' | 'span', value: string, asset: string, badges: string): string =>
+  `<div class="det-h"><${tag} class="amt">${value}<small>${asset}</small></${tag}><span class="acts">${badges}</span></div>`;
+
+const todo = (next: string): string => (next === '' ? '' : `<div><h3>What to do</h3><p>${next}</p></div>`);
+
+function paneHtml(deposit: Payment, read: MemoRead, badges: string, rest: string): string {
+  const link = (path: string, text: string): string => external(path, text, read.network);
+  const from = read.account === undefined ? '' : `<dt>Paid to</dt><dd>${escapeHtml(nameFor(read.account))}</dd>`;
   return (
-    `<tr id="memo-${String(deposit.token)}"><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
-    `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
-    `<td class="hide-sm">${from}</td><td>${owner}${check}</td><td class="hide-sm">${transaction}</td></tr>` +
-    opened
+    `<section class="det" aria-label="Deposit">${BACK}${amountHtml('h2', money(deposit.amount), deposit.asset, badges)}` +
+    `<dl class="kv"><dt>Received</dt><dd>${dateOf(Date.parse(deposit.time) / 1000)} UTC</dd>${from}` +
+    `<dt>From</dt><dd>${link(`account/${deposit.sender}`, deposit.sender)}</dd>` +
+    `<dt>Transaction</dt><dd>${link(`tx/${deposit.hash}`, deposit.hash)}</dd></dl>${rest}</section>`
   );
 }
 
-const empty = (glyph: 'check' | 'card', text: string): string =>
-  `<div class="tbl"><div class="empty">${icon(glyph)}<b>${text}</b></div></div>`;
+function depositPane(deposit: Payment, read: MemoRead, told: Told, panel: Panel | undefined): string {
+  const own = panel?.token === deposit.token ? panel : undefined;
+  const name = `Check before refunding ${money(deposit.amount)} ${deposit.asset} from ${shortId(deposit.sender)}`;
+  const attributes = ` aria-label="${escapeHtml(name)}" aria-expanded="${String(own !== undefined)}"`;
+  const check =
+    read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check before refunding', attributes)}</div>` : '';
+  return paneHtml(
+    deposit,
+    read,
+    badge(told.tone, told.glyph, told.label),
+    `<div><h3>Evidence</h3><p>${told.evidence}</p>${told.proof ? `<p class="note">${told.proof}</p>` : ''}</div>` +
+      todo(told.next) +
+      check +
+      (own ? `<div class="memo-result">${own.html}</div>` : ''),
+  );
+}
 
-function depositsHtml(read: MemoRead, panel: Panel | undefined): string {
-  const rows = noMemo(read);
-  const reading = read.phase === 'reading';
-  if (rows.length === 0) {
-    if (reading) return `<div class="tbl">${rowsSkeletonHtml(`Reading Stellar ${nameOf(read)}.`)}</div>`;
-    if (failed(read)) return '';
-    const all = read.deposits.length;
-    return empty(
-      'check',
-      all === 1
-        ? `None. The only deposit ${periodOf(read)} carries a memo.`
-        : `None. All ${count(all)} deposits ${periodOf(read)} carry a memo.`,
-    );
+const oddBadge = badge('warn', 'alert', 'Check memo');
+
+function oddPane(row: OddList['rows'][number], read: MemoRead, lede: string): string {
+  const notes = row.notes.map((note) => `<p>${note}</p>`).join('');
+  return paneHtml(
+    row.deposit,
+    read,
+    oddBadge,
+    `<div><h3>Evidence</h3><p>${row.fact}. ${lede}</p>${notes}</div>` + todo('Confirm before crediting.'),
+  );
+}
+
+const casePayments = (): string =>
+  `<ol class="memo-pays">` +
+  TYPO_PAYMENTS.map(
+    ([sent, payment, hash]) =>
+      `<li><span class="muted">${sent} UTC</span><span>${payment}</span>${external(`tx/${hash}`, hash, NETWORKS.public)}</li>`,
+  ).join('') +
+  `</ol>`;
+
+const casePane = (shown: boolean): string =>
+  `<section class="det" aria-label="One wrong digit"${shown ? '' : ' hidden'}>${BACK}` +
+  amountHtml('span', '20.14', 'USDC', badge('info', 'clock', 'Past case') + badge('warn', 'alert', 'Possible owner')) +
+  `<div><h2>One wrong digit, 13 December 2026</h2>` +
+  `<p class="note">A sender paid an account the StellarExpert directory lists as Binance.</p></div>${casePayments()}` +
+  `<p>Inflowtrace names 399245431 as the possible owner, one typo away.</p>` +
+  todo('Confirm with that customer before crediting.') +
+  `<p class="note">Possible owners were right 422 of 518 times. ${outside(TYPO_COMMAND, 'The command that lists it')} ` +
+  `for older days. This page reads recent ones only.</p></section>`;
+
+const caseRow = (current: boolean): string =>
+  rowHtml(
+    {
+      key: 'case',
+      amount: '20.14 USDC',
+      time: '2026-12-13T06:26:00Z',
+      badge: badge('warn', 'alert', 'Possible owner'),
+      why:
+        '<span class="wide">One digit too many</span>' +
+        '<span class="next">20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.</span>',
+    },
+    current,
+  );
+
+const empty = (glyph: 'check' | 'card', text: string): string =>
+  `<div class="empty">${icon(glyph)}<b>${text}</b></div>`;
+
+const group = (title: string): string => `<h3 class="memo-group">${title}</h3>`;
+
+function noMemoList(read: MemoRead, rows: readonly Payment[], told: readonly Told[], current?: bigint): string {
+  if (read.phase === 'invalid' || read.phase === 'missing' || read.phase === 'unreadable') return '';
+  if (rows.length > 0) {
+    const incomplete = failed(read) ? ` ${badge('warn', 'alert', 'Incomplete')}` : '';
+    const list = rows.map((deposit, i) => {
+      const { tone, glyph, label, fact, next } = told[i] as Told;
+      return rowHtml(
+        {
+          key: String(deposit.token),
+          amount: `${money(deposit.amount)} ${deposit.asset}`,
+          time: deposit.time,
+          badge: badge(tone, glyph, label),
+          why: `${fact}${then(next)}`,
+        },
+        deposit.token === current,
+      );
+    });
+    return `${group(`No memo${incomplete}`)}${list.join('')}`;
   }
+  if (read.phase === 'reading') return `${group('No memo')}${rowsSkeletonHtml(`Reading Stellar ${nameOf(read)}.`)}`;
+  if (failed(read)) return '';
+  const all = read.deposits.length;
+  if (all === 0) {
+    const checkable = read.left?.length ? 'to check ' : '';
+    return read.phase === 'done' ? empty('card', `No XLM or USDC deposits ${checkable}${periodOf(read)}.`) : '';
+  }
+  return empty(
+    'check',
+    all === 1
+      ? `None. The only deposit ${periodOf(read)} carries a memo.`
+      : `None. All ${count(all)} deposits ${periodOf(read)} carry a memo.`,
+  );
+}
+
+function oddRows(odd: OddList | undefined, current?: bigint): string {
+  if (!odd) return '';
+  if (odd.rows.length === 0) return `${group(odd.title)}<p class="memo-note note">${odd.lede}</p>`;
+  const rows = odd.rows.map(({ deposit, fact }) =>
+    rowHtml(
+      {
+        key: String(deposit.token),
+        amount: `${money(deposit.amount)} ${deposit.asset}`,
+        time: deposit.time,
+        badge: oddBadge,
+        why: `${fact}${then('Confirm before crediting.')}`,
+      },
+      deposit.token === current,
+    ),
+  );
+  return `${group(odd.title)}${rows.join('')}`;
+}
+
+function splitHtml(read: MemoRead, { selected, detail = false, panel }: MemoView): string {
+  const rows = noMemo(read);
   const senders = historiesBySender(read.deposits);
+  const told = rows.map((row) => answerOf(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2));
+  const odd = read.phase === 'checking' || read.phase === 'done' ? oddList(read.deposits, read.oddSent) : undefined;
+  const at = rows.findIndex((row) => row.token === selected);
+  const oddAt = odd?.rows.find((row) => row.deposit.token === selected);
+  const deposit = rows[at];
+  const pane = deposit
+    ? depositPane(deposit, read, told[at] as Told, panel)
+    : oddAt && odd
+      ? oddPane(oddAt, read, odd.lede)
+      : '';
+  const left = read.phase === 'reading' ? '' : notCheckedHtml(read);
   return (
-    `<section class="panel t" aria-label="Deposits with no memo"><div class="ph"><div><h2>Deposits with no memo</h2>` +
-    `<p class="lede">We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, ` +
-    `possible owners 422 times out of 518.</p></div>` +
-    `${failed(read) ? badge('warn', 'alert', 'Incomplete') : ''}</div><table><thead><tr><th class="hide-sm">Received</th>` +
-    `<th>Amount</th><th class="hide-sm">From</th><th>Owner</th><th class="hide-sm">Transaction</th></tr></thead>` +
-    `<tbody>${rows.map((row) => rowHtml(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2, panel)).join('')}</tbody></table></section>`
+    `<div class="split memo-split" data-m="${detail ? 'detail' : 'list'}"><div class="list">` +
+    `${group('Past case, paid to Binance')}${caseRow(pane === '')}` +
+    `${noMemoList(read, rows, told, selected)}${oddRows(odd, selected)}${left}</div>` +
+    `<div class="det-wrap">${casePane(pane === '')}${pane}</div></div>`
   );
 }
 
 function checkHtml(read: MemoRead): string {
   if (read.phase !== 'checking' && read.phase !== 'done') return '';
-  const head = `<section class="panel t" aria-label="Check with the memo hidden"><div class="ph"><div><h2>Check with the memo hidden</h2>`;
+  const about = 'Same test on this account';
   if (backTo(read) > iso(read.now - ENOUGH_DAYS * DAY_MS))
-    return `${head}<p class="lede">Not enough history was read to run this check.</p></div></div></section>`;
+    return `<p class="note">${about}: Not enough history was read to run this check.</p>`;
   const tally = check(
     read.deposits.toSorted((a, b) => Number(a.token - b.token)),
     iso(read.now - HIDDEN_DAYS * DAY_MS),
@@ -467,13 +669,17 @@ function checkHtml(read: MemoRead): string {
   const { likely, possible, lastMemo } = tally;
   const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
     `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
+  const sum = ({ right, wrong }: { right: number; wrong: number }): string =>
+    `${count(right)} right, ${count(wrong)} wrong`;
   return (
-    `${head}<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
-    `from earlier deposits only.</p></div></div><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
+    `<details class="panel memo-own" id="memo-own"><summary>${about}, last 3 days: ` +
+    `<b>likely ${sum(likely)}. Possible ${sum(possible)}.</b></summary>` +
+    `<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
+    `from earlier deposits only.</p><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
     `<tbody>${line('Likely owner', likely)}${line('Possible owner', possible)}` +
-    `${line("Sender's last memo (simple rule)", lastMemo)}</tbody></table><div class="ph"><p class="lede">` +
-    `We named nobody for the other ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
-    `<a href="${REAL_DEPOSITS}" target="_blank" rel="noreferrer noopener">The same check on 10,148 deposits</a></p></div></section>`
+    `${line("Sender's last memo (simple rule)", lastMemo)}</tbody></table>` +
+    `<p class="lede">We named nobody for the other ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
+    `${outside(REAL_DEPOSITS, 'The same check on 10,148 deposits')}</p></details>`
   );
 }
 
@@ -493,11 +699,16 @@ function notCheckedHtml({ left = [], network }: MemoRead): string {
   return text && message('info', text);
 }
 
-export function bodyHtml(read: MemoRead, panel?: Panel): string {
+export function bodyHtml(read: MemoRead, view: MemoView = {}): string {
+  const only = (notes: string): string => notes + splitHtml(read, view);
   if (read.phase === 'unreadable') {
     const from = read.historyStart === undefined ? 'for a limited time' : `from ${day(read.historyStart)}`;
-    return alertMessage(`Stellar's server keeps payments only ${from}, so this window cannot be read.`);
+    return only(alertMessage(`Stellar's server keeps payments only ${from}, so this window cannot be read.`));
   }
+  if (read.phase === 'invalid')
+    return only(alertMessage('That is not a Stellar account address. It starts with G and has 56 characters.'));
+  if (read.phase === 'missing')
+    return only(alertMessage(`There is no account with this address on Stellar ${nameOf(read)}.`));
   const cut =
     cutByHistory(read) && read.historyStart !== undefined
       ? message(
@@ -505,12 +716,6 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
           `Stellar's server keeps payments only from ${stamp(read.historyStart)}, so nothing before it was read.`,
         )
       : '';
-  if (read.phase === 'invalid')
-    return alertMessage('That is not a Stellar account address. It starts with G and has 56 characters.');
-  if (read.phase === 'missing')
-    return alertMessage(`There is no account with this address on Stellar ${nameOf(read)}.`);
-  if (read.phase === 'done' && read.deposits.length === 0)
-    return `${cut}${notCheckedHtml(read)}${empty('card', `No XLM or USDC deposits ${read.left?.length ? 'to check ' : ''}${periodOf(read)}.`)}`;
   const notes = [
     cut,
     read.phase === 'done' && read.unreached ? message('warn', 'Could not check every sender.', RETRY) : '',
@@ -521,14 +726,8 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
       ? message('warn', 'Most deposits here carry no memo, so this may not be a pooled account.')
       : '',
-    read.phase === 'reading' ? '' : notCheckedHtml(read),
   ].join('');
-  if (failed(read) && read.deposits.length === 0) return notes;
-  const odd =
-    read.phase === 'checking' || read.phase === 'done'
-      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network), read.oddSent)
-      : '';
-  return `${notes}${depositsHtml(read, panel)}${odd}${checkHtml(read)}`;
+  return only(notes) + checkHtml(read);
 }
 
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
@@ -540,34 +739,31 @@ export function rereadReason({ phase }: MemoRead): string {
 
 export const rereadFailedHtml = (read: MemoRead): string => message('warn', rereadReason(read), RETRY);
 
-const typoHtml = (): string =>
-  `<section class="panel t" aria-label="One wrong digit"><div class="ph"><div><h2>One wrong digit, 13 December 2026</h2>` +
-  `<p class="lede">A sender paid an account the StellarExpert directory lists as Binance.</p></div></div>` +
-  `<table><thead><tr><th>Sent (UTC)</th><th>Payment</th><th>Transaction</th></tr></thead><tbody>` +
-  TYPO_PAYMENTS.map(
-    ([sent, payment, hash]) =>
-      `<tr><td>${sent}</td><td>${payment}</td><td>${external(`tx/${hash}`, hash, NETWORKS.public)}</td></tr>`,
-  ).join('') +
-  `</tbody></table><div class="ph"><p class="lede">Inflowtrace names 399245431 as the possible owner, one typo away. ` +
-  `<a href="${TYPO_COMMAND}" target="_blank" rel="noreferrer noopener">The command that lists it</a> ` +
-  `(this page reads the last seven days only).</p></div></section>`;
+const UNREAD: MemoRead = {
+  network: NETWORKS.public,
+  phase: 'reading',
+  now: 0,
+  deposits: [],
+  owners: new Map(),
+  capped: false,
+};
 
 export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +
   `<span class="sr" id="memo-said" role="status"></span></div>` +
-  `<div id="memo-strip"></div>` +
-  `<p class="muted lead">Some businesses take every customer's money in one pooled account and tell them apart by a memo, ` +
-  `a short note on the payment. Find the deposits with no memo, and what the sender's ` +
-  `earlier payments say about the owner.</p>` +
-  typoHtml() +
+  `<p class="lead">Some businesses take every customer's money in one pooled account. A memo is the note naming the ` +
+  `customer. Without it, the business cannot tell whose money it is.</p>` +
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
   `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +
   `<button class="btn primary" type="submit">Check account</button></div></div><div class="acts"><span>Or try</span>` +
   [...EXAMPLES, ['Testnet demo', DEMO_ACCOUNT] as const]
-    .map(([name, address]) => `<button class="btn" type="button" data-memo-example="${address}">${name}</button>`)
+    .map(
+      ([name, address]) =>
+        `<button class="btn" type="button" data-memo-example="${address}" aria-pressed="false">${name}</button>`,
+    )
     .join('') +
   `</div><p class="hint">Your browser asks Stellar's public Horizon server directly. Checking a refund also asks StellarExpert about the sender. No address is sent to us.</p></form>` +
-  `<div id="memo-body"></div>` +
+  `<div id="memo-strip">${stripHtml(UNREAD)}</div>` +
+  `<div id="memo-body">${bodyHtml(UNREAD)}</div>` +
   `<p class="foot">A memo is not proof of ownership, and the account's owner may already have credited these deposits. ` +
-  `Account names come from the StellarExpert directory.<br>To settle a deposit yourself, ` +
-  `<a href="#sandbox">open Test mode</a>.</p>`;
+  `Account names come from the StellarExpert directory. <a href="#sandbox">Try settling one in Test mode</a></p>`;
