@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskView } from './desk-model.ts';
-import { idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled, type Reread } from './home-live.ts';
+import {
+  idleClock,
+  isLive,
+  onRevisit,
+  onTestPayment,
+  rereadDue,
+  watchSettled,
+  SETTLED_LINK,
+  type Reread,
+} from './home-live.ts';
 import { sessionKey } from './pay-model.ts';
+import { FakeElement } from './testing.ts';
 
 const due: Reread = { hidden: false, view: 'home', live: true, card: false, dialog: false, reading: false, idleMs: 0 };
 
@@ -58,7 +68,6 @@ describe('the Try it wiring', () => {
   });
 
   it('ticks settle once when the link appears, then stops watching', () => {
-    let link: object | null = null;
     let run = (): void => undefined;
     let watching = false;
     let ticks = 0;
@@ -73,14 +82,15 @@ describe('the Try it wiring', () => {
         watching = false;
       }
     }
-    const host = { querySelector: () => link } as unknown as Element;
+    const fake = new FakeElement();
+    const host = fake as unknown as Element;
     const observer = Fake as unknown as typeof MutationObserver;
     watchSettled(host, true, () => (ticks += 1), observer);
     expect(watching).toBe(false);
     watchSettled(host, false, () => (ticks += 1), observer);
     run();
     expect([watching, ticks]).toEqual([true, 0]);
-    link = {};
+    fake.holds(SETTLED_LINK, new FakeElement());
     run();
     expect([watching, ticks]).toEqual([false, 1]);
   });

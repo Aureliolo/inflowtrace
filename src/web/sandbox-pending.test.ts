@@ -13,7 +13,7 @@ import {
   stillPending,
   type PendingPayment,
 } from './sandbox-model.ts';
-import { stray } from './testing.ts';
+import { fakeStorage, stray } from './testing.ts';
 
 const sent: PendingPayment = {
   txHash: `0x${'ab'.repeat(32)}`,
@@ -43,11 +43,7 @@ describe('the pending test payment', () => {
   });
 
   it('keeps the payments in transit and the marks of those that arrived apart', () => {
-    const store = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, value),
-    };
+    const storage = fakeStorage();
     savePending(storage, [sent], sent.sentAt);
     saveMine(storage, new Set(['arrived']));
     expect(loadPending(storage, sent.sentAt, ['7'])).toEqual([sent]);
@@ -57,10 +53,7 @@ describe('the pending test payment', () => {
 
   it('keeps the facts of a sent refund over a reload, a few at most, and ignores what it cannot read', () => {
     const store = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, value),
-    };
+    const storage = fakeStorage(store);
     const hash = 'ab'.repeat(32);
     const approval = { choice: { kind: 'refund' as const }, at: 1, postQuantum: true, tx: hash, doneAt: 2 };
     const facts = {

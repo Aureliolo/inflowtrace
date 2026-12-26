@@ -17,7 +17,7 @@ import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision
 import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
-import { config, stray } from './testing.ts';
+import { FakeElement, config, stray } from './testing.ts';
 import { deskItems } from '../desk/items.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
@@ -505,18 +505,14 @@ describe('the decision card', () => {
   });
 });
 
-class Slot {
+class Slot extends FakeElement {
   className = '';
-  private html = '';
-  get innerHTML(): string {
-    return this.html;
+  override get innerHTML(): string {
+    return super.innerHTML;
   }
-  set innerHTML(value: string) {
+  override set innerHTML(value: string) {
     if (active?.slot === this) active = undefined;
-    this.html = value;
-  }
-  querySelector(): null {
-    return null;
+    super.innerHTML = value;
   }
 }
 
