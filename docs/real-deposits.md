@@ -7,7 +7,7 @@ A pooled account names its customers by memo. When a deposit arrives with no mem
 | Likely owner | Four or more earlier deposit transactions, all with one memo, and the sender's history read in full |
 | Possible owner | All with one memo, but only one to three of them, or the sender's history was cut off. A person confirms |
 | Shared sender | Earlier deposits used more than one memo. No owner is named |
-| Unknown sender | No earlier deposit seen |
+| Unknown sender | No earlier deposit with a memo seen |
 | No owner named | All with one memo, on an account that gives every order a new memo. See below |
 
 One exception: some accounts give every order a new memo. When the account has at least 30 deposit transactions with a memo and under 10% of them reuse one, no possible owner is named on fewer than four earlier deposit transactions. The list counts the whole period it read for this. The check with the memo hidden counts earlier deposits only.
