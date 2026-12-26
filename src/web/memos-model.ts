@@ -287,7 +287,7 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   const value = named === '' ? (parts.shift() ?? '0 named') : named;
   const warning = named === '' && shared > 0 ? 'Not safe to refund to the sender.' : '';
   const rest = parts.length === 0 ? '' : `${parts.join(', ')}.`;
-  if (named === '') return [value, [warning, rest].filter(Boolean).join(' ')];
+  if (named === '') return [value.replace(/ (.+)/u, ' <small>$1</small>'), [warning, rest].filter(Boolean).join(' ')];
   const ask = shared + unknown + unnamed;
   const who = [
     shared > 0 ? `${count(shared)} shared ${shared === 1 ? 'sender' : 'senders'}` : '',

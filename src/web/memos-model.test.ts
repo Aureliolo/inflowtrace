@@ -133,6 +133,7 @@ describe('the missing memos page', () => {
     expect(text(strip)).toContain(
       'Owner 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
     );
+    expect(strip).toContain('2 <small>from shared senders</small>');
     expect(strip).not.toContain('0 named');
   });
 
