@@ -111,7 +111,7 @@ fn a_listed_post_quantum_key_refunds_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &refund_of(&f, 300));
     pq_refund(&f, 1, &key, &signature).unwrap();
-    assert!(f.env.auths().is_empty());
+    assert_eq!(f.env.auths().len(), 0);
     let event = RefundedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
@@ -133,7 +133,7 @@ fn a_listed_post_quantum_key_credits_with_a_signature() {
     let (f, key) = listed();
     let signature = sign(&f.env, 1, &credit_of(&f, 300, 43));
     pq_credit(&f, 1, &signature, 43).unwrap();
-    assert!(f.env.auths().is_empty());
+    assert_eq!(f.env.auths().len(), 0);
     let event = CreditedPq {
         source_domain: DOMAIN,
         nonce: nonce(&f.env, 1),
