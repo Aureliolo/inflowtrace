@@ -102,7 +102,10 @@ export async function pollOnce(
     ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }),
     now,
   });
-  const covered = followed.stage === 'underpaid' && link.held(above(held)) >= followed.remaining;
+  const covered =
+    followed.stage === 'underpaid' &&
+    link.mine.some((a) => a.amount >= want.minimum) &&
+    link.held(above(held)) >= followed.remaining;
   const asked = covered ? { ...followed, sent: true as const } : followed;
   const progress =
     link.elsewhere && (asked.stage === 'waiting' || asked.stage === 'underpaid')
