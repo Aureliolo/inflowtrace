@@ -126,7 +126,7 @@ describe('the refund legs on a settled sandbox card', () => {
   it('notes a foreign or unreadable arrival beside the card, and nothing while it is on its way', () => {
     const item = done(leg);
     expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain(
-      'was not delivered, because its details do not match',
+      'we did not deliver it, because its details do not match',
     );
     expect(legNote(item, { ...leg, unavailable: true }, leg.sentAt)).toContain('could not be read');
     expect(legNote(item, leg, leg.sentAt)).toBe('');
@@ -168,7 +168,7 @@ describe('the refund legs on a settled sandbox card', () => {
     const answered = await readRefundLeg(answer(200, { foreign: true }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'foreign' });
     expect(panel({ ...leg, answer: { kind: 'foreign' } })).toContain(
-      'The refund left Stellar but was not delivered, because its details do not match this deposit. Open the Stellar transaction to check it.',
+      'The refund left Stellar, but we did not deliver it, because its details do not match this deposit. Open the Stellar transaction to check it.',
     );
     expect(legWaiting({ ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toBe(false);
   });
