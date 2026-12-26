@@ -3,7 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { NETWORKS, type HorizonIo } from '../memos/horizon.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
-import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
+import {
+  bodyHtml,
+  EXAMPLES,
+  fieldErrorHtml,
+  firstRow,
+  memosShellHtml,
+  readMemos,
+  statusText,
+  stripHtml,
+  type MemoRead,
+} from './memos-model.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
 const [DESK, ALICE, BOB, CAROL] = [1, 2, 3, 4].map(address) as [string, string, string, string];
@@ -108,13 +118,13 @@ describe('the missing memos page', () => {
       `No memo on ${shortId(DESK)}, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.`,
     );
     expect(text(strip)).toContain(
-      'Owner 1 likely, 1 possible 2 more: ask before refunding. 1 shared sender, 1 unknown.',
+      'Owner check 1 likely, 1 possible 2 more: ask before refunding. 1 shared sender, 1 unknown.',
     );
     expect(text(strip)).not.toContain('Not safe to refund');
     expect(panes(last)).toContain(`${icon('user')}Unknown sender`);
     const shown = text(panes(last));
     expect(shown).toContain('Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
-    expect(shown).toContain('Likely owners were right 657 of 665 times.');
+    expect(shown).not.toContain('were right');
     expect(shown).toContain('Memo "b", on 1 earlier deposit with a memo.');
     expect(shown).toContain('What to do Confirm before crediting.');
     expect(shown).toContain('This sender used 2 memos in the deposits read.');
@@ -131,7 +141,7 @@ describe('the missing memos page', () => {
   it('leads with shared senders when no owner is named', async () => {
     const { strip } = await read([...past(ALICE, ['a', 'b']), {}, {}, { from: BOB }]);
     expect(text(strip)).toContain(
-      'Owner 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
+      'Owner check 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
     );
     expect(strip).toContain('2 <small>from shared senders</small>');
     expect(strip).not.toContain('0 named');
@@ -139,7 +149,7 @@ describe('the missing memos page', () => {
 
   it('counts unknown senders when there is nothing else to show', async () => {
     const { strip } = await read([{ from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner 2 from unknown senders');
+    expect(text(strip)).toContain('Owner check 2 from unknown senders');
     expect(strip).not.toContain('0 named');
   });
 
@@ -170,7 +180,7 @@ describe('the missing memos page', () => {
     );
     const { body, strip } = await read([...orders, ...past(ALICE, ['a']), {}]);
     expect(text(body)).toContain('No owner named New memos each time . Ask the sender.');
-    expect(text(strip)).toContain('Owner 1 with no owner named');
+    expect(text(strip)).toContain('Owner check 1 with no owner named');
   });
 
   it('reads each deposit a few times to draw a large table, not once per row', () => {
@@ -233,8 +243,31 @@ describe('the missing memos page', () => {
       () => undefined,
     );
     expect(urls).toEqual([]);
-    expect(bodyHtml(last)).toContain('That is not a Stellar account address.');
+    expect(fieldErrorHtml(last)).toContain('class="res bad" role="alert"');
+    expect(fieldErrorHtml(last)).toContain('An account address has 56 characters, and this has 5.');
+    expect(bodyHtml(last)).not.toContain('role="alert"');
     expect(statusText(last)).toBe('');
+  });
+
+  it.each([
+    ['', 'Enter an account address.'],
+    [StrKey.encodeContract(Buffer.alloc(32, 1)), 'That is a contract address, not an account address.'],
+    ['hello', 'An account address starts with G.'],
+    [`${DESK.slice(0, -1)}${DESK.endsWith('A') ? 'B' : 'A'}`, 'At least one character in this address is wrong.'],
+  ])('says what is wrong with "%s"', async (account, fault) => {
+    const last = await readMemos(
+      account,
+      horizonOf([]).io,
+      () => true,
+      () => undefined,
+    );
+    expect(text(fieldErrorHtml(last))).toContain(fault);
+  });
+
+  it('heads the lists one level under the title', async () => {
+    const { body } = await read([{}]);
+    expect(body).toContain('<h2 class="memo-group">Past case, paid to Binance</h2>');
+    expect(body).not.toContain('<h3 class="memo-group">');
   });
 
   it('says so for an account that does not exist', async () => {
@@ -287,10 +320,11 @@ describe('the missing memos page', () => {
     expect(body).toContain('data-memo-retry');
   });
 
-  it('explains a pooled account and a memo before it asks for an address', () => {
+  it('says what a missing memo costs in one grey line', () => {
     expect(memosShellHtml()).toContain(
-      "Some businesses take every customer's money in one pooled account. A memo is the note naming the customer. Without it, the business cannot tell whose money it is.",
+      '<p class="hint">A deposit with no memo does not say which customer it is for.</p>',
     );
+    expect(memosShellHtml()).not.toContain('class="lead"');
   });
 
   it('warns when most deposits carry no memo', async () => {
@@ -431,9 +465,17 @@ describe('the missing memos page', () => {
     expect(picked).toContain('data-m="detail"');
   });
 
+  it('picks the first row that names an owner, else the first row', async () => {
+    const named = await read([...past(ALICE, ['a']), {}, { from: BOB }]);
+    expect(firstRow(named.last)).toBe(newestFirst(named.last)[1]?.token);
+    const unnamed = await read([{}, { from: BOB }]);
+    expect(firstRow(unnamed.last)).toBe(newestFirst(unnamed.last)[0]?.token);
+    expect(firstRow((await read([])).last)).toBeUndefined();
+  });
+
   it('counts a likely or possible owner and says how many more need asking', async () => {
     const { strip } = await read([...past(ALICE, ['a']), {}, { from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner 1 possible 2 more: ask before refunding. 2 unknown.');
+    expect(text(strip)).toContain('Owner check 1 possible 2 more: ask before refunding. 2 unknown.');
   });
 
   it('raises an alert for an error and not for a note', async () => {
