@@ -192,6 +192,7 @@ const hooks = (): DecisionHooks => desk.hooks as DecisionHooks;
 const view = (): DecisionView => desk.views.at(-1) as DecisionView;
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
