@@ -1250,4 +1250,19 @@ describe('pay again', () => {
     const [stored = ''] = [...store.values()];
     expect(JSON.parse(stored)).toMatchObject({ after: 5, sent: { tx } });
   });
+
+  it('drops its own wallet burn when the browser clock runs ahead of the ledger', async () => {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
+    const at = Date.now() - 60_000;
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at, txHash: 't' };
+    await page.wait(60_000);
+    Object.assign(location, { reload: vi.fn() });
+    await page.press({ act: 'again' });
+    const [stored = ''] = [...store.values()];
+    expect(JSON.parse(stored)).not.toHaveProperty('sent');
+  });
 });

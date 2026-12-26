@@ -51,6 +51,7 @@ import { announce, byId, initCopy, initTheme, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
+const CLOCK_MARGIN_MS = 2 * 60_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const FEE_WAIT_MS = 5000;
@@ -567,7 +568,7 @@ function start(customerId: string, amount: string): void {
         held: base,
         base,
         ...(session?.baseNetwork && { baseNetwork: session.baseNetwork }),
-        ...(sent && !sourceMatches(progress, sent.at) && { sent }),
+        ...(sent && !sourceMatches(progress, sent.at - CLOCK_MARGIN_MS) && { sent }),
         after: progress.at,
       });
       location.reload();
