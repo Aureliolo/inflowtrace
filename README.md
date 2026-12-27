@@ -195,4 +195,4 @@ Apache-2.0.
 
 ## Credits
 
-- Music in the demo video: "Aerosol of my Love" by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+- Music in the demo video: "Aerosol of my Love" by Kevin MacLeod (incompetech.com), edited, licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
