@@ -21,18 +21,21 @@ What you can use today:
 | The customer, in fees | 5% at [Binance.US](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). 50 USDT or USDC at [Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits). In our trace, returns were 1 USDC or 0.004 XLM short |
 | The customer, in time | A median of 67 hours for the [66 returns we traced](#what-happens-to-such-a-deposit). [Bitget](https://www.bitgetapp.com/support/articles/12560603811939) gives a typical 10 business days |
 | The business, in staff work | [MEXC](https://www.mexc.com/support/articles/15441726005529) says recovery "requires substantial manual review and processing". No public source gives the cost in money or hours |
+| The business, paying twice | In our week, 42 of 114 deposits with no memo may already have been sent back ([below](#how-often-it-happens-on-mainnet)). Some are chance matches |
 
-The volume can be large. Binance says it processes about [4,000 recoveries a month](https://www.binance.com/en/square/post/1322585), all mistakes and chains together, on an undated page. Upbit's operator counted [32,770 requests](https://dunamu.com/news/463) from October 2017 to December 2021. Neither figure is for memos on Stellar alone.
+Some depositors pay a recovery fee, as the table shows, so a business may already recover part of its cost. What it would gain here is less staff time and fewer wrong refunds. We have measured neither.
+
+Recovery work in general is common. Binance says it processes about [4,000 recoveries a month](https://www.binance.com/en/square/post/1322585), for failed deposits and missing memos, on an undated page. Upbit's operator counted [32,770 requests](https://dunamu.com/news/463) from October 2017 to December 2021. Neither figure is for memos on Stellar alone.
 
 ## Why their own process does not already do this
 
 In part it may. A Binance-labelled account already sends some deposits back, [in short runs](#what-happens-to-such-a-deposit), and no public page shows what any exchange checks inside. What the pages do show is where recovery starts: the customer files a request. That is so at [Binance](https://www.binance.com/en/support/faq/how-to-retrieve-crypto-deposit-with-wrong-or-missing-tag-memo-40b87335db904481888ef406b105442b), MEXC, Crypto.com and Bitget, and the last three say the work is done by hand.
 
-Inflowtrace starts from the ledger instead, before anyone complains:
+Inflowtrace starts from the ledger instead, without waiting for a request:
 
 - It lists the deposits with no memo.
 - It names a likely or possible owner where the sender's earlier payments give one. That is rare: 14 of the 114 in [our week](#how-often-it-happens-on-mainnet).
-- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 the money may already be back, so a second refund would pay twice. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
+- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 the money may already be back, so a second refund would pay twice. They point at 27 later payments, so some are chance matches. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
 
 An exchange also holds its own records, which we do not see. It may match better than we can.
 
@@ -66,9 +69,9 @@ Growth would have to come from other networks that use one shared address plus a
 - Circle's reference adds that CCTP stores only the raw 32-byte recipient, so the protocol cannot tell account types apart and assumes the `mintRecipient` is a contract ([Circle docs](https://developers.circle.com/cctp/references/stellar)).
 - Binance's self-service recovery lists a deposit without or with a wrong memo at the network withdrawal fee and 7 working days, and a deposit on an unsupported EVM network at 20 USDT and 30 working days. Recovery is not guaranteed ([Binance support](https://www.binance.com/en/support/faq/how-to-retrieve-a-deposit-that-hasn-t-arrived-with-self-service-recovery-4d1347b4d6d44564ba44ea785703a4fd)).
 - Kraken's deposit recovery page lists 200 EUR for an unsupported token on a supported network and 500 USD for an unlisted asset on an unsupported network, and says it tells you the fee before it starts ([Kraken support](https://support.kraken.com/articles/crypto-assets-deposit-recovery)).
-- An older Binance guide lists 200 BUSD for unlisted tokens on unsupported EVM networks and 500 BUSD for a cross-address deposit. It says fees are subject to change and that recovery is not guaranteed ([Binance Square](https://www.binance.com/en/square/post/1399469)).
+- An undated Binance guide lists 200 BUSD for unlisted tokens on unsupported EVM networks and 500 BUSD for a cross-address deposit. It says fees are subject to change and that recovery is not guaranteed ([Binance Square](https://www.binance.com/en/square/post/1399469)).
 - Stellar's developer guide says muxed accounts are better in the long term than memos, but "aren't yet supported by all wallets, exchanges, and anchors" ([Stellar docs](https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos)).
-- CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
+- CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only way to tell such balances apart is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
 - Binance says it processes about 4,000 recoveries a month. The page lists a missing or wrong memo among the mistakes and names XLM among the coins that need a memo. For that mistake it gives 2 to 3 days, 5 times the network withdrawal fee and a refund, which differs from its newer page above. It does not split the count by mistake or chain and gives no date ([Binance](https://www.binance.com/en/square/post/1322585)).
 - Upbit's operator counted 32,770 requests to recover mistaken deposits from October 2017 to December 2021, and says it recovered 31,670 of them ([Dunamu](https://dunamu.com/news/463)).
 - MEXC says that recovering a deposit with a missing or wrong memo "requires substantial manual review and processing" ([MEXC](https://www.mexc.com/support/articles/15441726005529)). Crypto.com applies a 50 USDT or USDC fee to recover one by hand ([Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits)).
@@ -76,7 +79,7 @@ Growth would have to come from other networks that use one shared address plus a
 
 ## Who receives cross-chain USDC
 
-Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). A public measurement by Grubstake counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers.
+Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide above). A public measurement by Grubstake counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers.
 
 ## How often it happens on mainnet
 
@@ -96,7 +99,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 
 - 27 of the 114 left an account labelled as Binance's own and went to another exchange, so even a withdrawal from a large exchange arrives without a memo.
 - 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
-- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because the money may already be back. They point at 27 later payments, so some are chance matches. It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain flag that asks for a memo (SEP-29).
+- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because the money may already be back. They point at 27 later payments, so some are chance matches. It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain data entry that asks for a memo (SEP-29).
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. This count does not show whether the exchange found the owner another way. Some deposits came back, [as counted below](#what-happens-to-such-a-deposit).
@@ -118,7 +121,7 @@ We traced 185 deposits that reached Binance from 25 November to 23 December 2026
 
 Of 63,298 CCTP deliveries to Stellar mainnet through Circle's forwarder between 27 April and 24 December 2026, 3 carried a muxed address, 63,268 went to a plain account, 26 to a contract, and in one we could read no recipient. The count holds every fast transfer in that span but standard transfers only from 17 December, and it leaves out failed calls and burns never submitted. The three are listed in [muxed-arrivals.csv](muxed-arrivals.csv). Each is about 0.50 USDC, so they may be tests.
 
-To repeat the fast transfers from 27 April 2026 21:16 to 24 December 2026 06:28 UTC, page through [`/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true`](https://horizon.stellar.org/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true) (Circle's fee recipient) on the public Horizon API, take the CCTP message from each contract call and count the forwarder recipients in its hook data that start with M. The standard transfers since 17 December came from the Soroban RPC `getEvents` call on MessageTransmitter `CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV`, which keeps only about seven days, so that part cannot be read again this way.
+To repeat the fast transfers from 27 April 2026 21:16 to 24 December 2026 06:28 UTC, page through [`/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true`](https://horizon.stellar.org/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true) on the public Horizon API, take the CCTP message from each contract call and count the forwarder recipients in its hook data that start with M. The standard transfers since 17 December came from the Soroban RPC `getEvents` call on MessageTransmitter `CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV`, which keeps only about seven days, so that part cannot be read again this way.
 
 So today's cross-chain deposits almost never carry a customer number. The product offers a way to add one. There is no proof yet that such deposits go astray.
 
@@ -126,14 +129,14 @@ So today's cross-chain deposits almost never carry a customer number. The produc
 
 Read on 25 December 2026:
 
-- Stripe charges 0.5% per successful SEPA bank transfer, capped at 5 EUR, with up to 1,000 virtual bank account numbers included ([price list](https://stripe.com/en-de/pricing/local-payment-methods)). It says these numbers automate reconciliation ([docs](https://docs.stripe.com/payments/bank-transfers)).
-- Fireblocks identifies each user's deposits by their own address or memo ([docs](https://developers.fireblocks.com/docs/manage-deposits-at-scale)). Its platform starts at 999 USD a month for up to 6 months ([price list](https://www.fireblocks.com/pricing)).
+- Stripe charges 0.5% per successful SEPA bank transfer, capped at 5 EUR plus 2% if currency conversion is required, with up to 1,000 virtual bank account numbers included ([price list](https://stripe.com/en-de/pricing/local-payment-methods)). It says these numbers automate reconciliation ([docs](https://docs.stripe.com/payments/bank-transfers)).
+- Fireblocks identifies each user's deposits by their own address or memo ([docs](https://developers.fireblocks.com/docs/manage-deposits-at-scale)). Its price list shows 999 USD a month for up to 6 months and also a starting price of 36,000 USD a year ([price list](https://www.fireblocks.com/pricing)).
 - BVNK gives each customer a named virtual IBAN, to match incoming payments to the right account ([docs](https://docs.bvnk.com/bvnk/use-cases/virtual-accounts/va-overview/)). The page gives no price.
-- Modern Treasury sells virtual accounts with auto-reconciliation ([product page](https://www.moderntreasury.com/products/virtual-accounts)). It prices by usage and gives no figure ([pricing](https://www.moderntreasury.com/pricing)).
+- Modern Treasury lists auto-reconciliation on its virtual accounts [product page](https://www.moderntreasury.com/products/virtual-accounts). It prices by usage and gives no figure ([pricing](https://www.moderntreasury.com/pricing)).
 
 Our proposed 200 USD a month is under Fireblocks' entry price, and 0.05 USD an arrival is under Stripe's 0.5% on transfers above about 10 EUR, though both firms do far more than we do.
 
-## What it costs
+## Who pays the fees
 
 The fees above are paid by the depositor. Our proposed price is paid by the business.
 

@@ -87,7 +87,7 @@ it('titles and describes the desk page by what it is for', () => {
   expect(page).toContain(`<title>${title}</title>`);
   for (const tag of ['og:title', 'twitter:title']) expect(page).toContain(`="${tag}" content="${title}"`);
   const description =
-    'See which deposits reached a Stellar account without a customer ID, who may own them, and settle one on testnet.';
+    'See which deposits reached a Stellar account without a customer ID, check a refund before you send it, and settle one on testnet.';
   for (const tag of ['description', 'og:description', 'twitter:description'])
     expect(page).toContain(`="${tag}" content="${description}"`);
 });
