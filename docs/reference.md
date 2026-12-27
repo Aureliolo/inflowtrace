@@ -364,6 +364,15 @@ A deposit that came by a contract call or an account merge is not covered and is
 
 A sender looks shared when its last 200 payments show two or more memos used at one address (at your account its earlier deposits count too), two or more memos received, more than 20 addresses paid, or the sender's own muxed addresses. The memo and address counts take only payments of at least 1 XLM or 1 USDC.
 
+### A refund as an offer
+
+A pass is not proof, so on testnet a refund can go out as an offer the business can take back until the sender accepts it, enforced by the Stellar ledger. The offer is a claimable balance with two unconditional claimants, the sender and the business, and the deposit's hash as return memo. The sender claims it to accept. The business claims it to take back. Stellar's docs [suggest adding yourself as a claimant](https://developers.stellar.org/docs/build/guides/transactions/claimable-balances). A trial on the Missing memos page runs it with throwaway accounts. A pass still builds a plain payment. Two real runs are in [deployment.md](deployment.md#a-refund-taken-back).
+
+- The page offers it on testnet only.
+- The sender must accept. A customer who paid from an exchange cannot.
+- An open offer locks 1 XLM of the business's reserve. It never expires.
+- It does not show in the sender's payments list on Horizon.
+
 ## Find a deposit
 
 `/deposit.html` takes the source transaction hash of a payment, or the Stellar hash of an arrival that is already in the books. It also takes a link to either on a testnet explorer and reads only the hash. A transaction that received a refund on a source network is answered with the deposit it sent back, where that can be found. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps. For a transfer through Circle that has arrived on Stellar it lists the burn, Circle's signature, the arrival and what followed, with the times the chains record.

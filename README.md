@@ -4,7 +4,7 @@
 
 Inflowtrace finds deposits that arrived without a customer ID, called a memo on Stellar. It looks for signs that a refund would be a mistake, and names a likely owner where there is evidence. Most have none. That works on mainnet today, read only. It is for a business that credits many customers from one Stellar account, such as an exchange.
 
-- **Check before refunding.** In one week, the check advises against a plain refund of 80 of 114 real deposits with no memo. For 42, the money may already be back, though some are chance matches ([count](docs/market.md#how-often-it-happens-on-mainnet)).
+- **Check before refunding.** In one week, the check advises against a plain refund of 80 of 114 real deposits with no memo. For 42, the money may already be back, though some are chance matches ([count](docs/market.md#how-often-it-happens-on-mainnet)). A pass is not proof, so on testnet a refund can go out as an offer the business can take back until the sender accepts it, enforced by the Stellar ledger.
 - **A real mistake, spotted.** A 20.14 USDC payment to Binance had one memo digit too many. It [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later. Inflowtrace names the possible owner.
 - **Tested with the memo hidden.** 57,848 real deposits: "likely" owner 3,745 right, 30 wrong. "Possible" owner 2,286 right, 788 wrong.
 - **Settlement, on testnet.** For USDC from another chain, a person approves a credit or a refund. Our own 2 USDC test was [refunded once both approver keys had signed](https://stellar.expert/explorer/testnet/tx/8fbd0ade626edeefefb9ba5ed2338c106c61417989e78ad7b0bdaa84ab95cf11).
@@ -47,7 +47,7 @@ We found five stuck mainnet transfers, 26.1 USDC, likely tests. Our guard refuse
 
 ## Three links, two minutes
 
-1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. The page checks up to eight of the newest for signs that a refund would be a mistake. A pass is not proof.
+1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. The page checks up to eight of the newest for signs that a refund would be a mistake. A pass is not proof. On testnet, press "Try a refund you can take back".
 2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd is demo data. No USDC moves: the treasury already holds it.
    - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".
