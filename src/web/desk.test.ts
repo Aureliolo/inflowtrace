@@ -16,6 +16,7 @@ interface Desk {
   answer: () => Promise<unknown>;
   reads: number;
   down: boolean;
+  circle: boolean;
   transits: ((read: unknown) => void)[];
   again: Mock<() => void>;
   test: Mock<() => Promise<void>>;
@@ -37,6 +38,7 @@ const desk = vi.hoisted((): Desk => ({
   answer: () => new Promise(() => undefined),
   reads: 0,
   down: false,
+  circle: false,
   transits: [],
   again: vi.fn(),
   test: vi.fn(() => Promise.resolve()),
@@ -114,8 +116,13 @@ vi.mock('./desk-model.ts', async (original) => {
     ...real,
     keepDesk: vi.fn(),
     savedDesk: async (_storage: unknown, config: Parameters<typeof read>[0]) => ({ view: await read(config) }),
-    loadDesk: (_fetch: unknown, config: Parameters<typeof read>[0]) => {
+    loadDesk: async (
+      _fetch: unknown,
+      config: Parameters<typeof read>[0],
+      options: Parameters<typeof real.loadDesk>[2],
+    ) => {
       desk.reads += 1;
+      if (desk.circle) await options?.signed?.lookup?.(0, { nonce: '0x1' }).catch(() => undefined);
       return desk.down ? Promise.reject(new TypeError('fetch failed')) : read(config);
     },
   };
@@ -193,6 +200,8 @@ afterEach(() => {
 describe('approving on the main desk above the approver limit', () => {
   afterEach(() => {
     desk.down = false;
+    desk.circle = false;
+    desk.live = false;
   });
 
   it('tries a failed desk read again by itself', async () => {
@@ -205,6 +214,33 @@ describe('approving on the main desk above the approver limit', () => {
     desk.down = false;
     await vi.advanceTimersByTimeAsync(15_000);
     expect(desk.reads).toBe(before + 1);
+  });
+
+  it('says Circle has not answered and drops the line when a Retry is answered', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    desk.circle = true;
+    desk.live = true;
+    const fetchFn = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchFn);
+    const byId = await open('#home');
+    const slot = byId('slot');
+    const page = document as unknown as {
+      querySelectorAll: (selector: string) => Fake[];
+      addEventListener: Mock<(type: string, listen: (event: unknown) => void) => void>;
+    };
+    page.querySelectorAll = (selector) => (selector === '[data-offline]' ? [slot] : []);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(slot.innerHTML).toContain('Circle has not answered');
+    expect(slot.innerHTML).toContain('data-retry');
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+
+    fetchFn.mockResolvedValue(new Response('', { status: 404 }));
+    const retry = new Fake();
+    retry.closest = (selector) => (selector === '[data-retry]' ? retry : null);
+    for (const [type, listen] of page.addEventListener.mock.calls) if (type === 'click') listen({ target: retry });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(slot.innerHTML).toBe('');
   });
 
   it('logs why a desk read failed', async () => {
