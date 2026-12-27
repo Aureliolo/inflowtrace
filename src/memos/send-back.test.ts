@@ -5,6 +5,7 @@ import { horizon, NETWORKS, type Network, type Payment } from './horizon.ts';
 import { checkSendBack as exported } from './index.ts';
 import {
   BALANCE,
+  CLAIM_TX,
   DEPOSIT,
   fakeWorld,
   HASH,
@@ -14,6 +15,7 @@ import {
   address,
   record,
   SENDER,
+  type Claimed,
   type Open,
   type Sent,
   type World,
@@ -437,6 +439,63 @@ describe('open offers', () => {
   });
 });
 
+describe('accepted offers', () => {
+  const returned: Claimed = { memo: HASH_BASE64 };
+  const lookedUp = (urls: string[]): boolean => urls.some((url) => url.includes('/claimable_balances/0'));
+
+  it.each([NETWORKS.public, NETWORKS.testnet])('stop a second refund on $url', async (network) => {
+    const { result } = await check({ claimed: [returned] }, network);
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'already',
+      text: `The sender accepted an offer of 5.00 XLM on 2026-12-21 11:00 UTC, so it was sent back. Check transaction ${CLAIM_TX}.`,
+      link: `tx/${CLAIM_TX}`,
+      ask: false,
+    });
+  });
+
+  it('are found after an offer that was taken back', async () => {
+    const { result } = await check({ claimed: [{ ...returned, by: 'business' }, returned] });
+    expect(result).toMatchObject({ code: 'already', link: 'tx/claim1' });
+  });
+
+  it('may be the refund when they name no deposit', async () => {
+    const { result } = await check({ claimed: [{}] });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'maybe',
+      text: `The sender accepted an offer of 5.00 XLM from this account on 2026-12-21 11:00 UTC, after the deposit. That may be the refund. Check transaction ${CLAIM_TX}.`,
+      ask: false,
+    });
+  });
+
+  it.each<[string, Claimed]>([
+    ['the business took it back', { ...returned, by: 'business' }],
+    ['it names another deposit', { memo: Buffer.alloc(32, 7).toString('base64') }],
+    ['it is another asset with no return memo', { asset: 'USDC' }],
+    ['another account made it', { ...returned, from: OTHER }],
+    ['it was made before the deposit', { ...returned, day: 19 }],
+  ])('pass when %s', async (_name, claimed) => {
+    const { result } = await check({ claimed: [claimed] });
+    expect(result.ok).toBe(true);
+  });
+
+  it('are not looked up without both an offer and its acceptance', async () => {
+    const { urls } = await check({ claimed: [{ ...returned, by: 'business' }] });
+    expect(urls.some((url) => url.includes(`/accounts/${SENDER}/operations`))).toBe(true);
+    expect(lookedUp(urls)).toBe(false);
+  });
+
+  it.each(
+    [`${SENDER}/operations`, '/claimable_balances/0'].flatMap((part) =>
+      [0, 404, 500].map((status) => [part, status] as const),
+    ),
+  )('are unread when %s answers %s', async (part, status) => {
+    const { result } = await check({ claimed: [returned], failing: { part, status } });
+    expect(result).toMatchObject({ ok: false, code: 'unread' });
+  });
+});
+
 describe('memos --send-back', () => {
   const run = (extra: string[] = [], changes: Partial<World> = {}) =>
     runMemos([POOL, '--send-back', HASH, ...extra], fakeWorld(changes).io);
@@ -451,7 +510,7 @@ describe('memos --send-back', () => {
     expect(out).toContain('apart from any payment whose return memo names another transaction.');
     expect(out).toContain('no account has paid it the same amount or up to 1 XLM less');
     expect(out).toContain(
-      'This check sees an open offer from this account in the same asset. It does not see offers already accepted or from other accounts, or refunds to other accounts.',
+      "This check sees an open offer from this account in the same asset. It sees an accepted one only where the sender's last 200 operations show both the offer and its acceptance. It does not see offers from other accounts, or refunds to other accounts.",
     );
   });
 

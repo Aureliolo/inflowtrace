@@ -119,6 +119,19 @@ export interface Offer {
   last_modified_time: string;
 }
 
+export interface Done {
+  paging_token: string;
+  type: string;
+  transaction_successful: boolean;
+  created_at: string;
+  transaction_hash: string;
+  source_account: string;
+  balance_id?: string;
+  asset?: string;
+  amount?: string;
+  transaction?: { memo_type: string; memo?: string };
+}
+
 const PAGE = 200;
 const PACE_MS = 1000;
 const WAITS_MS = [5000, 15_000, 60_000];
@@ -323,7 +336,28 @@ export function horizon(
     return offers;
   }
 
-  return { historyStart, cursorAt, deposits, account, recent, paymentsIn, openOffers };
+  async function done(path: string): Promise<Done[]> {
+    const body = (await get(path)) as { _embedded: { records: Done[] } } | undefined;
+    if (body === undefined) throw new Error('Horizon gave no list of operations.');
+    return body._embedded.records;
+  }
+
+  const operations = (id: string): Promise<Done[]> =>
+    done(`/accounts/${id}/operations?order=desc&limit=${String(PAGE)}`);
+  const balanceOperations = (id: string): Promise<Done[]> =>
+    done(`/claimable_balances/${id}/operations?order=asc&limit=${String(PAGE)}&join=transactions`);
+
+  return {
+    historyStart,
+    cursorAt,
+    deposits,
+    account,
+    recent,
+    paymentsIn,
+    openOffers,
+    operations,
+    balanceOperations,
+  };
 }
 
 export function netLedger(network: Network, { fetch: fetchFn = netFetch, sleep }: NetIo = {}) {

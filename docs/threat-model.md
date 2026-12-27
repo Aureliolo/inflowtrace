@@ -159,10 +159,11 @@ The trial on the Missing memos page makes two throwaway testnet keys in the visi
 - A third account. The offer names the sender and the business only: `offers to the sender and the business, with the deposit as return memo`. The ledger refuses anyone else.
 - Mainnet use. The builders take no network and sign for testnet (`src/memos/offer.ts`): `sets up, offers and shows where the money is` fails for another passphrase. The trial calls testnet Horizon only, which no test checks.
 - An open offer counted as refunded. The check answers that it is open and not accepted: `stop a refund on $url`. A refund already sent is reported first: `come after a refund already sent`.
+- A second refund after an accepted offer. The check reads the sender's operations and refuses: `stop a second refund on $url` and `may be the refund when they name no deposit`. An offer taken back does not refuse: `pass when %s`. An unread answer refuses: `are unread when %s answers %s`.
 - A secret key leaving the trial: `never hands out a secret key`.
 
 What is left:
 
-- An accepted offer is not seen by the refund check, so the same deposit can pass again and be paid twice. Check your own books first.
+- An accepted offer is seen only where the sender's last 200 operations hold both the offer and its acceptance. Behind a busier sender's later operations, the same deposit can pass again and be paid twice. Check your own books first.
 - An offer from another account or in another asset is not seen.
 - Until the sender accepts, the business can take the money back at any time.

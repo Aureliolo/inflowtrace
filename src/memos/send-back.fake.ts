@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { NETWORKS, type AccountRecord, type GetFetch, type HorizonIo, type Operation } from './horizon.ts';
+import { NETWORKS, type AccountRecord, type Done, type GetFetch, type HorizonIo, type Operation } from './horizon.ts';
 
 export const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
 export const [POOL, SENDER, OTHER] = [1, 2, 3].map(address) as [string, string, string];
@@ -44,8 +44,47 @@ const balance = ({ amount = '5.0000000', asset, day = 21 }: Open) => ({
   last_modified_time: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`,
 });
 
+export interface Claimed {
+  by?: 'business';
+  memo?: string;
+  asset?: 'USDC';
+  from?: string;
+  day?: number;
+}
+
+export const CLAIM_TX = 'claim0';
+
+function claimedOps({ by, memo, asset, from = POOL, day = 21 }: Claimed, index: number): Done[] {
+  const at = (step: number) => ({
+    paging_token: String((BigInt(day) << 32n) + BigInt(100 + 2 * index + step)),
+    transaction_successful: true,
+    created_at: `2026-12-${String(day).padStart(2, '0')}T1${String(step)}:00:00Z`,
+  });
+  const balance_id = `${'0'.repeat(8)}${String(index).repeat(64)}`;
+  return [
+    {
+      ...at(0),
+      type: 'create_claimable_balance',
+      transaction_hash: `offer${String(index)}`,
+      source_account: from,
+      asset: asset === undefined ? 'native' : `USDC:${NETWORKS.public.usdcIssuer}`,
+      amount: '5.0000000',
+      transaction: memo === undefined ? { memo_type: 'none' } : { memo_type: 'return', memo },
+    },
+    {
+      ...at(1),
+      type: 'claim_claimable_balance',
+      transaction_hash: `claim${String(index)}`,
+      source_account: by === 'business' ? from : SENDER,
+      balance_id,
+      transaction: { memo_type: 'none' },
+    },
+  ];
+}
+
 export interface World {
   sent: Sent[];
+  claimed: Claimed[];
   offers: Open[];
   accounts: Partial<Record<string, AccountRecord>>;
   directory: { status: number; body: object | null };
@@ -98,6 +137,7 @@ export function fakeWorld(changes: Partial<World> = {}) {
   const world: World = {
     sent: [DEPOSIT],
     offers: [],
+    claimed: [],
     accounts: { [POOL]: record(), [SENDER]: record() },
     directory: { status: 404, body: {} },
     failing: undefined,
@@ -117,6 +157,14 @@ export function fakeWorld(changes: Partial<World> = {}) {
       return answer(listed.body, listed.status);
     }
     const [, root, id = '', part] = pathname.split('/');
+    const balances = world.claimed.map(claimedOps);
+    if (part === 'operations') {
+      const records =
+        root === 'accounts'
+          ? balances.flat().filter((op) => id === SENDER || id === op.source_account)
+          : (balances.find(([, claim]) => claim?.balance_id === id) ?? []);
+      return answer({ _embedded: { records } });
+    }
     if (root === 'claimable_balances') {
       const open = world.offers.filter(
         ({ from = POOL, to = SENDER }) => from === searchParams.get('sponsor') && to === searchParams.get('claimant'),

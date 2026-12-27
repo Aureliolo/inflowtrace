@@ -13,6 +13,7 @@ import {
   PAYMENT_TYPES,
   usdcLine,
   type AccountRecord,
+  type Done,
   type horizon,
   type HorizonIo,
   type Listing,
@@ -166,6 +167,26 @@ function refusal(code: Refusal, text: string, deposit?: Payment, link?: string, 
   };
 }
 
+async function acceptedOffers(
+  ledger: ReturnType<typeof horizon>,
+  account: string,
+  deposit: Payment,
+): Promise<{ claim: Done; made: Done }[]> {
+  const since = (await ledger.operations(deposit.sender)).filter(
+    (op) => op.transaction_successful && BigInt(op.paging_token) > deposit.token,
+  );
+  if (!since.some((op) => op.type === 'create_claimable_balance' && op.source_account === account)) return [];
+  const found: { claim: Done; made: Done }[] = [];
+  for (const claim of since) {
+    if (claim.type !== 'claim_claimable_balance' || claim.source_account !== deposit.sender) continue;
+    const made = (await ledger.balanceOperations(claim.balance_id ?? '')).find(
+      (op) => op.type === 'create_claimable_balance',
+    );
+    if (made?.source_account === account && BigInt(made.paging_token) > deposit.token) found.push({ claim, made });
+  }
+  return found;
+}
+
 export async function checkSendBack(
   ledger: ReturnType<typeof horizon>,
   io: HorizonIo,
@@ -236,6 +257,29 @@ export async function checkSendBack(
         `An offer of ${formatUsdc(parseUnits(offer.amount, STELLAR_DECIMALS))} ${deposit.asset} to the sender, ` +
           `made on ${utc(offer.last_modified_time)}, is open and not accepted yet. It is balance ${offer.id}.`,
         `claimable-balance/${offer.id}`,
+      );
+    const accepted = await acceptedOffers(ledger, account, deposit);
+    const amountOf = (made: Done): string => formatUsdc(parseUnits(made.amount ?? '0', STELLAR_DECIMALS));
+    const returnedOffer = accepted.find(
+      ({ made }) => made.transaction?.memo_type === 'return' && hexOf(made.transaction.memo ?? '') === deposit.hash,
+    );
+    if (returnedOffer)
+      return refuse(
+        'already',
+        `The sender accepted an offer of ${amountOf(returnedOffer.made)} ${returnedOffer.made.asset === 'native' ? 'XLM' : 'USDC'} on ` +
+          `${utc(returnedOffer.claim.created_at)}, so it was sent back. Check transaction ${returnedOffer.claim.transaction_hash}.`,
+        `tx/${returnedOffer.claim.transaction_hash}`,
+      );
+    const loose = accepted.find(
+      ({ made }) => made.transaction?.memo_type !== 'return' && made.asset === assetId(deposit.asset, network),
+    );
+    if (loose)
+      return refuse(
+        'maybe',
+        `The sender accepted an offer of ${amountOf(loose.made)} ${deposit.asset} from this account on ` +
+          `${utc(loose.claim.created_at)}, after the deposit. That may be the refund. ` +
+          `Check transaction ${loose.claim.transaction_hash}.`,
+        `tx/${loose.claim.transaction_hash}`,
       );
     if (found.length > 1)
       return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
@@ -366,7 +410,7 @@ export function passLines(
       ? 'StellarExpert does not list it.'
       : 'StellarExpert lists mainnet accounts only, so it was not asked.',
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset} and no account has paid it the same amount or up to 1 ${deposit.asset} less, apart from any payment whose return memo names another transaction.`,
-    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check sees an open offer from this account in the same asset. It does not see offers already accepted or from other accounts, or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
+    "This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check sees an open offer from this account in the same asset. It sees an accepted one only where the sender's last 200 operations show both the offer and its acceptance. It does not see offers from other accounts, or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.",
   ];
 }
 
