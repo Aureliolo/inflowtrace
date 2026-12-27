@@ -20,7 +20,7 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 - No wallet or account: **[real mainnet deposits](https://inflowtrace.paradisia.ch/#memos)** or **[Test mode](https://inflowtrace.paradisia.ch/#sandbox)**
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 20 s, with [subtitles](docs/inflowtrace-demo.srt)
 
-![Missing memos page: a real wrong digit, its possible owner, deposits with no memo](docs/memos.png)
+![Missing memos page: one digit too many, its possible owner, deposits with no memo](docs/memos.png)
 
 ## The problem
 
@@ -47,7 +47,7 @@ We found five stuck mainnet transfers, 26.1 USDC, likely tests. Our guard refuse
 
 ## Three links, two minutes
 
-1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One wrong digit, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. "Check before refunding" on one looks for reasons not to send the money back. A pass is not proof.
+1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. "Check before refunding" on one looks for reasons not to send the money back. A pass is not proof.
 2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd is demo data. No USDC moves: the treasury already holds it.
    - None waiting? Wait 15 min or press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".

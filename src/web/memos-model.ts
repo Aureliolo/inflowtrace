@@ -575,9 +575,9 @@ const casePayments = (): string =>
   `</ol>`;
 
 const casePane = (shown: boolean): string =>
-  `<section class="det" aria-label="One wrong digit"${shown ? '' : ' hidden'}>${BACK}` +
+  `<section class="det" aria-label="One digit too many"${shown ? '' : ' hidden'}>${BACK}` +
   amountHtml('span', '20.14', 'USDC', badge('info', 'clock', 'Past case') + badge('warn', 'alert', 'Possible owner')) +
-  `<div><h2>One wrong digit, 13 December 2026</h2>` +
+  `<div><h2>One digit too many, 13 December 2026</h2>` +
   `<p class="note">A sender paid an account the StellarExpert directory lists as Binance.</p></div>${casePayments()}` +
   `<p>Inflowtrace names 399245431 as the possible owner, one typo away.</p>` +
   `<p class="note">${outside(TYPO_COMMAND, 'The command that lists it')} ` +
@@ -591,8 +591,8 @@ const caseRow = (current: boolean): string =>
       time: '2026-12-13T06:26:00Z',
       badge: badge('warn', 'alert', 'Possible owner'),
       why:
-        '<span class="wide">One wrong digit</span>' +
-        '<span class="next">20.14 USDC, memo 3992454321, one wrong digit. Possible owner 399245431.</span>',
+        '<span class="wide">One digit too many</span>' +
+        '<span class="next">20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.</span>',
     },
     current,
   );

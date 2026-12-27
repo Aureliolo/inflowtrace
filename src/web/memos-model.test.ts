@@ -462,11 +462,11 @@ describe('the missing memos page', () => {
   it('selects the past case first, outside the figures, and keeps its section when another row is picked', async () => {
     const { last, body, strip } = await read([{ from: BOB }]);
     expect(body).toContain('data-memo-row="case" aria-current="true"');
-    expect(body).toContain('<section class="det" aria-label="One wrong digit">');
-    expect(body).toContain('20.14 USDC, memo 3992454321, one wrong digit. Possible owner 399245431.');
+    expect(body).toContain('<section class="det" aria-label="One digit too many">');
+    expect(body).toContain('20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.');
     expect(text(strip)).toContain('last 7 days 1 Of 1 deposit.');
     const picked = bodyHtml(last, { selected: last.deposits[0]?.token, detail: true });
-    expect(picked).toContain('aria-label="One wrong digit" hidden');
+    expect(picked).toContain('aria-label="One digit too many" hidden');
     expect(picked).toContain('data-m="detail"');
   });
 
@@ -494,9 +494,9 @@ describe('the missing memos page', () => {
     const shell = memosShellHtml();
     const panel = shell.slice(shell.indexOf('id="memo-form"'));
     for (const part of [
-      'One wrong digit, 13 December 2026',
+      'One digit too many, 13 December 2026',
       '0.30 USDC, memo 399245431',
-      '20.14 USDC, memo 3992454321, one wrong digit',
+      '20.14 USDC, memo 3992454321, one digit too many',
       '19.14 USDC came back, 1 USDC less',
       'names 399245431 as the possible owner',
       'docs/reference.md#memos-that-do-not-fit"',
