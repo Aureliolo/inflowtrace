@@ -24,6 +24,23 @@ export class IrisUnavailable extends Error {
 const BACKOFF_MS = [600, 1800];
 const PARALLEL_LOOKUPS = 3;
 
+const isTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'TimeoutError';
+
+function slotQueue(limit = PARALLEL_LOOKUPS): <T>(run: () => Promise<T>) => Promise<T> {
+  let open = 0;
+  const queue: (() => void)[] = [];
+  return async (run) => {
+    if (open >= limit) await new Promise<void>((resolve) => queue.push(resolve));
+    open += 1;
+    try {
+      return await run();
+    } finally {
+      open -= 1;
+      queue.shift()?.();
+    }
+  };
+}
+
 // A rate-limited Iris answers 429 without CORS headers, so the browser reports a thrown fetch and no status.
 export function pacedFetch<A extends unknown[], R extends { status: number }>(
   fetchFn: (...args: A) => Promise<R>,
@@ -32,21 +49,19 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
     waits = BACKOFF_MS,
     retryTimeouts = true,
     stopped = () => false,
-  }: { limit?: number; waits?: readonly number[]; retryTimeouts?: boolean; stopped?: () => boolean } = {},
+    queue = slotQueue(limit),
+  }: {
+    limit?: number;
+    waits?: readonly number[];
+    retryTimeouts?: boolean | 'once';
+    stopped?: () => boolean;
+    queue?: ReturnType<typeof slotQueue>;
+  } = {},
 ): (...args: A) => Promise<R> {
-  let open = 0;
-  const queue: (() => void)[] = [];
-  const slot = async (): Promise<void> => {
-    if (open >= limit) await new Promise<void>((resolve) => queue.push(resolve));
-    open += 1;
-  };
-  const release = (): void => {
-    open -= 1;
-    queue.shift()?.();
-  };
-  return async (...args) => {
-    await slot();
-    try {
+  const timeoutEnds = (attempt: number): boolean =>
+    retryTimeouts === false || (retryTimeouts === 'once' && attempt > 0);
+  return (...args) =>
+    queue(async () => {
       for (let attempt = 0; ; attempt += 1) {
         if (stopped()) throw new IrisUnavailable('Circle has not answered');
         const delay = waits[attempt];
@@ -54,15 +69,11 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
           const response = await fetchFn(...args);
           if (response.status !== 429 || delay === undefined) return response;
         } catch (error) {
-          if (delay === undefined || (!retryTimeouts && error instanceof Error && error.name === 'TimeoutError'))
-            throw error;
+          if (delay === undefined || stopped() || (timeoutEnds(attempt) && isTimeout(error))) throw error;
         }
         await wait(delay);
       }
-    } finally {
-      release();
-    }
-  };
+    });
 }
 
 export interface Circle {
@@ -70,27 +81,63 @@ export interface Circle {
   renew: () => void;
 }
 
-// The reads of one refresh share one timeout: once one is given up, the rest are not sent.
+const GIVE_UP_AFTER = 3;
+
+export function circleLine(): { queue: ReturnType<typeof slotQueue>; unanswered: number; failures: number } {
+  return { queue: slotQueue(), unanswered: 0, failures: 0 };
+}
+
+// Circle is given up after three failures with no answer between them, and the reads still queued are not sent.
 export function circleFetch<R extends { status: number }>(
   fetchFn: (url: string) => Promise<R>,
   waits?: readonly number[],
+  line = circleLine(),
 ): Circle & { fetch: (url: string) => Promise<R> } {
   let silent = false;
-  const paced = pacedFetch(fetchFn, { retryTimeouts: false, stopped: () => silent, ...(waits && { waits }) });
+  let renewedAt = line.failures;
+  const failed = (): void => {
+    line.unanswered += 1;
+    line.failures += 1;
+  };
+  const heard = async (url: string): Promise<R> => {
+    try {
+      const response = await fetchFn(url);
+      if (response.status !== 429) line.unanswered = 0;
+      return response;
+    } catch (error) {
+      if (isTimeout(error)) failed();
+      throw error;
+    }
+  };
+  const paced = pacedFetch(heard, {
+    retryTimeouts: 'once',
+    stopped: () => {
+      silent ||= line.unanswered >= GIVE_UP_AFTER && line.failures > renewedAt;
+      return silent;
+    },
+    queue: line.queue,
+    ...(waits && { waits }),
+  });
   return {
     fetch: async (url) => {
       try {
         const response = await paced(url);
-        silent ||= response.status === 429;
+        if (response.status === 429) {
+          failed();
+          line.unanswered = Math.max(line.unanswered, GIVE_UP_AFTER);
+          silent = true;
+        }
         return response;
       } catch (error) {
-        silent = true;
+        if (!isTimeout(error) && !(error instanceof IrisUnavailable)) failed();
+        silent ||= line.unanswered >= GIVE_UP_AFTER;
         throw error;
       }
     },
     silent: () => silent,
     renew: () => {
       silent = false;
+      renewedAt = line.failures;
     },
   };
 }
