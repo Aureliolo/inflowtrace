@@ -356,7 +356,7 @@ export function homeHeadHtml(): string {
     `<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
     `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a>` +
     `<span class="upd" id="updated" data-upd></span></div></div>` +
-    `<p class="lede">Inflowtrace finds Stellar deposits with a missing or wrong customer ID and helps you work out ` +
+    `<p class="lede">Inflowtrace finds Stellar deposits that arrived without a customer ID and helps you work out ` +
     `whose they are.</p>`
   );
 }

@@ -1,6 +1,10 @@
 # Who pays
 
-The buyer is the operations lead of a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor. Stellar's memo standard says a forgotten memo ["requires manual actions"](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md) from support staff. No public source says what that work costs.
+The buyer we argue for is the operations lead of a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor. No outside firm has used Inflowtrace and no buyer has tested the price.
+
+## Who buys
+
+Someone who answers for deposits that cannot be credited. Stellar's memo standard says a forgotten memo ["requires manual actions"](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md) from support staff. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
 
 What you can use today:
 
@@ -10,9 +14,47 @@ What you can use today:
 | Decide whose it is | Likely owner from earlier payments | Ranked owners with evidence |
 | Settle | In your own system | Credit or refund with approval, signed webhooks to your books |
 
-Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit.
+## What it costs them today
 
-Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). A public measurement by Grubstake counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
+| Who bears it | What the pages say |
+| --- | --- |
+| The customer, in fees | 5% at [Binance.US](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). 50 USDT or USDC at [Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits). In our trace, returns were 1 USDC or 0.004 XLM short |
+| The customer, in time | A median of 67 hours for the [66 returns we traced](#what-happens-to-such-a-deposit). [Bitget](https://www.bitgetapp.com/support/articles/12560603811939) gives a typical 10 business days |
+| The business, in staff work | [MEXC](https://www.mexc.com/support/articles/15441726005529) says recovery "requires substantial manual review and processing". No public source gives the cost in money or hours |
+
+The volume can be large. Binance says it processes about [4,000 recoveries a month](https://www.binance.com/en/square/post/1322585), all mistakes and chains together, on an undated page. Upbit's operator counted [32,770 requests](https://dunamu.com/news/463) from October 2017 to December 2021. Neither figure is for memos on Stellar alone.
+
+## Why their own process does not already do this
+
+In part it may. A Binance-labelled account already sends some deposits back, [in short runs](#what-happens-to-such-a-deposit), and no public page shows what any exchange checks inside. What the pages do show is where recovery starts: the customer files a request. That is so at [Binance](https://www.binance.com/en/support/faq/how-to-retrieve-crypto-deposit-with-wrong-or-missing-tag-memo-40b87335db904481888ef406b105442b), MEXC, Crypto.com and Bitget, and the last three say the work is done by hand.
+
+Inflowtrace starts from the ledger instead, before anyone complains:
+
+- It lists the deposits with no memo.
+- It names a likely or possible owner where the sender's earlier payments give one. That is rare: 14 of the 114 in [our week](#how-often-it-happens-on-mainnet).
+- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 the money may already be back, so a second refund would pay twice. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
+
+An exchange also holds its own records, which we do not see. It may match better than we can.
+
+## How big it is
+
+On 27 December 2026 the [StellarExpert directory](https://stellar.expert/directory) tagged 107 Stellar accounts of 67 named domains as memo-required, 92 of them tagged exchange. It is a community list, not a census.
+
+Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit. Take the 76 accounts in our week and suppose all paid:
+
+| Fee | A year |
+| --- | ---: |
+| 76 x 200 USD x 12 | 182,400 USD |
+| 25,886 arrivals a week x 0.05 USD x 52 | about 67,300 USD |
+| 114 unmatched a week x 5 USD x 52 | about 29,600 USD |
+| Total | about 280,000 USD |
+
+That is small, and it is a ceiling. One business can hold several accounts. The last two fees assume settlement, which the product offers only for USDC from another chain, on testnet. So our proposal is to start with the flat monthly fee alone.
+
+Growth would have to come from other networks that use one shared address plus a number. None of them is supported: the product is built only for Stellar.
+
+- XRP Ledger has a [destination tag](https://xrpl.org/docs/references/protocol/ledger-data/ledger-entry-types/accountroot), "commonly used on exchanges and other shared accounts". An account can make it compulsory, which stops a [payment without one](https://xrpl.org/docs/references/protocol/transactions/transaction-results/tec-codes). Nothing on these pages says the value is checked. The gap there is a wrong tag, which our method mostly does not see.
+- On Hedera, [Kraken requires a memo](https://support.kraken.com/articles/memo-for-hbar-deposits) and warns that a forgotten or wrong one can delay the credit, and in some cases the deposit may not be recoverable (the page is in German, the translation is ours).
 
 ## What the public sources say
 
@@ -31,6 +73,10 @@ Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP i
 - Upbit's operator counted 32,770 requests to recover mistaken deposits from October 2017 to December 2021, and says it recovered 31,670 of them ([Dunamu](https://dunamu.com/news/463)).
 - MEXC says that recovering a deposit with a missing or wrong memo "requires substantial manual review and processing" ([MEXC](https://www.mexc.com/support/articles/15441726005529)). Crypto.com applies a 50 USDT or USDC fee to recover one by hand ([Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits)).
 - Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
+
+## Who receives cross-chain USDC
+
+Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). A public measurement by Grubstake counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers.
 
 ## How often it happens on mainnet
 
@@ -93,4 +139,4 @@ The fees above are paid by the depositor. Our proposed price is paid by the busi
 
 What the sources do not give: what a manual trace costs in staff time, or how many deposits carry a wrong memo in all. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
 
-Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page is our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).
+Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price under [How big it is](#how-big-it-is) is our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).

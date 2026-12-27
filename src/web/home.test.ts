@@ -606,7 +606,7 @@ describe('home page', () => {
     const head = homeHeadHtml();
     expect(head).toContain('<h1>Home</h1><span class="badge">Demo business, real testnet payments</span>');
     expect(head).toContain(
-      '<p class="lede">Inflowtrace finds Stellar deposits with a missing or wrong customer ID and helps you work out whose they are.</p>',
+      '<p class="lede">Inflowtrace finds Stellar deposits that arrived without a customer ID and helps you work out whose they are.</p>',
     );
     expect(head).toContain('href="inflowtrace-demo.mp4"');
     expect(head).toContain('href="https://github.com/Aureliolo/inflowtrace"');
