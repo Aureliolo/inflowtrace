@@ -44,7 +44,7 @@ import { applySearch, mountDeskSearch } from './desk-search.ts';
 import { deskShell, type DeskViews } from './desk-shell.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { icon } from './icons.ts';
-import { arrivedVia, cachedLookup, circleFetch, irisLookup } from './iris.ts';
+import { arrivedVia, cachedLookup, circleFetch, circleLine, irisLookup } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
@@ -60,7 +60,7 @@ import {
   type Period,
 } from './home.ts';
 import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue } from './home-live.ts';
-import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
+import { backoff, keepBurns, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink } from './customers.ts';
 import {
   exportButton,
@@ -115,9 +115,10 @@ import {
 import { mountWalletToast } from './wallet-toast.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const circle = circleFetch(irisFetch);
+const sharedLine = circleLine();
+const circle = circleFetch(irisFetch, undefined, sharedLine);
 const lookup = cachedLookup(irisLookup(circle.fetch), localStorage);
-const testCircle = circleFetch(irisFetch);
+const testCircle = circleFetch(irisFetch, undefined, sharedLine);
 let circleSilent = false;
 const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
@@ -290,6 +291,7 @@ async function showClaim(): Promise<void> {
   wantedClaim = undefined;
   const answered = failed || !isSaved(current);
   const turn = claimTurn;
+  circle.renew();
   const read = await readDeskClaim(code, current.deposits, lookup);
   if (turn !== claimTurn) return;
   let note = read.text;
@@ -618,15 +620,19 @@ function showHome(): void {
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
-async function readSources(items: DeskView['items']): Promise<void> {
+async function readSources(items: DeskView['items'], unlinked = false): Promise<void> {
   reading += 1;
   const turn = ++sourcesTurn;
   try {
-    const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
+    circle.renew();
+    const arrived = arrivedVia(items, lookup);
+    let read = await readTransit(readers, arrived, localStorage);
+    const silent = unlinked || circle.silent();
+    if (silent) read = await keepBurns(transit, read, arrived);
     if (turn < sourcesShown) return;
     sourcesShown = turn;
     transit = { ...read, at: now() };
-    circleSilent = circle.silent();
+    circleSilent = silent;
     if (current) {
       showRows(current);
       showOffline(current);
@@ -657,7 +663,7 @@ async function reread(): Promise<void> {
       await refresh();
       return;
     }
-    waits.ran(turn.complete);
+    waits.ran(turn.complete && !circleSilent);
     if (!turn.complete && !turn.changed) return;
     current = turn.view;
     chainBalance = turn.chain;
@@ -790,8 +796,8 @@ async function readDesk(auto: boolean): Promise<boolean> {
         ? read
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
-    circleSilent = circle.silent();
-    waits.ran(true);
+    const unlinked = circle.silent();
+    circleSilent = unlinked;
     keepDesk(localStorage, config, read, readAt);
     for (const [tx, { action, signer }] of unheard) {
       const item = current.items.find((i) => i.deposit.txHash === tx);
@@ -801,7 +807,9 @@ async function readDesk(auto: boolean): Promise<boolean> {
     }
     releaseSent(sent, readFrom);
     show(current);
-    void readSources(current.items);
+    void readSources(current.items, unlinked).then(() => {
+      waits.ran(!circleSilent);
+    });
     return true;
   } catch (error) {
     console.warn(error);
