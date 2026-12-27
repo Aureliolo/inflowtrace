@@ -29,6 +29,8 @@ import {
 import { wait } from './retry.ts';
 import { browserGet, byId, control, detailEntry, redraw } from './shared.ts';
 
+const KEPT_MS = 10 * 60_000;
+
 const io: HorizonIo = {
   fetch: browserGet,
   now: () => new Date(),
@@ -149,17 +151,22 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     };
     const ledger = horizon(read.network, current, PACE);
     const done = checksOf(read);
+    let cut = false;
     for (;;) {
       const token = wanted ?? queue[0];
       if (token === undefined) break;
       const deposit = read.deposits.find((found) => found.token === token);
-      if (deposit && !done.has(token)) {
+      if (deposit) {
         const history = historyOf(read.deposits);
         const result = await checkSendBack(ledger, current, read.network, shown, deposit.hash, history);
         if (mine !== latest) return;
         const answer = { result, at: io.now() };
         if (result.ok || result.code !== 'unread') done.set(token, answer);
-        else queue = [];
+        else {
+          done.delete(token);
+          cut ||= queue.length > 0;
+          queue = [];
+        }
         queue = queue.filter((next) => next !== token);
         drawStrip(read);
         if (panel?.token === token) answerHtml(read, token, answer);
@@ -169,7 +176,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
       if (wanted === token) wanted = undefined;
     }
     working = 0;
-    const said = sweep ? refundSaid(read, done) : '';
+    const said = sweep && !cut ? refundSaid(read, done) : '';
     if (said) say(said);
   };
   const sweep = (read: MemoRead): void => {
@@ -179,14 +186,16 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     drawStrip(read);
     void work(read, true);
   };
+  const expire = (read: MemoRead): void => {
+    const done = checksOf(read);
+    for (const { token } of newestRows(read)) {
+      const checked = done.get(token);
+      if (checked && io.now().getTime() - checked.at.getTime() > KEPT_MS) done.delete(token);
+    }
+  };
   const check = (token: bigint): void => {
     const read = drawn;
     if (!read?.deposits.some((found) => found.token === token)) return;
-    const cached = checksOf(read).get(token);
-    if (cached) {
-      answerHtml(read, token, cached);
-      return;
-    }
     wanted = token;
     drawPanel(token, CHECKING_HTML);
     say(CHECKING_TEXT);
@@ -211,6 +220,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     banner(network === NETWORKS.testnet);
     const earlier = finished.get(account);
     if (earlier && !again && !earlier.unreached && ![...earlier.owners.values()].includes('failed')) {
+      expire(earlier);
       show(earlier);
       sweep(earlier);
       return;

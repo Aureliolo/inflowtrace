@@ -308,12 +308,12 @@ const NO_RUN: RefundRun = { checks: new Map(), running: false };
 
 function refundCount(rows: readonly Payment[], checks: RefundRun['checks']): [number, number] {
   const results = rows.flatMap((row) => checks.get(row.token)?.result ?? []);
-  return [results.filter((result) => headingOf(result) === 'Do not refund yet').length, results.length];
+  return [results.filter((result) => panelHeading(result) !== 'No sign against a refund').length, results.length];
 }
 
 export function refundSaid(read: MemoRead, checks: RefundRun['checks']): string {
   const [refused, checked] = refundCount(noMemo(read), checks);
-  return checked === 0 ? '' : `Refund check done. ${count(refused)} of ${count(checked)}: do not refund yet.`;
+  return checked === 0 ? '' : `Refund check done. ${count(refused)} of ${count(checked)} not clear to refund.`;
 }
 
 function refundCell(read: MemoRead, rows: readonly Payment[], { checks, running }: RefundRun): string {
@@ -329,7 +329,7 @@ function refundCell(read: MemoRead, rows: readonly Payment[], { checks, running 
   const part = checked < rows.length ? `${count(checked)}${newest} checked.` : '';
   return cell(
     'Refund check',
-    `${count(refused)} of ${count(checked)} <small>do not refund yet</small>`,
+    `${count(refused)} of ${count(checked)} <small>not clear to refund</small>`,
     [owners, part].filter(Boolean).join(' '),
   );
 }
@@ -345,7 +345,7 @@ const testedCell = (): string =>
   cell(
     'Tested on 10,148 deposits',
     '657 of 665 <small>likely owners right</small>',
-    'A separate test of this check, 20 to 22 December. Possible owners 422 of 518. ' +
+    'A separate test of owner naming, 20 to 22 December. Possible owners 422 of 518. ' +
       'One rule was added after seeing these results. ' +
       `Without it, possible owners were 422 of 570. ${outside(REAL_DEPOSITS, 'How we tested')}`,
   );
@@ -509,6 +509,7 @@ const passHtml = (result: Extract<SendBack, { ok: true }>, network: Network): st
 export function panelHtml(result: SendBack, token: bigint, account: string, network: Network, now: Date): string {
   const head = `<h3>${panelHeading(result)}</h3>`;
   const line = (text: string): string => `<p>${text}</p>`;
+  const checked = `<p class="muted">Checked ${now.toISOString().slice(11, 16)} UTC</p>`;
   if (!result.ok) {
     const { link, deposit } = result;
     const value = link?.slice(link.indexOf('/') + 1);
@@ -517,7 +518,7 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
       link === undefined || value === undefined ? plain : plain.replace(value, () => external(link, value, network));
     const again = result.code === 'unread' ? checkButton(token, 'Check again') : '';
     const ask = result.ask && deposit ? copyButton(questionOf(deposit, deposit.sender), 'Copy question') : '';
-    return head + line(text) + again + ask;
+    return head + line(text) + again + ask + checked;
   }
   const paths: Partial<Record<string, string>> = { 'Pay to': 'account', 'Return memo': 'tx' };
   const fields = fieldsOf(result.deposit).map(([name, value]) => {
@@ -530,7 +531,8 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
     head +
     passHtml(result, network) +
     `<dl class="kv">${fields.join('')}</dl>` +
-    (unsigned ? copyButton(unsigned.xdr, 'Copy unsigned transaction') + line(unsigned.note) : line(MAINNET_NEXT))
+    (unsigned ? copyButton(unsigned.xdr, 'Copy unsigned transaction') + line(unsigned.note) : line(MAINNET_NEXT)) +
+    checked
   );
 }
 
@@ -578,12 +580,13 @@ function paneHtml(deposit: Payment, read: MemoRead, badges: string, rest: string
   );
 }
 
-function depositPane(deposit: Payment, read: MemoRead, told: Told, panel: Panel | undefined): string {
+function depositPane(deposit: Payment, read: MemoRead, told: Told, panel: Panel | undefined, again: boolean): string {
   const own = panel?.token === deposit.token ? panel : undefined;
-  const name = `Check before refunding ${money(deposit.amount)} ${deposit.asset} from ${shortId(deposit.sender)}`;
+  const label = again ? 'Check again' : 'Check before refunding';
+  const paid = `${money(deposit.amount)} ${deposit.asset} from ${shortId(deposit.sender)}`;
+  const name = `${again ? 'Check again before refunding' : label} ${paid}`;
   const attributes = ` aria-label="${escapeHtml(name)}" aria-expanded="${String(own !== undefined)}"`;
-  const check =
-    read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check before refunding', attributes)}</div>` : '';
+  const check = read.phase === 'done' ? `<div>${checkButton(deposit.token, label, attributes)}</div>` : '';
   return paneHtml(
     deposit,
     read,
@@ -724,7 +727,7 @@ function splitHtml(read: MemoRead, view: MemoView): string {
         }
       : panel;
   const pane = deposit
-    ? depositPane(deposit, read, toldFor(deposit), answered)
+    ? depositPane(deposit, read, toldFor(deposit), answered, checked !== undefined)
     : oddAt && odd
       ? oddPane(oddAt, read, odd.lede)
       : '';

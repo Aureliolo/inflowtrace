@@ -297,24 +297,49 @@ describe('checking the newest rows unasked', () => {
   it('checks the eight newest, newest first, and says so once', async () => {
     const { byId, checked } = await opened(9);
     expect(checked()).toEqual(['18', '17', '16', '15', '14', '13', '12', '11']);
-    expect(byId('memo-strip').innerHTML).toContain('0 of 8 <small>do not refund yet</small>');
+    expect(byId('memo-strip').innerHTML).toContain('0 of 8 <small>not clear to refund</small>');
     expect(byId('memo-strip').innerHTML).toContain('8 newest checked.');
     const said = byId('memo-said').written;
     expect(said.filter((line) => line.startsWith('Refund check'))).toEqual([
-      'Refund check done. 0 of 8: do not refund yet.',
+      'Refund check done. 0 of 8 not clear to refund.',
     ]);
     expect(said).not.toContain('No sign against a refund');
   });
 
-  it('shows a checked row at once, without another read', async () => {
-    const { byId, click, fake } = await opened(1);
-    const asked = fake.urls.length;
-    const token = /data-memo-row="(\d+)"/.exec(byId('memo-body').innerHTML)?.[1] ?? '';
+  const firstToken = (html: string): string => /data-memo-row="(\d+)"/.exec(html)?.[1] ?? '';
+
+  it('shows a checked row at once and reads it anew on a press', async () => {
+    const { byId, click, checked } = await opened(1);
+    const token = firstToken(byId('memo-body').innerHTML);
     click('memoRow', token);
     expect(byId('memo-body').innerHTML).toContain('<h3>No sign against a refund</h3>');
+    expect(byId('memo-body').innerHTML).toContain('Checked 15:00 UTC');
+    expect(byId('memo-body').innerHTML).toContain('>Check again</button>');
+    expect(byId('memo-body').innerHTML).toContain('aria-label="Check again before refunding ');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     click('memoCheck', token);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(fake.urls.length).toBe(asked);
+    expect(checked()).toEqual(['10', '10']);
+    expect(byId('memo-body').innerHTML).toContain('Checked 15:06 UTC');
+  });
+
+  it.each([
+    ['keeps an automatic verdict under 10 minutes old', 5, 1],
+    ['reads an automatic verdict again after 10 minutes', 11, 2],
+  ])('%s when the account is opened again', async (_name, minutes, reads) => {
+    const { click, shows, checked } = await opened(1);
+    await vi.advanceTimersByTimeAsync(minutes * 60_000);
+    click('memoExample', POOLED);
+    await shows('Done. 1 deposit');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(checked()).toHaveLength(reads);
+  });
+
+  it('does not say the check is done when a rate limit cuts it short', async () => {
+    const { byId, checked } = await opened(3, { part: `/transactions/${'11'.repeat(32)}`, status: 429 });
+    expect(new Set(checked())).toEqual(new Set(['12', '11']));
+    expect(byId('memo-strip').innerHTML).toContain('1 newest checked.');
+    expect(byId('memo-said').written.filter((line) => line.startsWith('Refund check'))).toEqual([]);
   });
 
   it('stops on a rate limit and keeps the buttons without an error', async () => {
@@ -325,7 +350,7 @@ describe('checking the newest rows unasked', () => {
   });
 
   it('stops when another account is opened', async () => {
-    const { byId, submit, shows, checked } = await opened(0);
+    const { byId, submit, shows } = await opened(0);
     const fake = fakeWorld({ sent: sent(3), accounts: {} });
     vi.stubGlobal('fetch', async (url: string) => {
       const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
@@ -340,8 +365,7 @@ describe('checking the newest rows unasked', () => {
     await shows('Done. 0 deposits read');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fake.urls.filter((url) => url.includes('/transactions/'))).toHaveLength(1);
-    expect(byId('memo-strip').innerHTML).not.toContain('do not refund yet');
-    expect(checked()).toEqual([]);
+    expect(byId('memo-strip').innerHTML).not.toContain('not clear to refund');
   });
 });
 

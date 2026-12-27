@@ -10,6 +10,7 @@ import {
   firstRow,
   memosShellHtml,
   panelHtml,
+  refundSaid,
   readMemos,
   statusText,
   stripHtml,
@@ -134,7 +135,7 @@ describe('the missing memos page', () => {
     expect(shown).toContain('What to do Ask the sender.');
     expect(text(strip)).toContain(
       'Tested on 10,148 deposits 657 of 665 likely owners right ' +
-        'A separate test of this check, 20 to 22 December. Possible owners 422 of 518. ' +
+        'A separate test of owner naming, 20 to 22 December. Possible owners 422 of 518. ' +
         'One rule was added after seeing these results. Without it, possible owners were 422 of 570. How we tested',
     );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
@@ -628,11 +629,27 @@ describe('the refund check figure and rows', () => {
       [second.token, { at, result: { ok: true as const, deposit: second, owner } }],
     ]);
     expect(text(stripHtml(last, { checks, running: false }))).toContain(
-      'Refund check 1 of 2 do not refund yet 3 from unknown senders. 2 newest checked.',
+      'Refund check 1 of 2 not clear to refund 3 from unknown senders. 2 newest checked.',
     );
     expect(text(stripHtml(last, { checks, running: true }))).toContain('Refund check Checking 3 from unknown senders.');
     const rows = bodyHtml(last, { checks });
     expect(rows).toContain('>Do not refund yet: may already be back</span>');
     expect(rows).toContain('>No sign against a refund</span>');
+  });
+
+  it('counts a sent back deposit and a named owner as not clear to refund', async () => {
+    const { last } = await read([{ from: BOB }, { from: CAROL }, { from: BOB }]);
+    const [first, second, third] = newestFirst(last);
+    if (!first || !second || !third) throw new Error('No rows.');
+    const at = new Date(0);
+    const owner = { answer: 'unknown' as const, earlier: 0, memos: 0 };
+    const named = { answer: 'possible' as const, owner: '7', earlier: 1, memos: 1 };
+    const checks = new Map([
+      [first.token, { at, result: { ok: false as const, code: 'already' as const, text: 'x', ask: false } }],
+      [second.token, { at, result: { ok: true as const, deposit: second, owner: named } }],
+      [third.token, { at, result: { ok: true as const, deposit: third, owner } }],
+    ]);
+    expect(text(stripHtml(last, { checks, running: false }))).toContain('Refund check 2 of 3 not clear to refund');
+    expect(refundSaid(last, checks)).toBe('Refund check done. 2 of 3 not clear to refund.');
   });
 });
