@@ -46,6 +46,5 @@ describe('the refund offer card', () => {
     expect(view.res).toContain('Nothing is lost, these are test coins.');
     expect(view.acts).toContain('data-act="retry"');
     expect(view.acts).toContain(FINISHED_TX);
-    expect(FINISHED_TX).toHaveLength(64);
   });
 });

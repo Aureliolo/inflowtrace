@@ -47,15 +47,16 @@ const balance = ({ amount = '5.0000000', asset, day = 21 }: Open) => ({
 export interface Claimed {
   by?: 'business';
   memo?: string;
-  asset?: 'USDC';
+  asset?: 'USDC' | 'JUNK';
+  amount?: string;
   from?: string;
-  day?: number;
+  made?: number;
 }
 
 export const CLAIM_TX = 'claim0';
 
-function claimedOps({ by, memo, asset, from = POOL, day = 21 }: Claimed, index: number): Done[] {
-  const at = (step: number) => ({
+function claimedOps({ by, memo, asset, amount = '5.0000000', from = POOL, made = 21 }: Claimed, index: number): Done[] {
+  const at = (step: number, day: number) => ({
     paging_token: String((BigInt(day) << 32n) + BigInt(100 + 2 * index + step)),
     transaction_successful: true,
     created_at: `2026-12-${String(day).padStart(2, '0')}T1${String(step)}:00:00Z`,
@@ -63,16 +64,16 @@ function claimedOps({ by, memo, asset, from = POOL, day = 21 }: Claimed, index: 
   const balance_id = `${'0'.repeat(8)}${String(index).repeat(64)}`;
   return [
     {
-      ...at(0),
+      ...at(0, made),
       type: 'create_claimable_balance',
       transaction_hash: `offer${String(index)}`,
       source_account: from,
-      asset: asset === undefined ? 'native' : `USDC:${NETWORKS.public.usdcIssuer}`,
-      amount: '5.0000000',
+      asset: asset === undefined ? 'native' : `${asset}:${NETWORKS.public.usdcIssuer}`,
+      amount,
       transaction: memo === undefined ? { memo_type: 'none' } : { memo_type: 'return', memo },
     },
     {
-      ...at(1),
+      ...at(1, 21),
       type: 'claim_claimable_balance',
       transaction_hash: `claim${String(index)}`,
       source_account: by === 'business' ? from : SENDER,

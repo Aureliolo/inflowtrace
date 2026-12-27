@@ -162,6 +162,14 @@ describe('the offer trial', () => {
     expect((await trial.setUp()).outcome).toBe('ok');
   });
 
+  it('calls testnet Horizon and friendbot and nothing else', async () => {
+    const { trial, seen } = await offered();
+    await trial.accept();
+    await trial.takeBack();
+    const hosts = seen.filter((_, index) => index % 2 === 0).map((url) => new URL(url).hostname);
+    expect(new Set(hosts)).toEqual(new Set(['friendbot.stellar.org', 'horizon-testnet.stellar.org']));
+  });
+
   it('never hands out a secret key', async () => {
     const { trial, seen } = await offered();
     const results = [await trial.accept(), await trial.takeBack()];

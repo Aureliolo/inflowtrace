@@ -474,10 +474,40 @@ describe('accepted offers', () => {
     ['it names another deposit', { memo: Buffer.alloc(32, 7).toString('base64') }],
     ['it is another asset with no return memo', { asset: 'USDC' }],
     ['another account made it', { ...returned, from: OTHER }],
-    ['it was made before the deposit', { ...returned, day: 19 }],
+    ['it is a token that is neither XLM nor USDC', { ...returned, asset: 'JUNK' }],
   ])('pass when %s', async (_name, claimed) => {
     const { result } = await check({ claimed: [claimed] });
     expect(result.ok).toBe(true);
+  });
+
+  it('pass when the offer was made before the deposit and accepted after', async () => {
+    const { result } = await check({ claimed: [{ ...returned, made: 19 }, { by: 'business' }] });
+    expect(result.ok).toBe(true);
+  });
+
+  it('name the asset that came back, also when it is not the one deposited', async () => {
+    const { result } = await check({ claimed: [{ ...returned, asset: 'USDC' }] });
+    expect(result).toMatchObject({
+      code: 'already',
+      text: `The sender accepted an offer of 5.00 USDC on 2026-12-21 11:00 UTC, so it was sent back. Check transaction ${CLAIM_TX}.`,
+    });
+  });
+
+  it('say how much came back when it is not all of it', async () => {
+    const { result } = await check({ claimed: [{ ...returned, amount: '2.0000000' }] });
+    expect(result).toMatchObject({
+      code: 'already',
+      text: `The sender accepted an offer of 2.00 XLM on 2026-12-21 11:00 UTC, so it was sent back. Check transaction ${CLAIM_TX}. Only 2.00 of 5.00 XLM came back.`,
+    });
+  });
+
+  it.each<[string, Partial<World>]>([
+    ['already', { claimed: [{ ...returned, asset: 'USDC' }] }],
+    ['maybe', { claimed: [{ asset: 'USDC' }] }],
+    ['offered', { offers: [{ asset: 'USDC' }] }],
+  ])('answer %s for a USDC deposit', async (code, changes) => {
+    const { result } = await check({ sent: [{ ...DEPOSIT, asset: 'USDC' }], ...changes });
+    expect(result).toMatchObject({ ok: false, code });
   });
 
   it('are not looked up without both an offer and its acceptance', async () => {
@@ -510,7 +540,7 @@ describe('memos --send-back', () => {
     expect(out).toContain('apart from any payment whose return memo names another transaction.');
     expect(out).toContain('no account has paid it the same amount or up to 1 XLM less');
     expect(out).toContain(
-      "This check sees an open offer from this account in the same asset. It sees an accepted one only where the sender's last 200 operations show both the offer and its acceptance. It does not see offers from other accounts, or refunds to other accounts.",
+      "This check sees an open offer from this account in the same asset, unless another account pays its reserve. It sees an accepted one only where the sender's last 200 operations show both the offer and its acceptance. It does not see offers from other accounts, or refunds to other accounts.",
     );
   });
 

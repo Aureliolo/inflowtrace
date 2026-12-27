@@ -43,7 +43,6 @@ interface Sent {
 }
 
 const AFTER: Record<Step, Holder> = { setUp: 'business', offer: 'offer', accept: 'sender', takeBack: 'business' };
-const BEATEN: Partial<Record<Step, Holder>> = { accept: 'business', takeBack: 'sender' };
 
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -154,8 +153,6 @@ export function offerTrial(io: TrialIo) {
     running = undefined;
     if (results[step]?.outcome !== 'ok') results[step] = result;
     if (result.outcome === 'ok') holder = AFTER[step];
-    else if (result.outcome === 'refused' && result.code === 'op_does_not_exist' && holder === 'offer')
-      holder = BEATEN[step] ?? holder;
     return result;
   }
 
