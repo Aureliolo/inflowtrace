@@ -509,6 +509,8 @@ const fromMark = ({ row, direction }: Movement): string =>
     ? ''
     : ` data-from="${escapeHtml(`${row.sourceTx}-${String(row.amount)}`)}"`;
 
+const unbroken = (text: string): string => text.replaceAll(' ', '&nbsp;');
+
 function paymentRow(move: Movement, referenced: boolean): string {
   const { row, direction, at } = move;
   const id = escapeHtml(detailId(row, direction));
@@ -542,8 +544,8 @@ function paymentRow(move: Movement, referenced: boolean): string {
   return (
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
-    `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${statusBadge(row, out)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
+    `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${unbroken(`${stamp},`)} ${unbroken(network)}${reference === undefined ? '' : `, ${reference}`}</div>` +
+    `</td><td>${statusBadge(row, out)}</td><td>${customerCell(row).replace('customer ID ', 'customer ID&nbsp;')}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
     `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
     (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
@@ -587,6 +589,7 @@ const paymentFacets: readonly Facet<PaymentRow>[] = [
 export interface PaymentsState {
   readonly picks: Picks;
   query: string;
+  elsewhere?: boolean;
   page: number;
   saved?: number | undefined;
 }
@@ -601,7 +604,9 @@ export const filterPayments = (
   const needle = query.trim().toLowerCase();
   const id = idQuery(needle);
   const own = (row: PaymentRow): boolean =>
-    id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id;
+    id === undefined
+      ? searchText(row).toLowerCase().includes(needle)
+      : row.customer.split(' ').at(-1) === id || String(row.audit?.namedId) === id;
   const match = (row: PaymentRow): boolean =>
     own(row) ||
     amountMatches(row, needle) ||
@@ -821,7 +826,11 @@ export function paymentsHtml(
         (state.query.trim() === ''
           ? '<b>No payments match</b><span>Clear a filter above to see more.</span>'
           : `<b>No payments match "${escapeHtml(state.query.trim())}"</b>` +
-            '<span>Search by customer, amount, reference, invoice, network, sender or transaction.</span>' +
+            `<span>${
+              state.elsewhere === true
+                ? 'The search box lists other results for this. Pick one there.'
+                : 'Search by customer, amount, reference, invoice, network, sender or transaction.'
+            }</span>` +
             `${lookUp}<button class="btn" type="button" data-clear-search>Clear search</button>`) +
         `</div>`
       : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th>${referenced ? '<th class="hide-sm">Reference</th>' : ''}` +

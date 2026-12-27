@@ -171,7 +171,7 @@ export function sendNote(
   waited = 0,
 ): string {
   if (held) return withWaiting(`<span>${HOLD_HINT}</span>`, hasOpen);
-  if (!check) return withWaiting(checking(waited), hasOpen);
+  if (!check) return checking(waited);
   return testRefusal(check.refused, stray, hasOpen) + (check.refused?.status === 0 ? TRY_AGAIN : '');
 }
 
