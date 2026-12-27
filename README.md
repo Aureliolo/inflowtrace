@@ -77,6 +77,7 @@ The contracts are testnet only. The credit and refund above ran in Test mode. Th
 | Deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
 | The on-chain links in these docs are real | `npm run verify`, no key needed | One line each, then the number confirmed |
 | Each contract rule names its tests | [Contract rules](docs/invariants.md), [threat model](docs/threat-model.md), [Quality](#quality) and the gate badge | The test names beside each rule, and the last gate run |
+| The Test mode contracts are public | [Treasury](https://stellar.expert/explorer/testnet/contract/CB2GMZGDAZTJHS6SHVPHXDOMUI2IRDWSD73TTDD22YTGRWN4F2CO2MVH) and [receiver](https://stellar.expert/explorer/testnet/contract/CDH7HIUCLEO376FO4P47RYTCW3YJ572WJWVXZP67JP32SLNZ7HKWVBBK) | Each contract on stellar.expert testnet |
 
 ## What it does
 
@@ -124,7 +125,7 @@ A tool changed the Stellar contracts in 164 ways, and [the tests caught every on
 
 ### Where the code is
 
-- `contracts/`: receiver, treasury and EVM deposit factory. Start with `treasury/src/lib.rs`.
+- `contracts/`: receiver, treasury and EVM deposit factory. Start with `contracts/treasury/src/lib.rs`.
 - `src/guard/`, `src/relayer/`, `src/scan/`, `src/recovery/` and `src/refund/`: check, deliver, read, rank and settle.
 - `src/web/` and `pages/`: the pages. The rules are in the `*-model.ts` files. `src/worker/`: the hosted relayer and test payments.
 
