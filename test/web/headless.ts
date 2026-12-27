@@ -233,6 +233,22 @@ const missingMemos = async (run: Run): Promise<void> => {
     });
   if ((await refund.getByRole('button', { name: 'Copy question' }).count()) !== 1)
     problems.push('desk: a refused refund does not offer the question.');
+  await refundTrial(run);
+};
+
+const refundTrial = async ({ problems, desk }: Run): Promise<void> => {
+  const before = problems.length;
+  const card = desk.locator('#refund-offer');
+  await desk.getByRole('button', { name: 'Try a refund you can take back, on testnet' }).click();
+  await card.getByRole('button', { name: 'Try it with 5 XLM' }).click();
+  await card.locator('.badge', { hasText: 'Offer open' }).waitFor({ timeout: 30_000 });
+  await card.getByRole('button', { name: 'Take it back' }).click();
+  await card.locator('.badge', { hasText: 'Taken back' }).waitFor({ timeout: 30_000 });
+  await card.getByRole('button', { name: 'Accept, as the sender' }).click();
+  await card.getByText('op_does_not_exist').waitFor({ timeout: 30_000 });
+  // The browser logs the refused transaction's 400 itself.
+  const logged = problems.findIndex((p, i) => i >= before && p.includes('status of 400'));
+  if (logged >= 0) problems.splice(logged, 1);
 };
 
 const narrowDesk = async (run: Run): Promise<void> => {
@@ -1661,6 +1677,9 @@ const accessibility = async (run: TestRun): Promise<void> => {
           await audit.locator('[data-memo-check]').click();
           await audit.locator('#memo-body h3', { hasText: 'Do not refund yet' }).waitFor({ timeout: 30_000 });
           await checkAccess(`${where} refund check`);
+          await audit.getByRole('button', { name: 'Try it with 5 XLM' }).click();
+          await audit.locator('#refund-offer .badge', { hasText: 'Offer open' }).waitFor({ timeout: 30_000 });
+          await checkAccess(`${where} refund offer`);
         }
         if (path === '#unmatched') {
           await audit.locator('[data-t="done"]').click();

@@ -332,7 +332,7 @@ describe('approving on the main desk above the approver limit', () => {
   it('names the real Stellar network on the memo page', async () => {
     vi.resetModules();
     const byId = await open('#memos');
-    expect(byId('net').innerHTML).toContain('Reads the real Stellar network. Sends nothing.');
+    expect(byId('net').innerHTML).toContain('Reads the real Stellar network and sends nothing there.');
     expect(byId('net').toggleAttribute).toHaveBeenLastCalledWith('data-live', true);
     expect((document as unknown as { title: string }).title).toMatch(/ \| Inflowtrace$/u);
   });

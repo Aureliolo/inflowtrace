@@ -109,7 +109,7 @@ The site is static pages. There is no server code of ours besides the Worker and
 
 A stranger can:
 
-- Load the desk, the pay page and [Find a deposit](#find-a-deposit). The desk and the pay page call Stellar testnet RPC and Circle's Iris sandbox from the browser. They and Find a deposit also call public RPC addresses of the source chains, so those services see the visitor's IP address and what is read. The Missing memos page also calls Stellar's public mainnet Horizon server, and its testnet one for the testnet demo, only to read. Checking a refund also asks StellarExpert about the sender, so it sees the visitor's IP address and the sender's address. A heavy visitor is limited by those services' own rate limits. Iris answers are cached in localStorage.
+- Load the desk, the pay page and [Find a deposit](#find-a-deposit). The desk and the pay page call Stellar testnet RPC and Circle's Iris sandbox from the browser. They and Find a deposit also call public RPC addresses of the source chains, so those services see the visitor's IP address and what is read. The Missing memos page also calls Stellar's public mainnet Horizon server, and its testnet one for the testnet demo. It writes to neither, except that the [refund offer trial](#a-refund-as-an-offer) sends transactions to testnet and asks friendbot for money. Checking a refund also asks StellarExpert about the sender, so it sees the visitor's IP address and the sender's address. A heavy visitor is limited by those services' own rate limits. Iris answers are cached in localStorage.
 - Pick a decision on a Test mode deposit. The desk checks it at once. It is a simulation and sends nothing (`src/web/simulate.ts`).
 - Press "Run" or "Run all" under "Try to break it" on the Test mode page. The browser only simulates its four attacks on the main treasury and receiver, with the admin's public key as the source. No key is used and nothing is sent.
 - Export the Resolved list, the open Unmatched list or Payments as CSV. The browser builds the file from testnet data and any approvals file loaded. It holds sender addresses and approver keys, and the Resolved and Unmatched files also hold approver names. Text that a spreadsheet would read as a formula gets an apostrophe in front.
@@ -149,3 +149,22 @@ The page is static. It reads Circle's Iris sandbox, Stellar testnet and the five
 - Whoever holds a claim link can pass it on. It only works for the deposit and ID that were signed.
 - A wallet that paid can send claims for any ID, as often as it likes. A person checks before approving.
 - Repeated lookups cost the public services' rate limits for that visitor, not our keys.
+
+## A refund as an offer
+
+The trial on the Missing memos page makes two throwaway testnet keys in the visitor's browser (`src/web/offer-run.ts`). What stops each fault, with the test that holds it:
+
+- A second offer for one deposit. A trial makes one offer, and looks a lost one up before it could send another: `refuses a second offer, also after it was taken back` and `looks an unresolved offer up again and never makes another`. The refund check refuses while an offer is open: `stop a refund on $url`.
+- A take-back after acceptance. The claim removes the balance, so the ledger refuses the second one. The trial reports it: `refuses %s then %s, with the failed hash`. The real refusals are in [deployment.md](deployment.md#a-refund-taken-back).
+- A third account. The offer names the sender and the business only: `offers to the sender and the business, with the deposit as return memo`. The ledger refuses anyone else.
+- Mainnet use. The builders take no network and sign for testnet (`src/memos/offer.ts`): `sets up, offers and shows where the money is` fails for another passphrase. The trial calls testnet Horizon and friendbot only: `calls testnet Horizon and friendbot and nothing else`.
+- An open offer counted as refunded. The check answers that it is open and not accepted: `stop a refund on $url`. A refund already sent is reported first: `come after a refund already sent`.
+- A second refund after an accepted offer. The check reads the sender's operations and refuses: `stop a second refund on $url` and `may be the refund when they name no deposit`. An offer taken back does not refuse: `pass when %s`. An unread answer refuses: `are unread when %s answers %s`.
+- A secret key leaving the trial: `never hands out a secret key`.
+
+What is left:
+
+- An accepted offer is seen only where the sender's last 200 operations hold both the offer and its acceptance. Behind a busier sender's later operations, the same deposit can pass again and be paid twice. Check your own books first.
+- An offer from another account or in another asset is not seen.
+- An open offer whose reserve another account pays is not seen, so the refund passes while the sender can still accept it.
+- Until the sender accepts, the business can take the money back at any time.

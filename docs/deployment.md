@@ -161,6 +161,21 @@ Proof on Stellar testnet of the check in [reference.md](reference.md#check-a-ref
 
 Two refunds of the first deposit were prepared a few seconds apart and both were signed. The first landed. Horizon refused the second with `tx_bad_seq`, so it is in no ledger and has no link, because both use the same sequence number. This guards only against refunds prepared before one of them lands. A later one is caught by the check, which looks for a return memo naming the deposit.
 
+## A refund taken back
+
+The offer in [reference.md](reference.md#a-refund-as-an-offer), run twice on Stellar testnet on 27 December 2026. In each run the sender and the business are our own throwaway test accounts. A 5 XLM payment with no memo is offered back, then one side claims it and the other tries too late.
+
+| What it shows | Transaction |
+| --- | --- |
+| Run 1: the deposit with no memo | [`006bf44f...c77de2`](https://stellar.expert/explorer/testnet/tx/006bf44f56cfe2a0810dc59cef4ecf78d68cfad9a872e12c3763b7d608c77de2) |
+| Run 1: the business offers it back, balance `00000000b9a34577...4451a0` | [`f982d802...b515f4`](https://stellar.expert/explorer/testnet/tx/f982d80222831f4ce5c361853bba5f5c80ebc8ee4899bb393e224fb24ab515f4) |
+| Run 1: the sender accepts | [`7ef1e232...72461e`](https://stellar.expert/explorer/testnet/tx/7ef1e232bc660e7e637f2a669ef2569b7120144b64cebcd7ed1e6c4ebb72461e) |
+| Run 1, attack refused: the business takes back after that. The ledger refused the second claimant (`op_does_not_exist`) | [`094016d4...095389`](https://stellar.expert/explorer/testnet/tx/094016d4e8e85c3e4ea287577d02e51b9f5b3371bf7c5b7672d4dca574095389) |
+| Run 2: the deposit with no memo | [`91bbc257...1af62c`](https://stellar.expert/explorer/testnet/tx/91bbc2572d70e62115f1feb724e81d1f41f6d05055f3cb0101982b26781af62c) |
+| Run 2: the business offers it back, balance `0000000086be81ef...94e2e1` | [`87a5efcd...6747f9`](https://stellar.expert/explorer/testnet/tx/87a5efcd0e46763ddda2ccf6fc1946f16d6d658973ae7e72e2425fd4e96747f9) |
+| Run 2: the business takes it back | [`7b776588...a37e16`](https://stellar.expert/explorer/testnet/tx/7b7765880eaade8cf998ddcf9edc9eaafca9f7ecf2ce8aa2518f6a4e7aa37e16) |
+| Run 2, attack refused: the sender accepts after that. The ledger refused the second claimant (`op_does_not_exist`) | [`327e6a4a...0b3607`](https://stellar.expert/explorer/testnet/tx/327e6a4ae1ea80cec87f8caf9a4e95da8b42d475da58b8f001d9cf90650b3607) |
+
 ## Keep the contracts alive
 
 Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of the current main pair, every earlier main pair and the current Test mode pair in `data/deployments.json` by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It leaves out replaced Test mode pairs under `sandbox.history`. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them. The receiver's own instance lifetime is extended only by `pay`, so without this script an operator extends it with `stellar contract extend`.

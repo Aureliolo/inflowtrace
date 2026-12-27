@@ -1,6 +1,6 @@
 import { NETWORKS, type horizon, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { type History, type Owner } from './owner.ts';
-type Refusal = 'not-found' | 'already' | 'several' | 'muxed' | 'closed' | 'listed' | 'malicious' | 'own' | 'flag' | 'shared' | 'trustline' | 'maybe' | 'busy' | 'unread';
+type Refusal = 'not-found' | 'already' | 'offered' | 'several' | 'muxed' | 'closed' | 'listed' | 'malicious' | 'own' | 'flag' | 'shared' | 'trustline' | 'maybe' | 'busy' | 'unread';
 export type SendBack = {
     readonly ok: true;
     readonly deposit: Payment;

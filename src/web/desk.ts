@@ -203,14 +203,14 @@ initExpand();
 mountPayLink(config, () => rows);
 
 const TESTNET = `${icon('flask')}Testnet. Test USDC, no real money.`;
-const MAINNET = `${icon('memo')}Reads the real Stellar network. Sends nothing.`;
+const MAINNET = `${icon('memo')}Reads the real Stellar network and sends nothing there.`;
 
 function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
   if (value === undefined) element.removeAttribute('aria-current');
   else element.setAttribute('aria-current', value);
 }
 
-const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
+const DEMO = `${icon('flask')}Testnet. Only the refund trial sends, with test coins.`;
 
 function paintNet(): void {
   const memos = memoDemo ? DEMO : MAINNET;

@@ -358,11 +358,20 @@ The package exports the same check as `checkSendBack({ account, hash }, { networ
 - **R5.** The refund goes to the deposit's sender, in the same asset, for the full amount, with the deposit's transaction hash as return memo. No input changes these.
 - **R6.** The account's sequence number is read before the sender's payments. A refund sent after that read uses the number, so our transaction fails.
 - **R7.** The unsigned transaction is valid for one hour and costs at most 0.001 XLM. Nothing is sent without a signature from the account's owner.
-- **R8.** A pass says "no sign", or that the sender used a memo later, never that a refund is safe. A refund from another account is seen only as a payment of about the same amount among the sender's last 200. A refund to another account, a claimable balance or a credit in the books is not seen.
+- **R8.** A pass says "no sign", or that the sender used a memo later, never that a refund is safe. A refund from another account is seen only as a payment of about the same amount among the sender's last 200. An open claimable balance from the account to the sender, in the same asset and made after the deposit, stops the refund, whatever its memo. One whose reserve another account pays is not seen. An accepted offer made after the deposit is read where the sender's last 200 operations hold both the offer and its acceptance. If its return memo names this deposit, the deposit counts as sent back. With no return memo and the same asset, it may be the refund and stops it. An offer does not count when it was taken back, when its return memo names another transaction, or when it is in a token other than XLM or USDC. An accepted offer outside those operations or from another account is not seen, and neither is a refund to another account or a credit in the books.
 
 A deposit that came by a contract call or an account merge is not covered and is refused. A pass also names a memo the sender used at the account only after the deposit. This skips the four-deposit bar, since a customer who forgot the memo may have paid only once or twice since, so the line says it may be for a new order. It then comes first, under a heading that says so. When another account's payment stops a refund to a listed sender, a question is still offered.
 
 A sender looks shared when its last 200 payments show two or more memos used at one address (at your account its earlier deposits count too), two or more memos received, more than 20 addresses paid, or the sender's own muxed addresses. The memo and address counts take only payments of at least 1 XLM or 1 USDC.
+
+### A refund as an offer
+
+A pass is not proof, so a testnet trial sends the refund as an offer the business can take back until the sender accepts it, enforced by the Stellar ledger. The offer is a claimable balance with two unconditional claimants, the sender and the business, and the deposit's hash as return memo. The sender claims it to accept. The business claims it to take back. Stellar's docs [suggest adding yourself as a claimant](https://developers.stellar.org/docs/build/guides/transactions/claimable-balances). A trial on the Missing memos page runs it with throwaway accounts. A pass still builds a plain payment. Two real runs are in [deployment.md](deployment.md#a-refund-taken-back).
+
+- The trial runs on testnet only.
+- The sender must accept. A customer who paid from an exchange cannot.
+- An open offer locks 1 XLM of the business's reserve. It never expires.
+- It does not show in the sender's payments list on Horizon.
 
 ## Find a deposit
 

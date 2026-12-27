@@ -30,6 +30,7 @@ const MANY_ADDRESSES = 20;
 type Refusal =
   | 'not-found'
   | 'already'
+  | 'offered'
   | 'several'
   | 'muxed'
   | 'closed'
@@ -61,6 +62,9 @@ export type SendBack =
       readonly ask: boolean;
       readonly deposit?: Payment;
     };
+
+const assetId = (asset: Payment['asset'], network: Network): string =>
+  asset === 'XLM' ? 'native' : `USDC:${network.usdcIssuer}`;
 
 const utc = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
@@ -162,6 +166,54 @@ function refusal(code: Refusal, text: string, deposit?: Payment, link?: string, 
   };
 }
 
+const offeredAsset = (id: string | undefined, network: Network): Payment['asset'] | undefined =>
+  (['XLM', 'USDC'] as const).find((asset) => assetId(asset, network) === id);
+
+function partNote(returns: readonly Pick<Payment, 'asset' | 'amount'>[], deposit: Payment): string {
+  const returned = returns.reduce((sum, p) => (p.asset === deposit.asset ? sum + p.amount : sum), 0n);
+  return returns[0]?.asset === deposit.asset && returned < deposit.amount
+    ? ` Only ${formatUsdc(returned)} of ${formatUsdc(deposit.amount)} ${deposit.asset} came back.`
+    : '';
+}
+
+interface Accepted {
+  readonly asset: Payment['asset'];
+  readonly amount: bigint;
+  readonly returns: string | undefined;
+  readonly time: string;
+  readonly hash: string;
+}
+
+async function acceptedOffers(
+  ledger: ReturnType<typeof horizon>,
+  account: string,
+  deposit: Payment,
+  network: Network,
+): Promise<Accepted[]> {
+  const since = (await ledger.operations(deposit.sender)).filter(
+    (op) => op.transaction_successful && BigInt(op.paging_token) > deposit.token,
+  );
+  if (!since.some((op) => op.type === 'create_claimable_balance' && op.source_account === account)) return [];
+  const found: Accepted[] = [];
+  for (const claim of since) {
+    if (claim.type !== 'claim_claimable_balance' || claim.source_account !== deposit.sender) continue;
+    const made = (await ledger.balanceOperations(claim.balance_id ?? '')).find(
+      (op) => op.type === 'create_claimable_balance',
+    );
+    const asset = offeredAsset(made?.asset, network);
+    if (made?.source_account !== account || BigInt(made.paging_token) <= deposit.token || asset === undefined) continue;
+    const { memo_type: type, memo = '' } = made.transaction ?? {};
+    found.push({
+      asset,
+      amount: parseUnits(made.amount ?? '0', STELLAR_DECIMALS),
+      returns: type === 'return' ? hexOf(memo) : undefined,
+      time: claim.created_at,
+      hash: claim.transaction_hash,
+    });
+  }
+  return found;
+}
+
 export async function checkSendBack(
   ledger: ReturnType<typeof horizon>,
   io: HorizonIo,
@@ -212,17 +264,40 @@ export async function checkSendBack(
     const returns = later.filter((p) => p.returns === deposit.hash);
     const [sent] = returns;
     if (sent) {
-      const returned = returns.reduce((sum, p) => (p.asset === deposit.asset ? sum + p.amount : sum), 0n);
-      const part =
-        sent.asset === deposit.asset && returned < deposit.amount
-          ? ` Only ${formatUsdc(returned)} of ${formatUsdc(deposit.amount)} ${deposit.asset} came back.`
-          : '';
       return refuse(
         'already',
-        `Sent back ${formatUsdc(sent.amount)} ${sent.asset} on ${utc(sent.time)} in transaction ${sent.hash}.${part}`,
+        `Sent back ${formatUsdc(sent.amount)} ${sent.asset} on ${utc(sent.time)} in transaction ${sent.hash}.${partNote(returns, deposit)}`,
         `tx/${sent.hash}`,
       );
     }
+    const [offer] = (await ledger.openOffers(deposit.sender, account)).filter(
+      (o) => o.asset === assetId(deposit.asset, network) && o.last_modified_time >= deposit.time,
+    );
+    if (offer)
+      return refuse(
+        'offered',
+        `An offer of ${formatUsdc(parseUnits(offer.amount, STELLAR_DECIMALS))} ${deposit.asset} to the sender, ` +
+          `made on ${utc(offer.last_modified_time)}, is open and not accepted yet. It is balance ${offer.id}.`,
+        `claimable-balance/${offer.id}`,
+      );
+    const accepted = await acceptedOffers(ledger, account, deposit, network);
+    const offersBack = accepted.filter((o) => o.returns === deposit.hash);
+    const [claimed] = offersBack;
+    if (claimed)
+      return refuse(
+        'already',
+        `The sender accepted an offer of ${formatUsdc(claimed.amount)} ${claimed.asset} on ${utc(claimed.time)}, ` +
+          `so it was sent back. Check transaction ${claimed.hash}.${partNote(offersBack, deposit)}`,
+        `tx/${claimed.hash}`,
+      );
+    const loose = accepted.find((o) => o.returns === undefined && o.asset === deposit.asset);
+    if (loose)
+      return refuse(
+        'maybe',
+        `The sender accepted an offer of ${formatUsdc(loose.amount)} ${loose.asset} from this account on ` +
+          `${utc(loose.time)}, after the deposit. That may be the refund. Check transaction ${loose.hash}.`,
+        `tx/${loose.hash}`,
+      );
     if (found.length > 1)
       return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
     const malicious = listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe') === true;
@@ -352,7 +427,7 @@ export function passLines(
       ? 'StellarExpert does not list it.'
       : 'StellarExpert lists mainnet accounts only, so it was not asked.',
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset} and no account has paid it the same amount or up to 1 ${deposit.asset} less, apart from any payment whose return memo names another transaction.`,
-    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
+    "This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check sees an open offer from this account in the same asset, unless another account pays its reserve. It sees an accepted one only where the sender's last 200 operations show both the offer and its acceptance. It does not see offers from other accounts, or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.",
   ];
 }
 

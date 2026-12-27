@@ -109,8 +109,33 @@ const horizonRecords = (url: URL): unknown[] => {
   const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
   return url.pathname.includes(POOL) ? records : [...records, opened];
 };
+// Stellar's test network for the refund trial: an offer can be claimed once.
+const testnetReplies = () => {
+  const claimed = new Set<string>();
+  return (route: Route, json: (data: unknown) => Promise<void>): Promise<void> | undefined => {
+    const request = route.request();
+    const [, root, id, part] = new URL(request.url()).pathname.split('/');
+    if (part === 'operations') return json({ _embedded: { records: [] } });
+    if (root === 'accounts' && id !== undefined && part === undefined)
+      return json({ sequence: '100', data: {}, balances: [] });
+    if (root !== 'transactions' || request.method() !== 'POST') return undefined;
+    const envelope = new URLSearchParams(request.postData() ?? '').get('tx') ?? '';
+    const [operation] = (TransactionBuilder.fromXdr(envelope, Networks.TESTNET) as Transaction).operations;
+    if (operation?.type !== 'claimClaimableBalance') return json({ successful: true });
+    if (claimed.has(operation.balanceId))
+      return route.fulfill(
+        answers(400, {
+          extras: { result_codes: { transaction: 'tx_failed', operations: ['op_does_not_exist'] } },
+        }),
+      );
+    claimed.add(operation.balanceId);
+    return json({ successful: true });
+  };
+};
+
 export const cannedRoute = (problems: string[]) => {
   let directoryReads = 0;
+  const testnet = testnetReplies();
   return (route: Route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -132,9 +157,13 @@ export const cannedRoute = (problems: string[]) => {
       const url = new URL(request.url());
       const [, root, , part] = url.pathname.split('/');
       if (root === 'accounts' && part === undefined) return json({ sequence: '1', data: {}, balances: [] });
-      const records = horizonRecords(url);
+      const empty = url.pathname === '/claimable_balances' || url.pathname.endsWith('/operations');
+      const records = empty ? [] : horizonRecords(url);
       return json({ _embedded: { records: root === 'transactions' ? records.slice(0, 1) : records } });
     }
+    if (host === 'friendbot.stellar.org') return json({ successful: true });
+    const tried = host === 'horizon-testnet.stellar.org' ? testnet(route, json) : undefined;
+    if (tried) return tried;
     if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
     if (new URL(request.url()).pathname === '/webhooks')
       return json([
