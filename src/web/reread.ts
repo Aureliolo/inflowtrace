@@ -36,6 +36,12 @@ export async function readAgreeing<R>(
 const balancesOf = (chain: readonly ChainBalance[] | undefined): string =>
   (chain ?? []).map(({ treasury, balance }) => `${treasury} ${String(balance)}`).join();
 
+export async function keepBurns(before: Transit | undefined, read: Transit, arrived: Arrived): Promise<Transit> {
+  const missed = (before?.burns ?? []).filter((burn) => read.failed.includes(burn.domain));
+  const gone = await Promise.all(missed.map(({ domain, tx }) => arrived(domain, tx)));
+  return { ...read, burns: [...read.burns, ...missed.filter((_, i) => gone[i] !== true)] };
+}
+
 export async function rereadTurn(reads: Reads): Promise<Turn | undefined> {
   const before = reads.shown();
   if (!before) return undefined;

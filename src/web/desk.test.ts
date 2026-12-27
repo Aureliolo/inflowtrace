@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RECORDED } from '../refund/stellar.ts';
 import type { Outcome } from './actions.ts';
+import type { Arrived, Transit } from './transit.ts';
 import type { DecisionView } from './decision-card.ts';
 import type { DecisionHooks } from './decision-card-mount.ts';
 import type * as Model from './desk-model.ts';
@@ -17,6 +18,7 @@ interface Desk {
   reads: number;
   down: boolean;
   circle: boolean;
+  arrived: Arrived | undefined;
   transits: ((read: unknown) => void)[];
   again: Mock<() => void>;
   test: Mock<() => Promise<void>>;
@@ -39,6 +41,7 @@ const desk = vi.hoisted((): Desk => ({
   reads: 0,
   down: false,
   circle: false,
+  arrived: undefined,
   transits: [],
   again: vi.fn(),
   test: vi.fn(() => Promise.resolve()),
@@ -62,8 +65,9 @@ vi.mock('./sandbox.ts', () => ({
 vi.mock('./customers.ts', () => ({ mountPayLink: vi.fn(), customersHtml: () => '', payLinkButton: () => '' }));
 vi.mock('./transit.ts', async (original) => ({
   ...(await original<object>()),
-  readTransit: () =>
+  readTransit: (_readers: unknown, arrived: Arrived) =>
     new Promise((done) => {
+      desk.arrived = arrived;
       desk.transits.push(done);
     }),
 }));
@@ -122,7 +126,11 @@ vi.mock('./desk-model.ts', async (original) => {
       options: Parameters<typeof real.loadDesk>[2],
     ) => {
       desk.reads += 1;
-      if (desk.circle) await options?.signed?.lookup?.(0, { nonce: '0x1' }).catch(() => undefined);
+      const unsure = () => undefined;
+      if (desk.circle)
+        await Promise.all(
+          ['0x1', '0x2', '0x3'].map(async (nonce) => options?.signed?.lookup?.(0, { nonce }).catch(unsure)),
+        );
       return desk.down ? Promise.reject(new TypeError('fetch failed')) : read(config);
     },
   };
@@ -233,7 +241,7 @@ describe('approving on the main desk above the approver limit', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(slot.innerHTML).toContain('Circle has not answered');
     expect(slot.innerHTML).toContain('data-retry');
-    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(fetchFn).toHaveBeenCalledTimes(9);
 
     fetchFn.mockResolvedValue(new Response('', { status: 404 }));
     const retry = new Fake();
@@ -241,6 +249,63 @@ describe('approving on the main desk above the approver limit', () => {
     for (const [type, listen] of page.addEventListener.mock.calls) if (type === 'click') listen({ target: retry });
     await vi.advanceTimersByTimeAsync(100);
     expect(slot.innerHTML).toBe('');
+  });
+
+  async function silentHome() {
+    vi.useFakeTimers();
+    vi.resetModules();
+    desk.circle = true;
+    desk.live = true;
+    desk.transits.length = 0;
+    const fetchFn = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchFn);
+    const byId = await open('#home');
+    await vi.advanceTimersByTimeAsync(5000);
+    return { byId, fetchFn };
+  }
+
+  const answerTransit = async (read: Transit): Promise<void> => {
+    for (const done of desk.transits.splice(0)) done(read);
+    await vi.advanceTimersByTimeAsync(5000);
+  };
+
+  it('asks Circle about payments in transit and keeps the ones it knew while Circle is silent', async () => {
+    const { byId, fetchFn } = await silentHome();
+    const asked = fetchFn.mock.calls.length;
+    void desk.arrived?.(0, '0xbb');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchFn.mock.calls.length).toBeGreaterThan(asked);
+    const burn = { tx: '0xaa' as const, domain: 0, amount: 7_770_000n, time: Math.floor(Date.now() / 1000) };
+    await answerTransit({ burns: [burn], failed: [] });
+    expect(byId('home-body').innerHTML).toContain('7.77');
+
+    const retry = new Fake();
+    retry.closest = (selector) => (selector === '[data-retry]' ? retry : null);
+    const { addEventListener } = document as unknown as { addEventListener: Mock<(...args: unknown[]) => void> };
+    for (const [type, listen] of addEventListener.mock.calls)
+      if (type === 'click') (listen as (event: unknown) => void)({ target: retry });
+    await vi.advanceTimersByTimeAsync(5000);
+    await answerTransit({ burns: [], failed: [0] });
+    expect(byId('home-body').innerHTML).toContain('7.77');
+  });
+
+  it('backs off the minute read while Circle is silent without calling the server unreachable', async () => {
+    const { byId } = await silentHome();
+    await answerTransit({ burns: [], failed: [] });
+    const { setInterval, addEventListener } = window as unknown as Record<string, Mock<(...args: unknown[]) => void>>;
+    const tick = setInterval?.mock.calls.find(([, every]) => every === 60_000)?.[0] as () => void;
+    const before = desk.reads;
+    for (let minute = 0; minute < 6; minute += 1) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      for (const [type, listen] of addEventListener?.mock.calls ?? [])
+        if (type === 'pointermove') (listen as () => void)();
+      tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      await answerTransit({ burns: [], failed: [] });
+    }
+    expect(desk.reads - before).toBeGreaterThan(0);
+    expect(desk.reads - before).toBeLessThan(4);
+    expect(byId('status').innerHTML).not.toContain('class="bad"');
   });
 
   it('logs why a desk read failed', async () => {
