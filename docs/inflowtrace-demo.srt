@@ -1,95 +1,127 @@
 1
-00:00:00,300 --> 00:00:05,500
-A deposit sent without a customer ID costs 5% to recover at Binance.US.
+00:00:00,000 --> 00:00:05,033
+Whose money is this? Inflowtrace finds the likely owner.
 
 2
-00:00:05,500 --> 00:00:11,500
-For exchanges and payment firms that take USDC onto Stellar from Ethereum, Base, Arbitrum, OP and Avalanche.
+00:00:05,033 --> 00:00:10,079
+Of 185 such deposits to Binance, at least 66 came back.
 
 3
-00:00:11,500 --> 00:00:18,433
-Before a burn is sent, the plan guard reads the plan. This one would strand the money, so it refuses.
+00:00:10,079 --> 00:00:15,105
+In this one, the customer number had one digit too many.
 
 4
-00:00:18,433 --> 00:00:23,633
-On the main desk, Unmatched holds every deposit that names no valid customer.
+00:00:15,105 --> 00:00:19,108
+The money came back almost 35 hours later.
 
 5
-00:00:23,633 --> 00:00:28,973
-Each one gets a reason. This one named customer ID 888, which was never issued.
+00:00:19,100 --> 00:00:24,161
+Twelve minutes earlier: 399245431. Then one digit too many.
 
 6
-00:00:28,973 --> 00:00:33,867
-It also lists the likely owner, Alice Ltd Customer 43, with the evidence.
+00:00:24,161 --> 00:00:30,454
+Inflowtrace names the possible owner of that deposit.
 
 7
-00:00:33,867 --> 00:00:38,900
-Pick Ethereum Sepolia and the page shows a QR code and a deposit address.
+00:00:30,454 --> 00:00:36,577
+No memo here. The sender's history suggests an owner.
 
 8
-00:00:38,900 --> 00:00:42,600
-We pay from the command line.
+00:00:36,577 --> 00:00:41,583
+Here it names no owner, and says why.
 
 9
-00:00:42,600 --> 00:00:47,133
-About two minutes later, the page shows Credited.
+00:00:41,567 --> 00:00:46,607
+Now on testnet: money for customer 443. Nobody has that ID.
 
 10
-00:00:47,133 --> 00:00:55,503
-On the main desk, only a listed approver can sign. Test mode signs on our server, so anyone can try it without a wallet.
+00:00:46,607 --> 00:00:50,614
+It suggests customer 43: one typo away, same amount.
 
 11
-00:00:55,503 --> 00:00:59,433
-A new test deposit, sent from Ethereum Sepolia, arrives.
+00:00:50,614 --> 00:00:54,623
+A person decides. One press approves the credit.
 
 12
-00:00:59,433 --> 00:01:04,503
-The deposit lands as an open item, with the reason it could not be matched.
+00:00:54,623 --> 00:01:02,473
+This is live on Stellar testnet. The wait is not cut.
 
 13
-00:01:04,503 --> 00:01:07,483
-Here we choose to send it back to the sender.
+00:01:02,473 --> 00:01:06,484
+Credited. The contract booked the money to customer 43.
 
 14
-00:01:07,483 --> 00:01:14,163
-The desk checks the refund first. We approve, and Test mode signs it.
+00:01:06,484 --> 00:01:10,486
+Alice Ltd is demo data. The deposit and credit are real.
 
 15
-00:01:14,163 --> 00:01:22,503
-The next deposit has a likely owner. The amount fits an open invoice, and ID 443 is one digit away from customer 43.
+00:01:10,467 --> 00:01:14,469
+Four simulated attacks on the live main contracts. Nothing is sent.
 
 16
-00:01:22,503 --> 00:01:25,313
-So we credit it to that customer.
+00:01:14,469 --> 00:01:18,495
+One tries to settle a deposit that is already refunded.
 
 17
-00:01:25,313 --> 00:01:33,323
-This time we approve with the post-quantum key. The contract checks the signature itself.
+00:01:18,495 --> 00:01:22,496
+Refused by the contract. It settles each deposit only once.
 
 18
-00:01:33,323 --> 00:01:37,800
-History lists every decision, each with a link to its transaction.
+00:01:22,500 --> 00:01:26,505
+Now we make the mistake ourselves, with a new test payment.
 
 19
-00:01:37,800 --> 00:01:42,920
-A successful call to settle_credit_pq.
+00:01:26,505 --> 00:01:31,514
+We type customer 999. The page warns that nobody has it.
 
 20
-00:01:42,920 --> 00:01:48,890
-Argument 2 is a post-quantum ML-DSA-44 signature, checked by the contract.
+00:01:31,514 --> 00:01:35,556
+Test USDC now leaves the Ethereum testnet for Stellar.
 
 21
-00:01:48,890 --> 00:01:55,467
-The deposit arrived for customer 443, which was never issued. The contract credited customer 43.
+00:01:35,556 --> 00:01:39,556
+Cut here. Sending took 22 s.
 
 22
-00:01:55,467 --> 00:02:02,357
-Each event is also delivered as a signed webhook. Test mode lists the deliveries.
+00:01:41,595 --> 00:01:45,595
+Cut here. The payment took 28 s to arrive.
 
 23
-00:02:02,357 --> 00:02:06,400
-Received, refunded and credited each show "Signature valid".
+00:01:45,642 --> 00:01:49,655
+It arrived. The ID is wrong, so it waits for review.
 
 24
-00:02:06,400 --> 00:02:12,400
-Every unmatched deposit gets a reason. An approver refunds or credits it, settled on Stellar.
+00:01:49,655 --> 00:01:54,666
+Without strong evidence it picks no owner. We refund the sender.
+
+25
+00:01:54,666 --> 00:01:58,700
+The refund returns to the sender, on the chain it came from.
+
+26
+00:01:58,700 --> 00:02:02,700
+Cut here. The refund took 1 min 53 s to arrive.
+
+27
+00:02:02,730 --> 00:02:06,733
+The sender has the money back, on the Ethereum testnet.
+
+28
+00:02:06,714 --> 00:02:10,730
+We hid the memo on 57,848 real mainnet deposits.
+
+29
+00:02:10,730 --> 00:02:14,744
+Inflowtrace named 3,775 owners: 3,745 right, 30 wrong.
+
+30
+00:02:14,744 --> 00:02:18,750
+For all the others it named nobody.
+
+31
+00:02:18,767 --> 00:02:22,778
+Your turn. No wallet and no login needed.
+
+32
+00:02:22,778 --> 00:02:26,785
+It moves money on testnet only. No outside audit.
