@@ -47,7 +47,7 @@ We found five stuck mainnet transfers, 26.1 USDC, likely tests. Our guard refuse
 
 ## Three links, two minutes
 
-1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. Each one is checked for signs that a refund would be a mistake. A pass is not proof.
+1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. The page checks up to eight of the newest for signs that a refund would be a mistake. A pass is not proof.
 2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd is demo data. No USDC moves: the treasury already holds it.
    - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".

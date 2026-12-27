@@ -43,7 +43,7 @@ Binance had the most deposits with no memo in [our week](#how-often-it-happens-o
 | Staff time to save per deposit to break even | 2.6 minutes | Assumed: staff cost 30 USD an hour |
 | Avoided double refunds a month to break even | 19 of 11 USDC | Assumed: a double refund is never got back |
 
-The case on these figures is weak. We have not measured the minutes saved. 19 avoided double refunds is about one deposit in eight, and nothing shows that many would happen. A single large deposit changes the sum: the largest was 14,646 USDC.
+So the price has to be earned in staff time: 2.6 minutes for each deposit. We have not measured what the check saves. Double refunds alone would not carry it. 19 a month is about one deposit in eight, and nothing shows that many happen. One large deposit would change the sum: the largest was 14,646 USDC.
 
 ## Why their own process does not already do this
 
