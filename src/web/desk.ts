@@ -27,6 +27,7 @@ import {
   isSaved,
   keepDesk,
   loadDesk,
+  offlineHtml,
   readNewer,
   recordedAt,
   recordedNotice,
@@ -43,7 +44,7 @@ import { applySearch, mountDeskSearch } from './desk-search.ts';
 import { deskShell, type DeskViews } from './desk-shell.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { icon } from './icons.ts';
-import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
+import { arrivedVia, cachedLookup, circleFetch, circleLine, irisLookup } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
@@ -59,7 +60,7 @@ import {
   type Period,
 } from './home.ts';
 import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue } from './home-live.ts';
-import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
+import { backoff, keepBurns, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink } from './customers.ts';
 import {
   exportButton,
@@ -89,6 +90,7 @@ import {
   linkedTx,
   movedAddress,
   openView,
+  noMatch,
   resolvedTable,
   searched,
   straysCsv,
@@ -113,7 +115,11 @@ import {
 import { mountWalletToast } from './wallet-toast.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
+const sharedLine = circleLine();
+const circle = circleFetch(irisFetch, undefined, sharedLine);
+const lookup = cachedLookup(irisLookup(circle.fetch), localStorage);
+const testCircle = circleFetch(irisFetch, undefined, sharedLine);
+let circleSilent = false;
 const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
@@ -285,6 +291,7 @@ async function showClaim(): Promise<void> {
   wantedClaim = undefined;
   const answered = failed || !isSaved(current);
   const turn = claimTurn;
+  circle.renew();
   const read = await readDeskClaim(code, current.deposits, lookup);
   if (turn !== claimTurn) return;
   let note = read.text;
@@ -473,7 +480,7 @@ function showResolved(desk: DeskView): void {
   const found = searched(done, searchText(), desk.treasury, config.customers);
   const html =
     done.length > 0 && found.length === 0
-      ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
+      ? noMatch('No resolved deposits match', searchText())
       : resolvedTable(found, desk.treasury, config.customers, approvers, opened, watcher.legs, now());
   const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
@@ -522,6 +529,10 @@ function show(next: DeskView): void {
   showLinked();
 }
 
+const CIRCLE_SILENT = offlineHtml(
+  'Circle has not answered, so some sending transactions and payments in transit may be missing.',
+);
+
 function showOffline(next: DeskView): void {
   const notice = !failed
     ? isSaved(next)
@@ -531,9 +542,12 @@ function showOffline(next: DeskView): void {
       ? recordedNotice(next)
       : staleNotice(savedAt());
   for (const slot of document.querySelectorAll<HTMLElement>('[data-offline]')) {
-    slot.classList.toggle('warn', failed);
-    slot.classList.toggle('info', !failed);
-    const html = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+    const missing =
+      circleSilent && !failed && !isSaved(next) && !slot.closest('[data-view="customers"], [data-view="treasury"]');
+    slot.classList.toggle('warn', failed || missing);
+    slot.classList.toggle('info', !failed && !missing);
+    const quiet = !failed && slot.closest('[data-view="home"]');
+    const html = missing ? CIRCLE_SILENT : quiet ? '' : notice;
     if (slot.dataset['html'] !== html) slot.innerHTML = slot.dataset['html'] = html;
   }
 }
@@ -606,15 +620,23 @@ function showHome(): void {
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
-async function readSources(items: DeskView['items']): Promise<void> {
+async function readSources(items: DeskView['items'], unlinked = false): Promise<void> {
   reading += 1;
   const turn = ++sourcesTurn;
   try {
-    const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
+    circle.renew();
+    const arrived = arrivedVia(items, lookup);
+    let read = await readTransit(readers, arrived, localStorage);
+    const silent = unlinked || circle.silent();
+    if (silent) read = await keepBurns(transit, read, arrived);
     if (turn < sourcesShown) return;
     sourcesShown = turn;
     transit = { ...read, at: now() };
-    if (current) showRows(current);
+    circleSilent = silent;
+    if (current) {
+      showRows(current);
+      showOffline(current);
+    }
   } finally {
     reading -= 1;
   }
@@ -623,8 +645,10 @@ async function readSources(items: DeskView['items']): Promise<void> {
 const agrees = (view: DeskView, chain: readonly ChainBalance[]): boolean => booksOf(view) === sumOf(chain);
 
 async function reread(): Promise<void> {
+  if (circleSilent) return refresh();
   reading += 1;
   try {
+    circle.renew();
     const turn = await rereadTurn({
       shown: () => current && { view: current, chain: chainBalance, transit },
       newer: (view) => readNewer(rpcFetch, config, view, { approvals, approvers, lookup }),
@@ -633,11 +657,13 @@ async function reread(): Promise<void> {
       arrived: (items) => arrivedVia(items, lookup),
     });
     if (!turn) return;
+    circleSilent = circle.silent();
+    if (current) showOffline(current);
     if (turn.behind) {
       await refresh();
       return;
     }
-    waits.ran(turn.complete);
+    waits.ran(turn.complete && !circleSilent);
     if (!turn.complete && !turn.changed) return;
     current = turn.view;
     chainBalance = turn.chain;
@@ -757,6 +783,7 @@ async function readDesk(auto: boolean): Promise<boolean> {
   try {
     const version = approvalsVersion;
     const readFrom = now();
+    circle.renew();
     const [read, chain] = await readAgreeing(
       () => loadDesk(rpcFetch, config, { signed: { approvals, approvers, lookup }, snapshot }),
       readChain,
@@ -769,7 +796,8 @@ async function readDesk(auto: boolean): Promise<boolean> {
         ? read
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
-    waits.ran(true);
+    const unlinked = circle.silent();
+    circleSilent = unlinked;
     keepDesk(localStorage, config, read, readAt);
     for (const [tx, { action, signer }] of unheard) {
       const item = current.items.find((i) => i.deposit.txHash === tx);
@@ -779,7 +807,9 @@ async function readDesk(auto: boolean): Promise<boolean> {
     }
     releaseSent(sent, readFrom);
     show(current);
-    void readSources(current.items);
+    void readSources(current.items, unlinked).then(() => {
+      waits.ran(!circleSilent);
+    });
     return true;
   } catch (error) {
     console.warn(error);
@@ -1140,7 +1170,8 @@ freighter
   });
 if (sandboxed)
   sandboxRefresh = mountSandbox(byId('sandbox-body'), config, {
-    lookup,
+    lookup: cachedLookup(irisLookup(testCircle.fetch), localStorage),
+    circle: testCircle,
     sent: () => {
       go('sandbox', true);
     },

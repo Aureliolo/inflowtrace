@@ -8,6 +8,8 @@ import {
   addSourceLinks,
   arrivedVia,
   cachedLookup,
+  circleFetch,
+  circleLine,
   irisLookup,
   pacedFetch,
   type IrisLookup,
@@ -259,5 +261,95 @@ describe('addSourceLinks', () => {
     const plain = deskItems({ deposits: [deposit()], records: [], customers: [alice, bob], treasury });
     expect(labels(await addSourceLinks(plain, lookup))).toEqual([]);
     expect(lookup).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('circleFetch', () => {
+  const ok = { status: 404, ok: false, json: () => Promise.resolve({}) };
+  const limited = { status: 429, ok: false, json: () => Promise.resolve({}) };
+  const askAll = async (fetch: FetchFn): Promise<number> => {
+    const lookup = irisLookup(fetch);
+    const asked = await Promise.allSettled(Array.from({ length: 34 }, (_, i) => lookup(0, { nonce: String(i) })));
+    return asked.filter((answer) => answer.status === 'rejected').length;
+  };
+
+  it('gives up on a Circle that hangs after one timeout for all the reads', async () => {
+    const hung = vi.fn<FetchFn>().mockRejectedValue(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+    const circle = circleFetch(hung, [0, 0]);
+    expect(await askAll(circle.fetch)).toBe(34);
+    expect(hung).toHaveBeenCalledTimes(3);
+    expect(circle.silent()).toBe(true);
+  });
+
+  it('asks a few times against a 429, not once for every read', async () => {
+    const busy = vi.fn<FetchFn>().mockResolvedValue(limited);
+    const circle = circleFetch(busy, [0, 0]);
+    expect(await askAll(circle.fetch)).toBe(34);
+    expect(busy.mock.calls.length).toBeLessThan(12);
+    expect(circle.silent()).toBe(true);
+  });
+
+  const timedOut = () => Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+
+  it('loses only the read that is slow, not the ones queued behind it', async () => {
+    let slow = 0;
+    const fetchFn = vi.fn<FetchFn>().mockImplementation((url) => {
+      if (url.endsWith('=5') && slow === 0) {
+        slow += 1;
+        return Promise.reject(timedOut());
+      }
+      return Promise.resolve(ok);
+    });
+    const circle = circleFetch(fetchFn, [0, 0]);
+    expect(await askAll(circle.fetch)).toBe(0);
+    expect(circle.silent()).toBe(false);
+  });
+
+  it('retries a read that times out once and then loses that one alone', async () => {
+    const fetchFn = vi
+      .fn<FetchFn>()
+      .mockImplementation((url) => (url.endsWith('=5') ? Promise.reject(timedOut()) : Promise.resolve(ok)));
+    const circle = circleFetch(fetchFn, [0, 0]);
+    expect(await askAll(circle.fetch)).toBe(1);
+    expect(fetchFn).toHaveBeenCalledTimes(35);
+    expect(circle.silent()).toBe(false);
+  });
+
+  it('keeps one limit of requests for two circles that share a queue', async () => {
+    let open = 0;
+    let peak = 0;
+    const fetchFn: FetchFn = async () => {
+      open += 1;
+      peak = Math.max(peak, open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open -= 1;
+      return ok;
+    };
+    const line = circleLine();
+    const desk = circleFetch(fetchFn, [], line);
+    const test = circleFetch(fetchFn, [], line);
+    await Promise.all([askAll(desk.fetch), askAll(test.fetch)]);
+    expect(peak).toBe(3);
+  });
+
+  it('gives up for both circles on a shared line after one timeout, and only on the one that lost a read', async () => {
+    const hung = vi.fn<FetchFn>().mockRejectedValue(timedOut());
+    const line = circleLine();
+    const desk = circleFetch(hung, [0, 0], line);
+    const test = circleFetch(hung, [0, 0], line);
+    const idle = circleFetch(hung, [0, 0], line);
+    await Promise.all([askAll(desk.fetch), askAll(test.fetch)]);
+    expect(hung).toHaveBeenCalledTimes(3);
+    expect([desk.silent(), test.silent(), idle.silent()]).toEqual([true, true, false]);
+  });
+
+  it('asks again once renewed and is not silent when Circle answers', async () => {
+    const fetchFn = vi.fn<FetchFn>().mockRejectedValue(new TypeError('Failed to fetch'));
+    const circle = circleFetch(fetchFn, [0, 0]);
+    await askAll(circle.fetch);
+    fetchFn.mockResolvedValue(ok);
+    circle.renew();
+    expect(await askAll(circle.fetch)).toBe(0);
+    expect(circle.silent()).toBe(false);
   });
 });

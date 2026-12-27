@@ -262,6 +262,19 @@ const attack = (expect: string): Attack => ({
   expect,
 });
 
+describe('a skipped attack', () => {
+  it('names a contract test that exists', () => {
+    const { skipped } = plan(main, { treasury: CONTRACT(3), open: undefined }, { publicKey }, signatures);
+    expect(skipped).toHaveLength(7);
+    for (const { proof } of skipped) {
+      const [name = '', file = ''] = proof.split(' in ');
+      const source = readFileSync(new URL(`../../contracts/treasury/src/test/${file}`, import.meta.url), 'utf8');
+      expect(source).toContain(`fn ${name}()`);
+    }
+    expect(report([], skipped)).toContain(`Proved by the contract test ${skipped[0]?.proof ?? ''} in `);
+  });
+});
+
 describe('runAttacks', () => {
   it('marks an attack refused when the error holds the expected code', async () => {
     const results = await runAttacks([attack('Error(Contract, #1)')], () =>
@@ -306,7 +319,7 @@ describe('report', () => {
     const results = await runAttacks([attack('Error(Contract, #1)'), attack('Error(Contract, #1)')], () =>
       Promise.resolve({ error: 'Error(Contract, #1)' }),
     );
-    const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit' }]);
+    const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit', proof: 'p in pq.rs' }]);
     expect(text.split('\n')).toHaveLength(6);
     expect(text).toContain('proves nothing about them');
     expect(text).toContain('skipped');

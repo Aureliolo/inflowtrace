@@ -23,12 +23,11 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 
 ## The problem
 
-In [one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026, 25,886 deposits of at least 1 XLM or 1 USDC reached exchange accounts that require a memo. 114 had no memo and no muxed address (with the ID inside). They held 20,424 USDC and 122,340 XLM. 12 more held text instead.
+In [one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026, 25,886 deposits of at least 1 XLM or 1 USDC reached exchange accounts that require a memo. 114 had no memo and no muxed address (with the ID inside). They held 20,424 USDC and 122,340 XLM. 12 more held text instead. Our refund check advises against a plain refund of 80. 58 came from accounts listed under an exchange's name.
 
 Its limits:
 
 - 28 of the 114 come from one sender.
-- 58 came from accounts listed under an exchange's name, so a plain refund could go to the wrong place.
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - Some may have been solved later.
 
@@ -42,8 +41,8 @@ We found five stuck mainnet transfers from other chains, 26.1 USDC, likely devel
 ## Three links, two minutes
 
 1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** The first case, "One wrong digit, 13 December 2026", shows a real deposit and its return. It names the possible owner, 399245431. Below are Coinbase's deposits with no memo from the last seven days. Many name no owner. "Check before refunding" on one looks for reasons not to send the money back. A pass is not proof.
-2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd and its invoices are demo data. The credit moves no USDC, since the treasury already holds it.
-   - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
+2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd and its invoices are demo data. The credit moves no USDC, since the treasury already holds it.
+   - None waiting? Wait 15 min or press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".
    - The [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2) tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
@@ -98,14 +97,14 @@ npm run guard -- examples/plan.json
 npm test
 ```
 
-- `npm test` needs no Rust. `npm run gate` needs Rust stable:
+- `npm test` needs no Rust. `npm run gate` does:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none
 cargo install cargo-shear
 ```
 
-[Every command](docs/reference.md). Testnet ids and cases: [docs/deployment.md](docs/deployment.md).
+[Every command](docs/reference.md). [Testnet ids and cases](docs/deployment.md).
 
 ### Quality
 

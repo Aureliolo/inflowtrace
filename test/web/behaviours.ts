@@ -209,6 +209,7 @@ const searchExportAndHome = async (run: TestRun): Promise<void> => {
   const search = page.locator('#top-search');
   const rows = page.locator('#payments-body .xb');
   await search.fill(settled);
+  await search.press('Enter');
   await seen(run, rows.first(), 'desk: the search does not find a settled deposit.');
   if ((await rows.count()) !== 1) problems.push('desk: the search for one deposit does not leave one row.');
   await page.locator('[data-view="payments"] [data-clear-search]').click();

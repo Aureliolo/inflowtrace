@@ -34,6 +34,8 @@ export const MEMOS_USAGE =
 
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
+const SHORT_PERIOD =
+  "This period is under seven days, so fewer of a sender's memos are seen and an owner can be wrong.";
 
 interface Request {
   accounts: string[];
@@ -209,6 +211,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   const readFrom = cut ? start : from;
   const since = cut ? start : day(from);
   const cursor = await ledger.cursorAt(to);
+  const warning = Date.parse(to) - Date.parse(from) < DEFAULT_DAYS * DAY_MS ? [SHORT_PERIOD] : [];
   const left: (Unchecked & { account: string })[] = [];
   const rows: Row[] = [];
   const odd: OddRow[] = [];
@@ -232,6 +235,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     if (json) return JSON.stringify({ from, readFrom, to, checkFrom, accounts: tallies, total: sum }, null, 2);
     return [
       `Memos hidden from ${day(checkFrom)} up to ${day(to)}, history from ${since}.`,
+      ...warning,
       ...tallies.map((tally) => tallyText(tally.account, tally)),
       tallyText('Total', sum),
     ].join('\n');
@@ -240,6 +244,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     const unchecked = notCheckedText(left, { text: (text) => text, account: short, transaction: (hash) => hash });
     return [
       ...(cut ? [`Horizon keeps payments only from ${start}, so nothing before it was read.`] : []),
+      ...warning,
       listText(rows, since, to),
       ...oddText(odd, since, to),
       ...(unchecked ? [unchecked] : []),

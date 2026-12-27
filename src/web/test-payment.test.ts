@@ -255,7 +255,8 @@ describe('asking before the press', () => {
     expect(sendNote(undefined, false, false, false, 10)).toContain('>Try again</button>');
     const unasked = { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
     expect(sendNote(unasked, false, false, false)).toContain('>Try again</button>');
-    expect(sendNote(undefined, false, false, true)).toContain('<a href="#sandbox">');
+    expect(sendNote(undefined, false, false, true)).toBe(`<span>${CHECKING}</span>`);
+    expect(sendNote(undefined, false, false, true, 4)).not.toContain('<a ');
     expect(sendNote({}, true, false, true)).toContain(HOLD_HINT);
     expect(sendNote({}, true, false, true)).toContain('<a href="#sandbox">');
     expect(sendNote({}, false, false, true)).toBe('');

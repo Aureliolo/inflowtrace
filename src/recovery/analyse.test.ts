@@ -140,7 +140,7 @@ describe('analyse', () => {
     const start = process.cpuUsage();
     expect(analyse(many, [alice], treasury)).toHaveLength(4000);
     expect(process.cpuUsage(start).user).toBeLessThan(10_000_000);
-  }, 120_000);
+  });
 
   it('matches an unmatched deposit to an invoice that is still open', () => {
     expect(kindsOfStray([stray])).toContain('invoice');

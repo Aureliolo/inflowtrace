@@ -91,6 +91,20 @@ describe('payment rows', () => {
     expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Matched by hand', 'Matched']);
   });
 
+  it('keeps a date, a network and an ID whole where a phone wraps the row', () => {
+    const html = paymentsHtml(rowsOf(), { picks: {}, query: '', page: 0 }, T);
+    expect(html).toMatch(/&nbsp;\d{2}:\d{2}, Ethereum&nbsp;Sepolia/);
+    expect(html).toContain('customer <span class="num">ID 99</span>');
+  });
+
+  it('finds a payment credited by hand by the ID it was sent with', () => {
+    const rows = rowsOf();
+    const byHand = rows.find((row) => row.status === 'Matched by hand');
+    expect(byHand).toBeDefined();
+    const sentWith = byHand && { ...byHand, audit: { ...byHand.audit, namedId: 443n } };
+    expect(filterPayments(sentWith ? [sentWith] : [], { picks: {}, query: '443', page: 0 }, T)).toHaveLength(1);
+  });
+
   it('names the customer, or says the id is unknown', () => {
     expect(rowsOf().map((row) => row.customer)).toEqual([
       'Unknown customer ID 99',
@@ -542,6 +556,8 @@ describe('payments table', () => {
     expect(none).toContain('No payments match "&lt;zzz"');
     expect(none).toContain('Search by customer, amount, reference, invoice, network, sender or transaction.');
     expect(none).toContain('data-clear-search');
+    const beside = paymentsHtml(rows, { query: 'inv-4302', picks: {}, page: 0, elsewhere: true }, T);
+    expect(beside).toContain('The search box lists other results for this. Pick one there.');
     expect(paymentsHtml(rows)).toContain('class="stmt"');
   });
 
