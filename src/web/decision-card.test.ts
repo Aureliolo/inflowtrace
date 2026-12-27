@@ -337,6 +337,15 @@ describe('the decision card', () => {
     expect(html().match(/No wallet found/g)).toHaveLength(1);
   });
 
+  it('answers a press on Connect with the missing wallet, also on a refused choice', () => {
+    const view: DecisionView = { ...strong, wallet: { kind: 'none', missing: true } };
+    const refused: DecisionUi = { picked: ALICE, check: ISSUED };
+    expect(read(view, refused).status).toMatch(/^The treasury refuses/);
+    expect(read(view, { ...refused, asked: true }).status).toMatch(
+      /^No wallet found\. Install one, then press again\./,
+    );
+  });
+
   it('fills Connect and not the Test mode link when no wallet is found', () => {
     const card = (missing: boolean): string => {
       const view: DecisionView = { ...strong, wallet: { kind: 'none', ...(missing && { missing }) } };
