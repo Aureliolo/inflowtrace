@@ -94,7 +94,7 @@ The contracts are testnet only. The credit and refund above ran in Test mode. Th
 1. **List deposits with no memo, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`
 2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
 3. **Settle on chain, on testnet for now.** From a clone, [these steps](docs/reference.md#your-own-pair) deploy your own treasury and receiver. [Webhooks](docs/webhooks.md) tell your system about each event.
-4. **Check a withdrawal before you send it.** `memos --before-sending <address>` refuses a missing memo or trustline. [Or call it from your code](docs/reference.md#check-a-withdrawal).
+4. **Check a withdrawal before you send it.** `memos --before-sending` refuses a missing memo or trustline. [Full command, or call it from your code](docs/reference.md#check-a-withdrawal).
 
 ## How to run and test
 
@@ -117,7 +117,7 @@ cargo install cargo-shear
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript and eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web` loads the pages in a headless browser with an axe-core audit.
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript and eslint, Stylelint, vitest, unused-code checks, and a check for new duplicated TypeScript or receiver code. `npm run check:web` audits the pages with axe-core in a headless browser (once: `npx playwright install chromium`).
 
 A tool changed the Stellar contracts in 164 ways, and [the tests caught every one](docs/reference.md#mutation-check).
 `npm run attack` [simulates attacks](docs/reference.md#attack-check) on the testnet contracts and submits nothing.
