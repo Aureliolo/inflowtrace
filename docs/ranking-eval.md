@@ -27,7 +27,7 @@ Run it with `npm run eval:ranking`. The test `src/eval/ranking-eval.test.ts` che
 
 ## Result
 
-The desk is right in 54 of 216 cases, and so would refunding every deposit be. That count hides the difference, because it weighs a wrong refund the same as asking a person. Refunding everything sends back 162 deposits that had an owner and needed no refund. The desk does that to 20.
+Refunding every deposit would send back 162 deposits that had an owner. The desk does that to 20. Both are right in 54 of 216 cases, but that count weighs a wrong refund the same as asking a person.
 
 The 140 sent to a person are two groups. 48 are held by rule: every below-minimum and every wrong-asset case. The other 92 are cases the desk could not decide.
 
@@ -87,6 +87,8 @@ The ranking behind it, per reason. Top-1 and top-3 count owner cases only. Silen
 
 ## Real deposits: the steady sender rule
 
+This section scores two answers with the memo hidden. A likely owner is what the steady sender rule suggests as a credit. A possible owner is a weaker name, from one to three earlier transactions that all used one memo, and a person confirms it.
+
 The generated cases never hold a steady sender, so they cannot show this rule. A sender is steady when it made four or more earlier deposit transactions, all to one customer, and no other customer lists it. An earlier unmatched deposit from it that was credited to another customer, or that named anything else, also ends this. It then scores 65, which is enough to suggest a credit for a deposit that names no id or memo. Where it names one we did not issue, the sender alone is not enough. A person still approves every credit.
 
 This test uses real Stellar mainnet deposits that carried a memo. The memo is hidden, the desk's own `rankCandidates` and `suggest` decide, and the memo then says whether the answer was right. Run it with `npm run eval:senders`. The test `src/eval/real-senders.test.ts` checks that the figures below reproduce.
@@ -102,6 +104,19 @@ This test uses real Stellar mainnet deposits that carried a memo. The memo is hi
 | 16 to 19 December | 16341 | 0 right, 0 wrong | 1086 right, 6 wrong | 3270 right, 11706 wrong |
 | 20 to 22 December | 10148 | 0 right, 0 wrong | 807 right, 2 wrong | 1880 right, 7533 wrong |
 | 23 December | 4396 | 0 right, 0 wrong | 305 right, 1 wrong | 655 right, 3510 wrong |
+
+The same 57,848 deposits of 2 to 15 December, by the rule of the Missing memos page and the CLI:
+
+| Named as, 2 to 15 December | Deposits named | Right | Wrong |
+| --- | --- | --- | --- |
+| Likely owner | 3775 | 3745 | 30 |
+| Possible owner | 3074 | 2286 | 788 |
+
+The testnet desk suggests a credit for the likely ones only. The Missing memos page and the CLI name both. This count is not exactly what they would show:
+
+- The file holds each sender's transactions from 25 November only, and the count takes them as the whole history. The page and the CLI read history from the ledger. They call an owner possible where it is cut off, and a different history can change the answer.
+- The page reads the account's week, so a later deposit with another memo there makes the sender shared. This count uses earlier transactions only.
+- The file numbers memos per sender, so the [new-memo exception](real-deposits.md) cannot be applied. Only the SideShift and Changelly accounts could fall under it. They give 451 of the possible owners, 9 right and 442 wrong. Without those two accounts a possible owner was right 2,277 times and wrong 346.
 
 "Before the steady sender rule" in the table is the desk as it was without that rule. The desk now applies that rule. The desk without it credits nothing here, because seeing the sender before scores 50 and a credit needs 60. With invoices or usual amounts it would credit some. "The sender's last memo" is the simple rule: name whatever the sender wrote last.
 
