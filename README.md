@@ -18,7 +18,7 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 ```
 
 - No wallet or account: **[real mainnet deposits](https://inflowtrace.paradisia.ch/#memos)** or **[Test mode](https://inflowtrace.paradisia.ch/#sandbox)**
-- [Demo video](docs/inflowtrace-demo.mp4), 2 min 20 s, with [subtitles](docs/inflowtrace-demo.srt)
+- [Demo video](docs/inflowtrace-demo.mp4), 2 min 25 s, with [subtitles](docs/inflowtrace-demo.srt)
 
 ![Missing memos page: one digit too many, its possible owner, deposits with no memo](docs/memos.png)
 
