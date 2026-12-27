@@ -1,127 +1,123 @@
 1
-00:00:00,000 --> 00:00:05,033
-Whose money is this? Inflowtrace finds the likely owner.
+00:00:00,000 --> 00:00:05,031
+Whose money is this? Inflowtrace looks for the likely owner.
 
 2
-00:00:05,033 --> 00:00:10,079
-Of 185 such deposits to Binance, at least 66 came back.
+00:00:05,031 --> 00:00:10,076
+Of 185 such deposits, at least 66 went back to the sender.
 
 3
-00:00:10,079 --> 00:00:15,105
+00:00:10,076 --> 00:00:15,103
 In this one, the customer number had one digit too many.
 
 4
-00:00:15,105 --> 00:00:19,108
+00:00:15,103 --> 00:00:19,118
 The money came back almost 35 hours later.
 
 5
-00:00:19,100 --> 00:00:24,161
-Twelve minutes earlier: 399245431. Then one digit too many.
+00:00:19,133 --> 00:00:24,172
+Twelve minutes before the mistake, the same sender used 399245431.
 
 6
-00:00:24,161 --> 00:00:30,454
+00:00:24,172 --> 00:00:30,012
 Inflowtrace names the possible owner of that deposit.
 
 7
-00:00:30,454 --> 00:00:36,577
+00:00:30,012 --> 00:00:35,736
 No memo here. The sender's history suggests an owner.
 
 8
-00:00:36,577 --> 00:00:41,583
+00:00:35,736 --> 00:00:40,751
 Here it names no owner, and says why.
 
 9
-00:00:41,567 --> 00:00:46,607
-Now on testnet: money for customer 443. Nobody has that ID.
+00:00:40,766 --> 00:00:44,782
+Now on testnet, we make the mistake ourselves with test money.
 
 10
-00:00:46,607 --> 00:00:50,614
-It suggests customer 43: one typo away, same amount.
-
-11
-00:00:50,614 --> 00:00:54,623
-A person decides. One press approves the credit.
-
-12
-00:00:54,623 --> 00:01:02,473
-This is live on Stellar testnet. The wait is not cut.
-
-13
-00:01:02,473 --> 00:01:06,484
-Credited. The contract booked the money to customer 43.
-
-14
-00:01:06,484 --> 00:01:10,486
-Alice Ltd is demo data. The deposit and credit are real.
-
-15
-00:01:10,467 --> 00:01:14,469
-Four simulated attacks on the live main contracts. Nothing is sent.
-
-16
-00:01:14,469 --> 00:01:18,495
-One tries to settle a deposit that is already refunded.
-
-17
-00:01:18,495 --> 00:01:22,496
-Refused by the contract. It settles each deposit only once.
-
-18
-00:01:22,500 --> 00:01:26,505
-Now we make the mistake ourselves, with a new test payment.
-
-19
-00:01:26,505 --> 00:01:31,514
+00:00:44,782 --> 00:00:49,811
 We type customer 999. The page warns that nobody has it.
 
-20
-00:01:31,514 --> 00:01:35,556
+11
+00:00:49,811 --> 00:00:53,836
 Test USDC now leaves the Ethereum testnet for Stellar.
 
-21
-00:01:35,556 --> 00:01:39,556
-Cut here. Sending took 22 s.
+12
+00:00:53,836 --> 00:00:57,836
+Cut here. Sending and arriving took 1 min.
 
-22
-00:01:41,595 --> 00:01:45,595
-Cut here. The payment took 28 s to arrive.
-
-23
-00:01:45,642 --> 00:01:49,655
+13
+00:00:57,864 --> 00:01:01,869
 It arrived. The ID is wrong, so it waits for review.
 
-24
-00:01:49,655 --> 00:01:54,666
+14
+00:01:01,869 --> 00:01:06,875
 Without strong evidence it picks no owner. We refund the sender.
 
-25
-00:01:54,666 --> 00:01:58,700
+15
+00:01:06,875 --> 00:01:10,894
 The refund returns to the sender, on the chain it came from.
 
-26
-00:01:58,700 --> 00:02:02,700
-Cut here. The refund took 1 min 53 s to arrive.
+16
+00:01:10,894 --> 00:01:14,894
+Cut here. The refund took 1 min 43 s to arrive.
 
-27
-00:02:02,730 --> 00:02:06,733
+17
+00:01:14,927 --> 00:01:18,900
 The sender has the money back, on the Ethereum testnet.
 
-28
-00:02:06,714 --> 00:02:10,730
+18
+00:01:18,900 --> 00:01:23,908
+The next deposit: money for customer 443. Nobody has that ID.
+
+19
+00:01:23,908 --> 00:01:27,909
+It suggests customer 43: one typo away, same amount.
+
+20
+00:01:27,909 --> 00:01:31,913
+A person decides. One press approves the credit.
+
+21
+00:01:31,913 --> 00:01:40,513
+This is live on Stellar testnet. The wait is not cut.
+
+22
+00:01:40,513 --> 00:01:44,522
+Credited. The contract booked the money to customer 43.
+
+23
+00:01:44,522 --> 00:01:48,500
+Alice Ltd is demo data. The deposit and credit are real.
+
+24
+00:01:48,500 --> 00:01:52,514
+Our main testnet contracts, not Test mode: four simulated attacks.
+
+25
+00:01:52,514 --> 00:01:56,550
+One tries to settle a deposit that is already refunded.
+
+26
+00:01:56,550 --> 00:02:00,542
+Refused by the contract. It settles each deposit only once.
+
+27
+00:02:00,542 --> 00:02:04,552
 We hid the memo on 57,848 real mainnet deposits.
 
-29
-00:02:10,730 --> 00:02:14,744
+28
+00:02:04,552 --> 00:02:08,553
 Inflowtrace named 3,775 owners: 3,745 right, 30 wrong.
 
-30
-00:02:14,744 --> 00:02:18,750
+29
+00:02:08,553 --> 00:02:12,565
 For all the others it named nobody.
 
-31
-00:02:18,767 --> 00:02:22,778
+30
+00:02:12,566 --> 00:02:16,576
 Your turn. No wallet and no login needed.
 
-32
-00:02:22,778 --> 00:02:26,785
+31
+00:02:16,576 --> 00:02:20,592
 It moves money on testnet only. No outside audit.
