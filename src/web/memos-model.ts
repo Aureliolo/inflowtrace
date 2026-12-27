@@ -290,7 +290,7 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   return [owners, parts.length === 0 ? '' : `${parts.join(', ')}.`].filter(Boolean).join(' ');
 }
 
-export const BACKGROUND_CHECKS = 8;
+const BACKGROUND_CHECKS = 8;
 
 export const newestRows = (read: MemoRead): Payment[] => noMemo(read).slice(0, BACKGROUND_CHECKS);
 
@@ -552,7 +552,7 @@ interface Row {
   readonly why: string;
 }
 
-export const verdictOf = (result: SendBack): string =>
+const verdictOf = (result: SendBack): string =>
   !result.ok && result.code === 'maybe' ? `${panelHeading(result)}: may already be back` : panelHeading(result);
 
 const then = (next: string): string => (next === '' ? '' : `<span class="next">. ${next}</span>`);
