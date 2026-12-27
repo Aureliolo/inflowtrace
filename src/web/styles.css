@@ -816,6 +816,12 @@ body:has([data-tab='open']:not([hidden]) .split:not([hidden]) :is([data-a='conne
   background: var(--surface-2);
 }
 
+.sugg [aria-disabled='true'] {
+  color: var(--muted);
+  background: none;
+  cursor: default;
+}
+
 .chips {
   display: flex;
   gap: var(--s2);

@@ -225,6 +225,7 @@ describe('the lookup', () => {
   it('says which networks it covers for any other Stellar hash', async () => {
     const html = resultHtml(await lookUp(reads(real()), config, 'a'.repeat(64), []));
     expect(html).toContain('No arrival with this Stellar hash');
+    expect(html).toContain('This page covers testnet only.');
     expect(html).toContain(
       'Or paste the hash, with 0x in front, from the network you paid on: Ethereum Sepolia, Base Sepolia',
     );

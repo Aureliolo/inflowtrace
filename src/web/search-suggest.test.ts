@@ -228,6 +228,19 @@ describe('the search box', () => {
     expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ group: 'Invoices' }));
   });
 
+  it('says in the list that nothing matches, as an option that cannot be picked', () => {
+    const { list, show, type, key } = mounted();
+    type('nothing like it');
+    expect(list.hidden).toBe(false);
+    expect(list.innerHTML).toBe(
+      '<div role="option" aria-disabled="true" aria-selected="false">No match on this desk</div>',
+    );
+    key('ArrowDown');
+    expect(show).not.toHaveBeenCalled();
+    expect(key('Escape').prevented).toBe(true);
+    expect(list.hidden).toBe(true);
+  });
+
   it('closes on Escape, then leaves the searching state on the next one', () => {
     const { list, setSearching, type, key } = mounted();
     type('99');

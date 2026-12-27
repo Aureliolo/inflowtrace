@@ -713,6 +713,18 @@ describe('where the keyboard and the screen reader are left', () => {
     expect(said.textContent).toBe('No customers match, but the search box lists other results');
   });
 
+  it('keeps the Open tab count of all open deposits while a filter hides them', async () => {
+    const byId = await start('#unmatched');
+    class Select extends Fake {}
+    vi.stubGlobal('HTMLSelectElement', Select);
+    const select = new Select();
+    select.dataset = { facet: 'status' };
+    select.value = 'nothing has this';
+    const total = byId('count-unmatched').textContent;
+    fire(byId('strays-open'), 'change', select);
+    expect(byId('count-open').textContent).toBe(total);
+  });
+
   it('keeps a half typed date in its field, marks an end before the start and drops a cleared one', async () => {
     const byId = await start('#payments');
     class Select extends FakeElement {}

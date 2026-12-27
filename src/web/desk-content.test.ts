@@ -310,6 +310,7 @@ describe('treasury list', () => {
         '"',
     );
     expect(html).toContain('The older treasury keeps its balance. New payments go to the current one.');
+    expect(html).toContain(`data-copy="${previous?.treasury ?? ''}"`);
     expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
   });
 
