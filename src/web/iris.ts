@@ -87,7 +87,6 @@ export function circleLine(): { queue: ReturnType<typeof slotQueue>; unanswered:
   return { queue: slotQueue(), unanswered: 0, failures: 0 };
 }
 
-// Circle is given up after three failures with no answer between them, and the reads still queued are not sent.
 export function circleFetch<R extends { status: number }>(
   fetchFn: (url: string) => Promise<R>,
   waits?: readonly number[],
