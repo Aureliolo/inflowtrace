@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { mountMemos } from './memos.ts';
@@ -274,8 +275,10 @@ describe('what is open after a press', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(byId('memo-body').innerHTML).toContain('data-memo-row="case"');
     expect(byId('memo-body').innerHTML).not.toContain('aria-current');
+    expect(byId('memo-body').innerHTML).toContain('Choose a deposit to see it here.');
     click('memoRow', 'case');
     expect(byId('memo-body').innerHTML).toContain('data-memo-row="case" aria-current="true"');
+    expect(byId('memo-body').innerHTML).not.toContain('Choose a deposit');
   });
 
   it('marks the address field and says what is wrong beside it', async () => {
@@ -290,6 +293,19 @@ describe('what is open after a press', () => {
     await shows('Done. 0 deposits read');
     expect(byId('memo-account').getAttribute('aria-invalid')).toBe('false');
     expect(byId('memo-bad').innerHTML).toBe('');
+  });
+});
+
+describe('the look of the page', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+
+  it('gives a figure’s caption its own line on a phone', () => {
+    expect(css).toContain('#memo-strip .kpi-v small {\n    display: block;');
+  });
+
+  it('centres each copy button of the refund fields on its row', () => {
+    expect(css).toContain('.memo-result .kv {\n  align-self: stretch;\n  align-items: center;');
+    expect(css).toContain('.memo-result .addr {\n  align-items: center;');
   });
 });
 
