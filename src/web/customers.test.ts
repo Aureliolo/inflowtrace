@@ -367,6 +367,11 @@ describe('pay link', () => {
     expect(payLinkInvoices(config, [], '7')).toBe('');
   });
 
+  it('shows an invoice amount with more than two decimals in full', () => {
+    const html = customersHtml(config.deployments, config.customers, []);
+    expect(html).toContain('<li>INV-4301<b class="num">1.100022 USDC</b></li>');
+  });
+
   it('offers only the invoice the books would close next among those of one amount', () => {
     const twice = {
       ...config,

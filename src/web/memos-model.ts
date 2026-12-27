@@ -291,8 +291,8 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   if (named === '') return [value.replace(/ (.+)/u, ' <small>$1</small>'), [warning, rest].filter(Boolean).join(' ')];
   const ask = shared + unknown + unnamed;
   const who = [
-    shared > 0 ? `${count(shared)} shared ${shared === 1 ? 'sender' : 'senders'}` : '',
-    unknown > 0 ? `${count(unknown)} unknown` : '',
+    from(shared, 'shared'),
+    from(unknown, 'unknown'),
     unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
   ].filter(Boolean);
   const more = ask === 0 ? '' : `${count(ask)} more: ask before refunding. ${who.join(', ')}.`;
@@ -314,7 +314,8 @@ const testedCell = (): string =>
   cell(
     'Tested on 10,148 deposits',
     '657 of 665 <small>likely owners right</small>',
-    `Possible owners 422 of 518. ${outside(REAL_DEPOSITS, 'How we tested')}`,
+    'Possible owners 422 of 518. One rule was added after seeing these results. ' +
+      `Without it, possible owners were 422 of 570. ${outside(REAL_DEPOSITS, 'How we tested')}`,
   );
 
 const periodLabel = (read: MemoRead): string => {
@@ -590,8 +591,8 @@ const caseRow = (current: boolean): string =>
       time: '2026-12-13T06:26:00Z',
       badge: badge('warn', 'alert', 'Possible owner'),
       why:
-        '<span class="wide">One digit too many</span>' +
-        '<span class="next">20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.</span>',
+        '<span class="wide">One wrong digit</span>' +
+        '<span class="next">20.14 USDC, memo 3992454321, one wrong digit. Possible owner 399245431.</span>',
     },
     current,
   );
@@ -695,11 +696,12 @@ function checkHtml(read: MemoRead): string {
   const { likely, possible, lastMemo } = tally;
   const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
     `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
-  const sum = ({ right, wrong }: { right: number; wrong: number }): string =>
-    `${count(right)} right, ${count(wrong)} wrong`;
+  const sum = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
+    right + wrong === 0 ? '' : `${rule} ${count(right)} right, ${count(wrong)} wrong.`;
+  const guesses = [sum('Likely owner', likely), sum('Possible owner', possible)].filter(Boolean).join(' ');
   return (
-    `<details class="panel dt memo-own" id="memo-own"><summary>${icon('chev')}<span>${about}, last 3 days: ` +
-    `<b>likely ${sum(likely)}. Possible ${sum(possible)}.</b></span></summary>` +
+    `<details class="panel dt memo-own" id="memo-own"><summary>${icon('chev')}<span>We hid the memo of this account's ` +
+    `deposits that have one, last 3 days, and checked our guess: <b>${guesses || 'We named nobody.'}</b></span></summary>` +
     `<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
     `from earlier deposits only.</p><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
     `<tbody>${line('Likely owner', likely)}${line('Possible owner', possible)}` +

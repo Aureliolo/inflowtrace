@@ -679,13 +679,18 @@ describe('the Test mode example', () => {
     expect(html).toContain('1.35 USDC</b>: refunded. <a href="https://x/tx/1"');
     expect(html).toContain('class="btn primary" type="button" data-send>Send test payment</button>');
     expect(exampleHtml({ state: 'none' })).toContain('data-send>Send test payment</button>');
+    expect(exampleHtml({ state: 'none' })).toContain(
+      'press "Send test payment". Each internet connection can send 2 test payments a day.',
+    );
+    expect(html).toContain('It never counted towards the treasury balance.');
+    expect(html).not.toContain('It is not part of');
   });
 
   it('holds its place while reading, and keeps the buttons when the read failed', () => {
     expect(exampleHtml({ state: 'reading' })).toContain('class="skel"');
     const failed = exampleHtml({ state: 'failed' });
     expect(failed).toContain('Could not read Test mode just now.');
-    expect(failed).toContain('data-go="sandbox">Review in Test mode</button>');
+    expect(failed).toContain('data-go="sandbox">Open Test mode</button>');
     expect(failed).toContain('Try a 2 USDC top-up');
   });
 
