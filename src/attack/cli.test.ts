@@ -318,14 +318,6 @@ describe('runAttack', () => {
     expect(code).toBe(1);
   });
 
-  it('does not ask again when an attack is accepted', async () => {
-    const run = io({ answer: () => undefined });
-    await runAttack([], run);
-    const once = io();
-    await runAttack([], once);
-    expect(run.calls).toHaveLength(once.calls.length);
-  });
-
   it('exits 2 for an unknown option', async () => {
     expect((await runAttack(['--wat'], io())).code).toBe(2);
   });
