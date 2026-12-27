@@ -121,9 +121,12 @@ export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.
 
 export const BAD_ID = 'Use a whole number, such as 443.';
 
+const NEAR_NOBODY = 999n;
+export const NEAR_NOBODY_HINT = '999 is close to no customer ID, so the desk suggests a refund.';
+
 export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
   if (customerId === undefined) return BAD_ID;
-  if (stray) return NO_SUCH_CUSTOMER;
+  if (stray) return customerId === NEAR_NOBODY ? `${NO_SUCH_CUSTOMER} ${NEAR_NOBODY_HINT}` : NO_SUCH_CUSTOMER;
   return empty ? `Left empty, it goes to customer ID ${String(customerId)}.` : `Will be credited to ${name}.`;
 }
 

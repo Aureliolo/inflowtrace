@@ -3823,6 +3823,10 @@ tr:has(.xb) {
     display: none;
   }
 
+  .memo-split .row > .why:has(.verdict) {
+    white-space: normal;
+  }
+
   .memo-split .why .wide {
     display: inline;
   }

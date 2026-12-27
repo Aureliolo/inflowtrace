@@ -292,6 +292,32 @@ describe('runAttack', () => {
     expect(code).toBe(1);
   });
 
+  const flaky = (failures: number, failure: unknown) => {
+    const run = io();
+    const simulate = run.simulate('', '');
+    let left = failures;
+    const asked: Simulate = async (call) => {
+      if (left > 0) {
+        left -= 1;
+        await Promise.reject(failure as Error);
+      }
+      return simulate(call);
+    };
+    return { ...run, simulate: () => asked };
+  };
+
+  it('asks a failed network read once more', async () => {
+    const { code, out } = await runAttack([], flaky(1, { code: -32000, message: 'busy' }));
+    expect(out).toContain('19 refused, 0 accepted, 0 unexpected, 4 skipped.');
+    expect(code).toBe(0);
+  });
+
+  it('prints the message and code of a thrown value that is not an Error', async () => {
+    const { code, out } = await runAttack([], flaky(2, { code: -32000, message: 'busy' }));
+    expect(out).toBe('Attack check failed: busy (code -32000)');
+    expect(code).toBe(1);
+  });
+
   it('exits 2 for an unknown option', async () => {
     expect((await runAttack(['--wat'], io())).code).toBe(2);
   });

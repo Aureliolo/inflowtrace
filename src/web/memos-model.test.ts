@@ -9,6 +9,8 @@ import {
   fieldErrorHtml,
   firstRow,
   memosShellHtml,
+  panelHtml,
+  refundSaid,
   readMemos,
   statusText,
   stripHtml,
@@ -118,9 +120,8 @@ describe('the missing memos page', () => {
       `No memo on ${shortId(DESK)}, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.`,
     );
     expect(text(strip)).toContain(
-      'Owner check 1 likely, 1 possible 2 more: ask before refunding. 1 from a shared sender, 1 from an unknown sender.',
+      'Refund check Not checked 1 likely, 1 possible owners. 1 from a shared sender, 1 from an unknown sender.',
     );
-    expect(text(strip)).not.toContain('Not safe to refund');
     expect(panes(last)).toContain(`${icon('user')}Unknown sender`);
     const shown = text(panes(last));
     expect(shown).toContain('Memo "a". 4 earlier deposits with a memo from this sender, all with it.');
@@ -133,19 +134,16 @@ describe('the missing memos page', () => {
     expect(shown).toContain('No earlier deposit with a memo from this sender was seen.');
     expect(shown).toContain('What to do Ask the sender.');
     expect(text(strip)).toContain(
-      'Tested on 10,148 deposits 657 of 665 likely owners right Possible owners 422 of 518. ' +
+      'Tested on 10,148 deposits 657 of 665 likely owners right ' +
+        'A separate test of owner naming, 20 to 22 December. Possible owners 422 of 518. ' +
         'One rule was added after seeing these results. Without it, possible owners were 422 of 570. How we tested',
     );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
 
-  it('leads with shared senders when no owner is named', async () => {
+  it('counts the other senders when no owner is named', async () => {
     const { strip } = await read([...past(ALICE, ['a', 'b']), {}, {}, { from: BOB }]);
-    expect(text(strip)).toContain(
-      'Owner check 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
-    );
-    expect(strip).toContain('2 <small>from shared senders</small>');
-    expect(strip).not.toContain('0 named');
+    expect(text(strip)).toContain('Refund check Not checked 2 from shared senders, 1 from an unknown sender.');
   });
 
   it('shows no zero count before the read ends', () => {
@@ -165,7 +163,7 @@ describe('the missing memos page', () => {
 
   it('counts unknown senders when there is nothing else to show', async () => {
     const { strip } = await read([{ from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner check 2 from unknown senders');
+    expect(text(strip)).toContain('Refund check Not checked 2 from unknown senders.');
     expect(strip).not.toContain('0 named');
   });
 
@@ -196,7 +194,7 @@ describe('the missing memos page', () => {
     );
     const { body, strip } = await read([...orders, ...past(ALICE, ['a']), {}]);
     expect(text(body)).toContain('No owner named New memos each time . Ask the sender.');
-    expect(text(strip)).toContain('Owner check 1 with no owner named');
+    expect(text(strip)).toContain('Refund check Not checked 1 with no owner named.');
   });
 
   it('reads each deposit a few times to draw a large table, not once per row', () => {
@@ -496,7 +494,7 @@ describe('the missing memos page', () => {
 
   it('counts a likely or possible owner and says how many more need asking', async () => {
     const { strip } = await read([...past(ALICE, ['a']), {}, { from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner check 1 possible 2 more: ask before refunding. 2 from unknown senders.');
+    expect(text(strip)).toContain('Refund check Not checked 1 possible owner. 2 from unknown senders.');
   });
 
   it('raises an alert for an error and not for a note', async () => {
@@ -595,5 +593,63 @@ describe('what the missing memos page says it could not do', () => {
     const shown = text(bodyHtml(await kept('2026-12-25T00:00:00Z', 410)));
     expect(shown).toContain('keeps payments only from 25 Dec 2026, so this window cannot be read.');
     expect(shown).not.toContain('no account');
+  });
+});
+
+describe('a passed refund check', () => {
+  it('asks for the named customer first and folds what was checked', () => {
+    const deposit = {
+      token: 1n,
+      hash: 'ab'.repeat(32),
+      time: '2026-12-23T10:00:00Z',
+      sender: ALICE,
+      amount: 10_000_000n,
+      asset: 'XLM' as const,
+      memo: null,
+    };
+    const owner = { answer: 'possible' as const, owner: '7', earlier: 1, memos: 1 };
+    const html = panelHtml({ ok: true, deposit, owner }, 1n, DESK, NETWORKS.public, new Date(0));
+    expect(html).toContain('<h3>Ask that customer before refunding</h3><p>The sender used memo');
+    expect(html).toContain('<details class="dt"><summary>');
+    expect(html.indexOf('This is not proof')).toBeGreaterThan(html.indexOf('<details'));
+    expect(html.indexOf('This is not proof')).toBeLessThan(html.indexOf('</details>'));
+    expect(html.indexOf('Return memo')).toBeGreaterThan(html.indexOf('</details>'));
+  });
+});
+
+describe('the refund check figure and rows', () => {
+  it('counts the checked rows and gives each its verdict', async () => {
+    const { last } = await read([{ from: BOB }, { from: CAROL }, { from: BOB }]);
+    const [first, second] = newestFirst(last);
+    if (!first || !second) throw new Error('No rows.');
+    const at = new Date(0);
+    const owner = { answer: 'unknown' as const, earlier: 0, memos: 0 };
+    const checks = new Map([
+      [first.token, { at, result: { ok: false as const, code: 'maybe' as const, text: 'x', ask: false } }],
+      [second.token, { at, result: { ok: true as const, deposit: second, owner } }],
+    ]);
+    expect(text(stripHtml(last, { checks, running: false }))).toContain(
+      'Refund check 1 of 2 not clear to refund 3 from unknown senders. 2 newest checked.',
+    );
+    expect(text(stripHtml(last, { checks, running: true }))).toContain('Refund check Checking 3 from unknown senders.');
+    const rows = bodyHtml(last, { checks });
+    expect(rows).toContain('>Do not refund yet: may already be back</span>');
+    expect(rows).toContain('>No sign against a refund</span>');
+  });
+
+  it('counts a sent back deposit and a named owner as not clear to refund', async () => {
+    const { last } = await read([{ from: BOB }, { from: CAROL }, { from: BOB }]);
+    const [first, second, third] = newestFirst(last);
+    if (!first || !second || !third) throw new Error('No rows.');
+    const at = new Date(0);
+    const owner = { answer: 'unknown' as const, earlier: 0, memos: 0 };
+    const named = { answer: 'possible' as const, owner: '7', earlier: 1, memos: 1 };
+    const checks = new Map([
+      [first.token, { at, result: { ok: false as const, code: 'already' as const, text: 'x', ask: false } }],
+      [second.token, { at, result: { ok: true as const, deposit: second, owner: named } }],
+      [third.token, { at, result: { ok: true as const, deposit: third, owner } }],
+    ]);
+    expect(text(stripHtml(last, { checks, running: false }))).toContain('Refund check 2 of 3 not clear to refund');
+    expect(refundSaid(last, checks)).toBe('Refund check done. 2 of 3 not clear to refund.');
   });
 });

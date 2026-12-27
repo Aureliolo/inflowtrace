@@ -32,6 +32,8 @@ class FakeElement extends BaseElement {
     super.textContent = text;
     this.written.push(text);
   }
+  before = (): void => undefined;
+  after = (): void => undefined;
   getAttribute(name: string): string | null {
     return this.attributes[name] ?? null;
   }
@@ -84,7 +86,7 @@ const released = new Map<string, () => void>();
 function mount() {
   const byId = elementsById(() => new FakeElement());
   byId('memo-body').holdsFocusable(`[data-memo-check="${TOKEN}"]`);
-  vi.stubGlobal('matchMedia', () => ({ matches: viewport.phone }));
+  vi.stubGlobal('matchMedia', () => ({ matches: viewport.phone, addEventListener: () => undefined }));
   const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
   vi.stubGlobal('history', {
     get state() {
@@ -159,8 +161,12 @@ async function withDeposit(directory = { status: 404, body: {} as object }, earl
     const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
     return Response.json(await response.json(), { status: response.status });
   });
+  // The background check stops on this, so each test starts with the row not checked.
+  fake.world.failing = { part: '/transactions/', status: 429 };
   page.submit(POOLED);
   await page.shows(`Done. ${String(1 + earlier.length)} deposit`);
+  await vi.advanceTimersByTimeAsync(10_000);
+  fake.world.failing = undefined;
   page.click('memoRow', TOKEN);
   await page.shows('Check before refunding');
   return { ...page, fake };
@@ -248,8 +254,8 @@ describe('checking a refund on the page', () => {
   it('drops the answer when another account is opened', async () => {
     const { byId, click, submit, shows } = await withDeposit();
     click('memoCheck', TOKEN);
-    submit(POOLED);
-    await shows('Done. 1 deposit read');
+    submit(address(40));
+    await shows('Done. 0 deposits read');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(byId('memo-body').innerHTML).not.toContain('No sign against a refund');
   });
@@ -261,6 +267,105 @@ describe('checking a refund on the page', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(banner).toHaveBeenLastCalledWith(true);
     expect(fake.urls.slice(before).filter((url) => url.startsWith('https://horizon.stellar.org'))).toEqual([]);
+  });
+});
+
+describe('checking the newest rows unasked', () => {
+  const sent = (count: number): Sent[] =>
+    Array.from({ length: count }, (_, i) => ({ tx: String(10 + i).repeat(32), from: address(50 + i), to: POOLED }));
+
+  async function opened(count: number, failing?: { part: string; status: number }) {
+    vi.setSystemTime('2026-12-22T15:00:00Z');
+    const page = mount();
+    await page.shows('Done. 0 deposits read');
+    const fake = fakeWorld({
+      sent: sent(count),
+      accounts: Object.fromEntries(sent(count).map(({ from = '' }) => [from, record()])),
+      failing,
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
+      return Response.json(await response.json(), { status: response.status });
+    });
+    page.submit(POOLED);
+    await page.shows(`Done. ${String(count)} deposit`);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const checked = (): string[] => fake.urls.flatMap((url) => /\/transactions\/(\w{2})/.exec(url)?.[1] ?? []);
+    return { ...page, fake, checked };
+  }
+
+  it('checks the eight newest, newest first, and says so once', async () => {
+    const { byId, checked } = await opened(9);
+    expect(checked()).toEqual(['18', '17', '16', '15', '14', '13', '12', '11']);
+    expect(byId('memo-strip').innerHTML).toContain('0 of 8 <small>not clear to refund</small>');
+    expect(byId('memo-strip').innerHTML).toContain('8 newest checked.');
+    const said = byId('memo-said').written;
+    expect(said.filter((line) => line.startsWith('Refund check'))).toEqual([
+      'Refund check done. 0 of 8 not clear to refund.',
+    ]);
+    expect(said).not.toContain('No sign against a refund');
+  });
+
+  const firstToken = (html: string): string => /data-memo-row="(\d+)"/.exec(html)?.[1] ?? '';
+
+  it('shows a checked row at once and reads it anew on a press', async () => {
+    const { byId, click, checked } = await opened(1);
+    const token = firstToken(byId('memo-body').innerHTML);
+    click('memoRow', token);
+    expect(byId('memo-body').innerHTML).toContain('<h3>No sign against a refund</h3>');
+    expect(byId('memo-body').innerHTML).toContain('Checked 15:00 UTC');
+    expect(byId('memo-body').innerHTML).toContain('>Check again</button>');
+    expect(byId('memo-body').innerHTML).toContain('aria-label="Check again before refunding ');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    click('memoCheck', token);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(checked()).toEqual(['10', '10']);
+    expect(byId('memo-body').innerHTML).toContain('Checked 15:06 UTC');
+  });
+
+  it.each([
+    ['keeps an automatic verdict under 10 minutes old', 5, 1],
+    ['reads an automatic verdict again after 10 minutes', 11, 2],
+  ])('%s when the account is opened again', async (_name, minutes, reads) => {
+    const { click, shows, checked } = await opened(1);
+    await vi.advanceTimersByTimeAsync(minutes * 60_000);
+    click('memoExample', POOLED);
+    await shows('Done. 1 deposit');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(checked()).toHaveLength(reads);
+  });
+
+  it('does not say the check is done when a rate limit cuts it short', async () => {
+    const { byId, checked } = await opened(3, { part: `/transactions/${'11'.repeat(32)}`, status: 429 });
+    expect(new Set(checked())).toEqual(new Set(['12', '11']));
+    expect(byId('memo-strip').innerHTML).toContain('1 newest checked.');
+    expect(byId('memo-said').written.filter((line) => line.startsWith('Refund check'))).toEqual([]);
+  });
+
+  it('stops on a rate limit and keeps the buttons without an error', async () => {
+    const { byId, checked } = await opened(3, { part: '/transactions/', status: 429 });
+    expect(new Set(checked())).toEqual(new Set(['12']));
+    expect(byId('memo-strip').innerHTML).toContain('Not checked');
+    expect(byId('memo-body').innerHTML).not.toContain('gave no answer');
+  });
+
+  it('stops when another account is opened', async () => {
+    const { byId, submit, shows } = await opened(0);
+    const fake = fakeWorld({ sent: sent(3), accounts: {} });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
+      return Response.json(await response.json(), { status: response.status });
+    });
+    submit(POOLED);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.urls.some((url) => url.includes('/transactions/'))).toBe(true);
+    });
+    submit(address(40));
+    await shows('Done. 0 deposits read');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fake.urls.filter((url) => url.includes('/transactions/'))).toHaveLength(1);
+    expect(byId('memo-strip').innerHTML).not.toContain('not clear to refund');
   });
 });
 

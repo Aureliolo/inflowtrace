@@ -27,6 +27,24 @@ Some depositors pay a recovery fee, as the table shows, so a business may alread
 
 Recovery work in general is common. Binance says it processes about [4,000 recoveries a month](https://www.binance.com/en/square/post/1322585), for failed deposits and missing memos, on an undated page. Upbit's operator counted [32,770 requests](https://dunamu.com/news/463) from October 2017 to December 2021. Neither figure is for memos on Stellar alone.
 
+### One account, one week
+
+Binance had the most deposits with no memo in [our week](#how-often-it-happens-on-mainnet). The file names the exchange and not the account, so that they all reached one account is assumed. The figures leave out one sender with 28 small XLM deposits.
+
+| | Figure | Basis |
+| --- | ---: | --- |
+| Deposits with no memo, in the week | 36 (64 with that sender) | Measured |
+| What they held | 19,481 USDC and 6,006 XLM | Measured |
+| Median USDC deposit, of 15 | 11 USDC | Measured |
+| Advised against by the refund check | Not known | The file does not record it per deposit |
+| Deposits a month | 156 | Assumed: every week is like this one |
+| Price a month | 200 USD | Assumed: our proposal |
+| Price per deposit | 1.28 USD | Follows from the two above |
+| Staff time to save per deposit to break even | 2.6 minutes | Assumed: staff cost 30 USD an hour |
+| Avoided double refunds a month to break even | About 19, at 11 USDC each | Assumed: a double refund is never got back |
+
+So the price has to be earned in staff time: 2.6 minutes for each deposit. We have not measured what the check saves. Double refunds alone would not carry it. 19 a month is about one deposit in eight, and nothing shows that many happen. One large deposit would change the sum: the largest was 14,646 USDC.
+
 ## Why their own process does not already do this
 
 In part it may. A Binance-labelled account already sends some deposits back, [in short runs](#what-happens-to-such-a-deposit), and no public page shows what any exchange checks inside. What the pages do show is where recovery starts: the customer files a request. That is so at [Binance](https://www.binance.com/en/support/faq/how-to-retrieve-crypto-deposit-with-wrong-or-missing-tag-memo-40b87335db904481888ef406b105442b), MEXC, Crypto.com and Bitget, and the last three say the work is done by hand.

@@ -350,9 +350,11 @@ describe('README figures', () => {
     const [busy = '', theirs = '', all = ''] = found(report, /The (\d+) busiest gave (\d+) of the (\d+)/u);
     const count = (text: string): number => Number(text.replaceAll(',', ''));
     states(count(deposits).toLocaleString('en-US'), 'deposits');
-    states(`owner for ${suggested}`, 'right');
-    states(`right for ${right}`, 'wrong');
-    states(count(suggested) - count(right), 'wrong');
+    states(count(right).toLocaleString('en-US'), 'likely');
+    states(count(suggested) - count(right), 'likely');
+    const [, possibleRight = '', possibleWrong = ''] = found(report, /\| Possible owner \| (\d+) \| (\d+) \| (\d+) \|/u);
+    states(count(possibleRight).toLocaleString('en-US'), 'possible');
+    states(count(possibleWrong), 'possible');
     states(busy, 'busy senders');
     expect(Math.round(count(all) / count(theirs))).toBe(3);
     states(busy, 'a third');
