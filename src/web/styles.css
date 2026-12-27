@@ -934,6 +934,10 @@ body:has([data-tab='open']:not([hidden]) .split:not([hidden]) :is([data-a='conne
   gap: 0;
 }
 
+#sandbox-desk:has(.rows-skel) {
+  min-height: 100vh;
+}
+
 .sec h2 {
   margin: 0 0 var(--s3);
 }

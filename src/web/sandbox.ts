@@ -12,7 +12,7 @@ import { holdsVote, limitOf, withApproval } from './approvals.ts';
 import { REFUND_LEG_ENDPOINT, SETTLE_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
 import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
 import { asOfHtml, dayOf } from './payments.ts';
-import type { IrisLookup } from './iris.ts';
+import type { Circle, IrisLookup } from './iris.ts';
 import {
   arrivedHtml,
   emptyHtml,
@@ -58,7 +58,7 @@ import {
 } from './sandbox-model.ts';
 import { mountDecisionCard } from './decision-card-mount.ts';
 import { holdsCode } from './deposit-model.ts';
-import { noDataHtml, staleNotice } from './desk-model.ts';
+import { noDataHtml, offlineHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
 import { retrying, wait } from './retry.ts';
@@ -152,6 +152,7 @@ function askSettlement(treasury: string, deposit: string, action: StrayAction, p
 
 interface SandboxOptions {
   lookup?: IrisLookup | undefined;
+  circle?: Circle;
   sent?: () => void;
   onMine?: (payment: PendingPayment, arrived: boolean) => void;
   recovered?: () => void;
@@ -163,6 +164,7 @@ export function mountSandbox(
   config: WebConfig,
   {
     lookup,
+    circle,
     sent = () => undefined,
     onMine = () => undefined,
     recovered = () => undefined,
@@ -196,6 +198,7 @@ export function mountSandbox(
   let readAt: number | undefined;
   let failed = false;
   let noFunds = false;
+  let circleSilent = false;
   let openTx: string | undefined;
   let current: StrayItem | undefined;
   let opened: string | undefined;
@@ -232,7 +235,11 @@ export function mountSandbox(
     if (!cards || !treasury) return;
     const table = treasury;
     const now = nowSeconds();
-    const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : '';
+    const missing = circleSilent
+      ? offlineHtml('Circle has not answered, so the sending transactions are missing.')
+      : '';
+    const trouble = failed ? staleNotice(readAt) : missing;
+    const note = trouble && `<div class="res warn offline" role="status">${trouble}</div>`;
     if (balance !== '') drawBalance(balance, readAt, saved !== undefined, failed);
     const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
     const folded = !keeps(view.current) && pending.some((p) => !isLate(p, now));
@@ -399,6 +406,7 @@ export function mountSandbox(
     let changed = false;
     try {
       const readFrom = nowSeconds();
+      circle?.renew();
       const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       // A node that is behind answers with an older ledger than one already shown.
       if (!read) return !failed;
@@ -406,6 +414,7 @@ export function mountSandbox(
         if (!failed) readOnceMore(true);
         return !failed;
       }
+      circleSilent = circle?.silent() ?? false;
       shown = read.config;
       releaseAnswered(read.view.items, readFrom, { unheard, sentAt, pinned, results });
       cards = readAndTrack(

@@ -29,6 +29,7 @@ const chain = vi.hoisted(() => ({
   limit: undefined as string | undefined,
   unsaved: false,
   noBalance: false,
+  silent: false,
 }));
 
 vi.mock('./sandbox-model.ts', async (original) => {
@@ -156,7 +157,11 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const recovered = vi.fn();
   const sent = vi.fn();
   const app = byId('app') as unknown as HTMLElement;
-  const refresh = mountSandbox(app, config, { sent, recovered });
+  const refresh = mountSandbox(app, config, {
+    sent,
+    recovered,
+    circle: { silent: () => chain.silent, renew: () => undefined },
+  });
   const host = byId('sandbox-card');
   const card = (): string => [...host.held.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
@@ -245,6 +250,18 @@ describe('the decision card on Test mode', () => {
     chain.read = undefined;
     chain.limit = undefined;
     chain.checks.length = 0;
+  });
+
+  it('says Circle has not answered above the deposit and drops the line when it answers', async () => {
+    chain.silent = true;
+    const page = await live(never, exact());
+    expect(page.top.innerHTML).toContain('Circle has not answered, so the sending transactions are missing.');
+    expect(page.top.innerHTML).toContain('data-retry');
+    expect(checked(page.card())).toBe('credit:43');
+    chain.silent = false;
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.top.innerHTML).not.toContain('Circle has not answered');
   });
 
   it('opens the 1.35 USDC deposit for ID 443 with Alice Ltd picked and checks it', async () => {

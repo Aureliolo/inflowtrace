@@ -31,7 +31,8 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
     limit = PARALLEL_LOOKUPS,
     waits = BACKOFF_MS,
     retryTimeouts = true,
-  }: { limit?: number; waits?: readonly number[]; retryTimeouts?: boolean } = {},
+    stopped = () => false,
+  }: { limit?: number; waits?: readonly number[]; retryTimeouts?: boolean; stopped?: () => boolean } = {},
 ): (...args: A) => Promise<R> {
   let open = 0;
   const queue: (() => void)[] = [];
@@ -47,6 +48,7 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
     await slot();
     try {
       for (let attempt = 0; ; attempt += 1) {
+        if (stopped()) throw new IrisUnavailable('Circle has not answered');
         const delay = waits[attempt];
         try {
           const response = await fetchFn(...args);
@@ -60,6 +62,36 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
     } finally {
       release();
     }
+  };
+}
+
+export interface Circle {
+  silent: () => boolean;
+  renew: () => void;
+}
+
+// The reads of one refresh share one timeout: once one is given up, the rest are not sent.
+export function circleFetch<R extends { status: number }>(
+  fetchFn: (url: string) => Promise<R>,
+  waits?: readonly number[],
+): Circle & { fetch: (url: string) => Promise<R> } {
+  let silent = false;
+  const paced = pacedFetch(fetchFn, { retryTimeouts: false, stopped: () => silent, ...(waits && { waits }) });
+  return {
+    fetch: async (url) => {
+      try {
+        const response = await paced(url);
+        silent ||= response.status === 429;
+        return response;
+      } catch (error) {
+        silent = true;
+        throw error;
+      }
+    },
+    silent: () => silent,
+    renew: () => {
+      silent = false;
+    },
   };
 }
 
