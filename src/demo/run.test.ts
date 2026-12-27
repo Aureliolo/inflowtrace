@@ -47,7 +47,7 @@ const strayBlocks = (out: string): string[] =>
       [],
     );
 
-describe('demo replay', { timeout: 30_000 }, () => {
+describe('demo replay', () => {
   it('tells who paid and which customer it reached, with the sender in checksum case', async () => {
     const { code, out } = await runDemo([], io());
     expect(code).toBe(0);
@@ -474,7 +474,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 });
 
-describe('demo --live', { timeout: 30_000 }, () => {
+describe('demo --live', () => {
   it('burns a guarded payment and a bypassed stray, relays both and saves the record', async () => {
     const live = fakeLive();
     const write = vi.fn();
