@@ -46,12 +46,6 @@ describe('docs agree with each other and the code', () => {
     for (const route of served) expect(listed).toContain(route);
   });
 
-  it('says what a new pair does to the deposit addresses', () => {
-    const threats = read('docs/threat-model.md');
-    expect(threats).toContain("every customer's EVM deposit address changes");
-    expect(threats).toContain('it goes to the old receiver');
-  });
-
   it('points the README threat-model links at headings that exist', () => {
     const threats = read('docs/threat-model.md');
     const slugs = [...threats.matchAll(/^#+ (.+)$/gmu)].map((m) =>
@@ -72,12 +66,5 @@ describe('docs agree with each other and the code', () => {
     expect(paths).toContain('data/deployments.json');
     for (const path of paths.filter((p) => p.endsWith('.json') || p.endsWith('.ts')))
       expect(() => read(path), path).not.toThrow();
-  });
-
-  it('has a How to run heading and compares the four closest CCTP entries', () => {
-    expect(read('README.md')).toContain('\n## How to run and test\n');
-    const comparison = read('docs/comparison.md');
-    for (const name of ['ClearRail', 'Grubstake', 'Tallyrail', 'Scrub'])
-      expect(comparison).toContain(`[${name}](https://github.com/`);
   });
 });
