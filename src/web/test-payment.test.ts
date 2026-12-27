@@ -18,6 +18,7 @@ import {
   requestTestPayment,
   NO_CONNECTION,
   NO_SUCH_CUSTOMER,
+  NEAR_NOBODY_HINT,
   testCustomer,
   testPaymentDialog,
   testPaymentHint,
@@ -94,6 +95,11 @@ describe('testPaymentHint', () => {
     expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
     expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Will be credited to Alice Ltd.');
     expect(testPaymentHint(7n, false, true)).toBe('Left empty, it goes to customer ID 7.');
+  });
+
+  it('says why the desk suggests a refund for customer ID 999 only', () => {
+    expect(testPaymentHint(999n, true)).toBe(`${NO_SUCH_CUSTOMER} ${NEAR_NOBODY_HINT}`);
+    expect(testPaymentHint(443n, true)).toBe(NO_SUCH_CUSTOMER);
   });
 });
 
