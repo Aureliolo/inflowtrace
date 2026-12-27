@@ -203,20 +203,15 @@ const unmatchedDeposits = async (run: Run): Promise<void> => {
 
 const missingMemos = async (run: Run): Promise<void> => {
   const { problems, desk, go } = run;
+  const beforeCheck = problems.length;
   await go('memos');
   await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
   const memoText = await desk.locator('[data-view="memos"]').innerText();
   for (const part of ['from an unknown sender', 'We hid the memo of this account', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
-  const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
-  await desk.locator('#memo-form button[type="submit"]').click();
-  await again.catch(() => {
-    problems.push('desk: Check account does not read the same account again.');
-  });
   const refund = desk.locator('#memo-body .memo-result');
+  await desk.locator('#memo-body [data-memo-row] .why', { hasText: 'No sign against a refund' }).waitFor();
   await desk.locator('#memo-body [data-memo-row]').nth(1).click();
-  const beforeCheck = problems.length;
-  await desk.locator('[data-memo-check]').click();
   await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
   if ((await refund.locator('[data-copy]').count()) !== 4)
     problems.push('desk: a passed refund check does not show four Copy buttons.');
@@ -225,7 +220,11 @@ const missingMemos = async (run: Run): Promise<void> => {
   // The browser logs the 404 of an unlisted sender itself.
   const unlisted = problems.findIndex((p, i) => i >= beforeCheck && p.includes('status of 404'));
   if (unlisted >= 0) problems.splice(unlisted, 1);
-  await desk.locator('[data-memo-check]').first().click();
+  const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
+  await desk.locator('#memo-form button[type="submit"]').click();
+  await again.catch(() => {
+    problems.push('desk: Check account does not read the same account again.');
+  });
   await refund
     .getByText('StellarExpert lists the sender as Binance.')
     .waitFor({ timeout: 30_000 })

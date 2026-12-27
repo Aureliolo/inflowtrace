@@ -264,7 +264,7 @@ export const saidText = (read: MemoRead): string => (read.phase === 'reading' ? 
 
 const failed = ({ phase }: MemoRead): boolean => phase === 'busy' || phase === 'offline';
 
-function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRead): [string, string] {
+function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRead): string {
   const of = (answer: Owner['answer']): number =>
     rows.filter((row) => row !== 'failed' && row?.answer === answer).length;
   const [likely, possible, shared] = [of('likely'), of('possible'), of('shared')];
@@ -285,22 +285,53 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
     unchecked > 0 ? `${count(unchecked)} not checked` : '',
     !failed(read) && pending > 0 ? `${count(pending)} still to check` : '',
   ].filter(Boolean);
-  const value = named === '' ? (parts.shift() ?? '0 named') : named;
-  const warning = named === '' && shared > 0 ? 'Not safe to refund to the sender.' : '';
-  const rest = parts.length === 0 ? '' : `${parts.join(', ')}.`;
-  if (named === '') return [value.replace(/ (.+)/u, ' <small>$1</small>'), [warning, rest].filter(Boolean).join(' ')];
-  const ask = shared + unknown + unnamed;
-  const who = [
-    from(shared, 'shared'),
-    from(unknown, 'unknown'),
-    unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
-  ].filter(Boolean);
-  const more = ask === 0 ? '' : `${count(ask)} more: ask before refunding. ${who.join(', ')}.`;
-  const open = [
-    unchecked > 0 ? `${count(unchecked)} not checked.` : '',
-    !failed(read) && pending > 0 ? `${count(pending)} still to check.` : '',
-  ];
-  return [value, [more, ...open].filter(Boolean).join(' ')];
+  const total = likely + possible;
+  const owners = named === '' ? '' : `${named} owner${total === 1 ? '' : 's'}.`;
+  return [owners, parts.length === 0 ? '' : `${parts.join(', ')}.`].filter(Boolean).join(' ');
+}
+
+export const BACKGROUND_CHECKS = 8;
+
+export const newestRows = (read: MemoRead): Payment[] => noMemo(read).slice(0, BACKGROUND_CHECKS);
+
+export interface Checked {
+  readonly result: SendBack;
+  readonly at: Date;
+}
+
+export interface RefundRun {
+  readonly checks: ReadonlyMap<bigint, Checked>;
+  readonly running: boolean;
+}
+
+const NO_RUN: RefundRun = { checks: new Map(), running: false };
+
+function refundCount(rows: readonly Payment[], checks: RefundRun['checks']): [number, number] {
+  const results = rows.flatMap((row) => checks.get(row.token)?.result ?? []);
+  return [results.filter((result) => headingOf(result) === 'Do not refund yet').length, results.length];
+}
+
+export function refundSaid(read: MemoRead, checks: RefundRun['checks']): string {
+  const [refused, checked] = refundCount(noMemo(read), checks);
+  return checked === 0 ? '' : `Refund check done. ${count(refused)} of ${count(checked)}: do not refund yet.`;
+}
+
+function refundCell(read: MemoRead, rows: readonly Payment[], { checks, running }: RefundRun): string {
+  const owners = ownerLine(
+    rows.map((row) => read.owners.get(row.token)),
+    read,
+  );
+  const [refused, checked] = refundCount(rows, checks);
+  if (running || read.phase === 'reading' || read.phase === 'checking') return cell('Refund check', 'Checking', owners);
+  if (rows.length === 0) return cell('Refund check', '0 <small>to check</small>', owners);
+  if (checked === 0) return cell('Refund check', 'Not checked', owners);
+  const newest = rows.slice(0, checked).every((row) => checks.has(row.token)) ? ' newest' : '';
+  const part = checked < rows.length ? `${count(checked)}${newest} checked.` : '';
+  return cell(
+    'Refund check',
+    `${count(refused)} of ${count(checked)} <small>do not refund yet</small>`,
+    [owners, part].filter(Boolean).join(' '),
+  );
 }
 
 const cell = (label: string, value: string, caption: string): string =>
@@ -314,7 +345,8 @@ const testedCell = (): string =>
   cell(
     'Tested on 10,148 deposits',
     '657 of 665 <small>likely owners right</small>',
-    'Possible owners 422 of 518. One rule was added after seeing these results. ' +
+    'A separate test of this check, 20 to 22 December. Possible owners 422 of 518. ' +
+      'One rule was added after seeing these results. ' +
       `Without it, possible owners were 422 of 570. ${outside(REAL_DEPOSITS, 'How we tested')}`,
   );
 
@@ -325,20 +357,16 @@ const periodLabel = (read: MemoRead): string => {
     : `No memo${on}, last ${String(daysOf(read))} days`;
 };
 
-export function stripHtml(read: MemoRead): string {
+export function stripHtml(read: MemoRead, run: RefundRun = NO_RUN): string {
   const unfinished = read.phase === 'reading' || read.phase === 'checking';
   if (unfinished && noMemo(read).length === 0) {
     const skeleton = '<div class="skel"></div>';
-    return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Owner check', skeleton, '')}${testedCell()}</div>`;
+    return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Refund check', skeleton, '')}${testedCell()}</div>`;
   }
   if (read.deposits.length === 0) return `<div class="strip">${testedCell()}</div>`;
   const rows = noMemo(read);
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
-  const [owner, others] = ownerLine(
-    rows.map((row) => read.owners.get(row.token)),
-    read,
-  );
   return (
     `<div class="strip">` +
     cell(
@@ -347,7 +375,7 @@ export function stripHtml(read: MemoRead): string {
       `Of ${plural(read.deposits.length, 'deposit')}. ${sum('XLM')} XLM and ${sum('USDC')} USDC.` +
         (failed(read) ? ' Incomplete.' : ''),
     ) +
-    cell('Owner check', owner, others) +
+    refundCell(read, rows, run) +
     testedCell() +
     `</div>`
   );
@@ -467,8 +495,19 @@ const checkButton = (token: bigint, label: string, attributes = ''): string =>
 const copyButton = (value: string, label: string): string =>
   `<button class="btn" type="button" data-copy="${escapeHtml(value)}">${label}</button>`;
 
+const namedOwner = (result: SendBack): boolean => result.ok && result.owner.owner !== undefined;
+
+export const panelHeading = (result: SendBack): string =>
+  namedOwner(result) ? 'Ask that customer before refunding' : headingOf(result);
+
+const passHtml = (result: Extract<SendBack, { ok: true }>, network: Network): string => {
+  const [first = '', ...rest] = passLines(result, network, 1).map((text) => `<p>${escapeHtml(text)}</p>`);
+  if (!namedOwner(result)) return first + rest.join('');
+  return `${first}<details class="dt"><summary>${icon('chev')}What was checked, and its limits</summary>${rest.join('')}</details>`;
+};
+
 export function panelHtml(result: SendBack, token: bigint, account: string, network: Network, now: Date): string {
-  const head = `<h3>${headingOf(result)}</h3>`;
+  const head = `<h3>${panelHeading(result)}</h3>`;
   const line = (text: string): string => `<p>${text}</p>`;
   if (!result.ok) {
     const { link, deposit } = result;
@@ -489,9 +528,7 @@ export function panelHtml(result: SendBack, token: bigint, account: string, netw
   const unsigned = unsignedOf(result, account, network, now);
   return (
     head +
-    passLines(result, network, 1)
-      .map((text) => line(escapeHtml(text)))
-      .join('') +
+    passHtml(result, network) +
     `<dl class="kv">${fields.join('')}</dl>` +
     (unsigned ? copyButton(unsigned.xdr, 'Copy unsigned transaction') + line(unsigned.note) : line(MAINNET_NEXT))
   );
@@ -502,6 +539,7 @@ export interface MemoView {
   readonly detail?: boolean;
   readonly panel?: Panel | undefined;
   readonly unpicked?: boolean;
+  readonly checks?: RefundRun['checks'];
 }
 
 interface Row {
@@ -511,6 +549,9 @@ interface Row {
   readonly badge: string;
   readonly why: string;
 }
+
+export const verdictOf = (result: SendBack): string =>
+  !result.ok && result.code === 'maybe' ? `${panelHeading(result)}: may already be back` : panelHeading(result);
 
 const then = (next: string): string => (next === '' ? '' : `<span class="next">. ${next}</span>`);
 
@@ -607,6 +648,7 @@ function noMemoList(
   read: MemoRead,
   rows: readonly Payment[],
   toldFor: (deposit: Payment) => Told,
+  checks: RefundRun['checks'],
   current?: bigint,
 ): string {
   if (read.phase === 'invalid' || read.phase === 'missing' || read.phase === 'unreadable') return '';
@@ -614,13 +656,16 @@ function noMemoList(
     const incomplete = failed(read) ? ` ${badge('warn', 'alert', 'Incomplete')}` : '';
     const list = rows.map((deposit) => {
       const { tone, glyph, label, fact, next } = toldFor(deposit);
+      const checked = checks.get(deposit.token);
       return rowHtml(
         {
           key: String(deposit.token),
           amount: `${money(deposit.amount)} ${deposit.asset}`,
           time: deposit.time,
           badge: badge(tone, glyph, label),
-          why: `${fact}${then(next)}`,
+          why: checked
+            ? `<span class="verdict">${escapeHtml(verdictOf(checked.result))}</span>`
+            : `${fact}${then(next)}`,
         },
         deposit.token === current,
       );
@@ -662,15 +707,24 @@ function oddRows(odd: OddList | undefined, current?: bigint): string {
 
 const NOTHING_OPEN = '<p class="note memo-nothing">Choose a deposit to see it here.</p>';
 
-function splitHtml(read: MemoRead, { selected, detail = false, panel, unpicked = false }: MemoView): string {
+function splitHtml(read: MemoRead, view: MemoView): string {
+  const { selected, detail = false, panel, unpicked = false, checks = NO_RUN.checks } = view;
   const rows = noMemo(read);
   const senders = historiesBySender(read.deposits);
   const toldFor = (row: Payment): Told => answerOf(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2);
   const odd = read.phase === 'checking' || read.phase === 'done' ? oddList(read.deposits, read.oddSent) : undefined;
   const oddAt = odd?.rows.find((row) => row.deposit.token === selected);
   const deposit = rows.find((row) => row.token === selected);
+  const checked = deposit && checks.get(deposit.token);
+  const answered =
+    checked && read.account !== undefined && panel?.token !== deposit.token
+      ? {
+          token: deposit.token,
+          html: panelHtml(checked.result, deposit.token, read.account, read.network, checked.at),
+        }
+      : panel;
   const pane = deposit
-    ? depositPane(deposit, read, toldFor(deposit), panel)
+    ? depositPane(deposit, read, toldFor(deposit), answered)
     : oddAt && odd
       ? oddPane(oddAt, read, odd.lede)
       : '';
@@ -679,7 +733,7 @@ function splitHtml(read: MemoRead, { selected, detail = false, panel, unpicked =
   return (
     `<div class="split memo-split" data-m="${detail && (selected === undefined || pane !== '') ? 'detail' : 'list'}"><div class="list">` +
     `${group('Past case, paid to Binance')}${caseRow(past)}` +
-    `${noMemoList(read, rows, toldFor, selected)}${oddRows(odd, selected)}${left}</div>` +
+    `${noMemoList(read, rows, toldFor, checks, selected)}${oddRows(odd, selected)}${left}</div>` +
     `<div class="det-wrap">${casePane(past)}${pane || (past ? '' : NOTHING_OPEN)}</div></div>`
   );
 }

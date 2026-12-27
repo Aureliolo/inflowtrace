@@ -1,6 +1,6 @@
 import { horizon, NETWORKS, type HorizonIo } from '../memos/horizon.ts';
 import { historyOf } from '../memos/owner.ts';
-import { checkSendBack, headingOf } from '../memos/send-back.ts';
+import { checkSendBack } from '../memos/send-back.ts';
 import {
   bodyHtml,
   CHECKING_HTML,
@@ -11,14 +11,18 @@ import {
   firstRow,
   memosShellHtml,
   networkOf,
+  newestRows,
   PACE,
+  panelHeading,
   panelHtml,
   readMemos,
+  refundSaid,
   rereadFailedHtml,
   rereadReason,
   saidText,
   statusText,
   stripHtml,
+  type Checked,
   type MemoRead,
   type Panel,
 } from './memos-model.ts';
@@ -47,14 +51,27 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let pickRow = false;
   const phone = matchMedia('(max-width: 860px)');
   const entry = detailEntry('memo');
-  let checking = 0;
+  const placeFigures = (): void => {
+    byId('memo-body')[phone.matches ? 'after' : 'before'](byId('memo-strip'));
+  };
+  phone.addEventListener('change', placeFigures);
+  placeFigures();
+  const checks = new WeakMap<MemoRead, Map<bigint, Checked>>();
+  let queue: bigint[] = [];
+  let wanted: bigint | undefined;
+  let working = 0;
+  const checksOf = (read: MemoRead): Map<bigint, Checked> => {
+    const found = checks.get(read) ?? new Map<bigint, Checked>();
+    checks.set(read, found);
+    return found;
+  };
   const say = (text: string): void => {
     const said = byId('memo-said');
     if (said.textContent !== text) said.textContent = text;
   };
   const draw = (asked = false): void => {
     if (!drawn) return;
-    const html = notice + bodyHtml(drawn, { selected, detail, panel, unpicked: pickRow });
+    const html = notice + bodyHtml(drawn, { selected, detail, panel, unpicked: pickRow, checks: checksOf(drawn) });
     // Writing the same skeleton again reads its status out again.
     if (html === written) return;
     const body = byId('memo-body');
@@ -91,12 +108,15 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'center' });
   };
+  const drawStrip = (read: MemoRead): void => {
+    redraw(byId('memo-strip'), stripHtml(read, { checks: checksOf(read), running: queue.length > 0 }));
+  };
   const show = (read: MemoRead, above = ''): void => {
     drawn = read;
     notice = above;
     byId('memo-status').textContent = statusText(read);
     if (!above && read.phase !== 'checking') say(saidText(read));
-    redraw(byId('memo-strip'), stripHtml(read));
+    drawStrip(read);
     field.setAttribute('aria-invalid', String(read.phase === 'invalid'));
     byId('memo-bad').innerHTML = fieldErrorHtml(read);
     if (pickRow && read.phase === 'done') {
@@ -113,30 +133,64 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (held) find(button)?.focus({ preventScroll: true });
     find('.memo-result')?.scrollIntoView({ block: 'nearest' });
   };
-  const check = async (token: bigint): Promise<void> => {
+  const answerHtml = (read: MemoRead, token: bigint, { result, at }: Checked): void => {
+    drawPanel(token, panelHtml(result, token, shown, read.network, at));
+    say(panelHeading(result));
+  };
+  // One refund check at a time: the row the visitor asked for, then the newest rows.
+  const work = async (read: MemoRead, sweep = false): Promise<void> => {
+    const mine = latest;
+    if (working === mine) return;
+    working = mine;
+    const current: HorizonIo = {
+      ...io,
+      // A RangeError is not retried by the reader, so a replaced run stops at once.
+      fetch: (url, init) => (mine === latest ? io.fetch(url, init) : Promise.reject(new RangeError('Replaced.'))),
+    };
+    const ledger = horizon(read.network, current, PACE);
+    const done = checksOf(read);
+    for (;;) {
+      const token = wanted ?? queue[0];
+      if (token === undefined) break;
+      const deposit = read.deposits.find((found) => found.token === token);
+      if (deposit && !done.has(token)) {
+        const history = historyOf(read.deposits);
+        const result = await checkSendBack(ledger, current, read.network, shown, deposit.hash, history);
+        if (mine !== latest) return;
+        const answer = { result, at: io.now() };
+        if (result.ok || result.code !== 'unread') done.set(token, answer);
+        else queue = [];
+        queue = queue.filter((next) => next !== token);
+        drawStrip(read);
+        if (panel?.token === token) answerHtml(read, token, answer);
+        else draw();
+      }
+      queue = queue.filter((next) => next !== token);
+      if (wanted === token) wanted = undefined;
+    }
+    working = 0;
+    const said = sweep ? refundSaid(read, done) : '';
+    if (said) say(said);
+  };
+  const sweep = (read: MemoRead): void => {
+    const done = checksOf(read);
+    queue = newestRows(read).flatMap(({ token }) => (done.has(token) ? [] : [token]));
+    if (queue.length === 0) return;
+    drawStrip(read);
+    void work(read, true);
+  };
+  const check = (token: bigint): void => {
     const read = drawn;
-    const deposit = read?.deposits.find((found) => found.token === token);
-    if (!read || !deposit) return;
-    if (checking === latest) {
-      say('A check is already running. Try again when it ends.');
+    if (!read?.deposits.some((found) => found.token === token)) return;
+    const cached = checksOf(read).get(token);
+    if (cached) {
+      answerHtml(read, token, cached);
       return;
     }
-    const mine = latest;
-    checking = mine;
+    wanted = token;
     drawPanel(token, CHECKING_HTML);
     say(CHECKING_TEXT);
-    const result = await checkSendBack(
-      horizon(read.network, io, PACE),
-      io,
-      read.network,
-      shown,
-      deposit.hash,
-      historyOf(read.deposits),
-    );
-    if (mine !== latest) return;
-    checking = 0;
-    drawPanel(token, panelHtml(result, token, shown, read.network, io.now()));
-    say(headingOf(result));
+    void work(read);
   };
   const open = async (account: string, again = false): Promise<void> => {
     latest += 1;
@@ -151,11 +205,14 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
       example.setAttribute('aria-pressed', String(example.dataset['memoExample'] === account));
     panel = undefined;
     written = '';
+    queue = [];
+    wanted = undefined;
     const network = networkOf(account);
     banner(network === NETWORKS.testnet);
     const earlier = finished.get(account);
     if (earlier && !again && !earlier.unreached && ![...earlier.owners.values()].includes('failed')) {
       show(earlier);
+      sweep(earlier);
       return;
     }
     const read = await readMemos(account, io, () => mine === latest, show, network);
@@ -165,7 +222,10 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
       show(earlier, rereadFailedHtml(read));
       byId('memo-status').textContent = earlierText(earlier);
       say(`${rereadReason(read)} ${earlierText(earlier)}`);
-    } else if (read.phase === 'done') finished.set(account, read);
+    } else if (read.phase === 'done') {
+      finished.set(account, read);
+      sweep(read);
+    }
   };
   host.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -184,7 +244,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
       void open(shown, true);
     }
     const token = target.closest<HTMLElement>('[data-memo-check]')?.dataset['memoCheck'];
-    if (token !== undefined) void check(BigInt(token));
+    if (token !== undefined) check(BigInt(token));
     const row = target.closest<HTMLElement>('[data-memo-row]')?.dataset['memoRow'];
     if (row !== undefined) select(row);
     if (!target.closest('[data-memo-back]')) return;
