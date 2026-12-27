@@ -29,6 +29,7 @@ export interface Skipped {
   name: string;
   invariant: string;
   why: string;
+  proof: string;
 }
 
 export interface Pinned {
@@ -252,14 +253,20 @@ function strangerRefund(treasury: string, open: Held): Call {
 }
 
 const PQ = {
-  stranger: { name: 'settle_refund_pq with a correct signature from a key that is not listed', invariant: 'T14' },
+  stranger: {
+    name: 'settle_refund_pq with a correct signature from a key that is not listed',
+    invariant: 'T14',
+    proof: 'a_removed_or_unlisted_key_settles_nothing in pq.rs',
+  },
   deposit: {
     name: 'settle_refund_pq with a genuine signature of the listed key for another, made-up deposit',
     invariant: 'T15',
+    proof: 'a_signature_for_another_deposit_amount_or_customer_is_refused in pq.rs',
   },
   treasury: {
     name: 'settle_refund_pq with a genuine signature of the listed key for a made-up deposit on another treasury',
     invariant: 'T15',
+    proof: 'a_signature_for_another_contract_is_refused in pq.rs',
   },
 };
 
@@ -291,10 +298,22 @@ export const payoutByOne = (treasury: string, approver: string): Call => ({
 });
 
 const TWO = {
-  above: { name: 'one approver settling a deposit above its limit', invariant: 'T17' },
-  voted: { name: 'the same approver voting twice on a waiting deposit', invariant: 'T17' },
-  payout: { name: 'a payout of unrecorded funds by one approver', invariant: 'T19' },
-  admin: { name: 'listing the admin as an approver', invariant: 'T2' },
+  above: {
+    name: 'one approver settling a deposit above its limit',
+    invariant: 'T17',
+    proof: 'at_the_limit_an_approver_settles_alone_and_one_unit_above_waits in two.rs',
+  },
+  voted: {
+    name: 'the same approver voting twice on a waiting deposit',
+    invariant: 'T17',
+    proof: 'the_same_approver_twice_still_waits in two.rs',
+  },
+  payout: {
+    name: 'a payout of unrecorded funds by one approver',
+    invariant: 'T19',
+    proof: 'a_payout_needs_two_and_a_changed_amount_or_address_waits in two.rs',
+  },
+  admin: { name: 'listing the admin as an approver', invariant: 'T2', proof: 'the_admin_cannot_be_listed in two.rs' },
 };
 
 function twoApproverAttacks(
@@ -384,7 +403,10 @@ export function report(results: readonly Result[], skipped: readonly Skipped[]):
     ...results.map(
       ({ name, invariant, outcome, detail }) => `${outcome.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${detail}`,
     ),
-    ...skipped.map(({ name, invariant, why }) => `${'skipped'.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${why}`),
+    ...skipped.map(
+      ({ name, invariant, why, proof }) =>
+        `${'skipped'.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${why}. Proved by the contract test ${proof} in contracts/treasury/src/test.`,
+    ),
   ];
   const count = (outcome: Outcome): number => results.filter((r) => r.outcome === outcome).length;
   return [

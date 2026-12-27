@@ -617,6 +617,37 @@ describe('where the keyboard and the screen reader are left', () => {
     expect(byId('filtered').textContent).toBe('No customers match');
   });
 
+  it('stays on Home while a search is typed, and opens Payments on Enter', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const byId = await open('#home');
+    await vi.advanceTimersByTimeAsync(100);
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { state: null, replaceState: vi.fn(), pushState });
+    const box = byId('top-search');
+    box.value = 'nobody';
+    fire(box, 'input');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(pushState).not.toHaveBeenCalled();
+    for (const [type, listen] of box.addEventListener.mock.calls as [string, (event: unknown) => void][])
+      if (type === 'keydown') listen({ key: 'Enter', preventDefault: vi.fn() });
+    expect(pushState).toHaveBeenCalled();
+  });
+
+  it('says on Customers that the search lists a payment when no customer matches', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const byId = await open('#customers');
+    await vi.advanceTimersByTimeAsync(100);
+    const said = new Fake();
+    const none = Object.assign(new Fake(), { querySelector: () => said });
+    found({ '#customers-body [data-none]': none });
+    byId('top-search').value = '2.00';
+    fire(byId('top-search'), 'input');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(said.textContent).toBe('No customers match, but the search box lists other results');
+  });
+
   it('keeps a half typed date in its field, marks an end before the start and drops a cleared one', async () => {
     const byId = await start('#payments');
     class Select extends FakeElement {}

@@ -143,7 +143,7 @@ interface SearchBox {
 
 const targetOf = ({ group, view, href, open }: Suggestion): string => [group, view, href, open].join(' ');
 
-export function mountSearch(desk: SearchBox): { refresh: () => void; close: () => void; pagesOnly: () => boolean } {
+export function mountSearch(desk: SearchBox): { refresh: () => void; close: () => void } {
   const { box, list } = desk;
   let found: readonly Suggestion[] = [];
   let asked = '';
@@ -243,6 +243,5 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       if (asked !== '') answer(asked, found[active]);
     },
     close,
-    pagesOnly: () => found.length > 0 && found.every((s) => s.group === 'Pages'),
   };
 }

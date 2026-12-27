@@ -181,6 +181,13 @@ describe('customers list', () => {
     expect(bob.indexOf('Last payments')).toBeLessThan(bob.indexOf('Addresses'));
   });
 
+  it('says how many payments it leaves out, and links to them in Payments', () => {
+    const note = 'Latest 5 of 7 payments. <a href="#payments" data-find="Bob GmbH">See all in Payments</a>';
+    const many = Array.from({ length: 7 }, () => rows).flat();
+    expect(customersHtml(config.deployments, config.customers, many)).toContain(note);
+    expect(customersHtml(config.deployments, config.customers, many.slice(0, 5))).not.toContain('data-find');
+  });
+
   it('says beside open invoices that Test mode credits are not counted, when there is a Test mode', () => {
     const invoiced = config.customers.map((c) => ({ ...c, openInvoices: [{ reference: 'INV-9', amount: 1n }] }));
     const note = 'Test mode credits are not counted here.';
@@ -327,9 +334,15 @@ describe('pay link', () => {
   });
 
   it('has no form for Enter in the amount field to submit, so the dialog and link stay', () => {
-    const html = payLinkDialog(config);
-    expect(html).not.toContain('<form');
-    expect(html).toContain('type="button" id="pay-link-close">Close</button>');
+    expect(payLinkDialog(config)).not.toContain('<form');
+  });
+
+  it('ends the dialog with one row, Close and then Copy link', () => {
+    for (const html of [link(''), link('2.5')]) {
+      const foot = html.slice(html.indexOf('<div class="dfoot">'));
+      expect(foot).toContain('type="button" id="pay-link-close">Close</button><button class="btn primary"');
+      expect(foot).toMatch(/Copy link<\/button><\/div>$/);
+    }
   });
 
   it('makes the link the pay page reads, with a copy button and a QR code', () => {

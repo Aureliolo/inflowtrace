@@ -47,7 +47,7 @@ function depositDetails(deployments: Deployments, id: bigint): { label: string; 
   }));
 }
 
-function recentHtml(rows: readonly PaymentRow[]): string {
+function recentHtml(rows: readonly PaymentRow[], find: string): string {
   if (rows.length === 0) return '';
   const lines = rows
     .slice(0, RECENT)
@@ -56,7 +56,12 @@ function recentHtml(rows: readonly PaymentRow[]): string {
         `<li><span class="muted">${dateOf(row.time)}</span>` +
         `<b class="num">${rowAmount(row)}</b>${statusBadge(row)}</li>`,
     );
-  return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>`;
+  const rest =
+    rows.length > RECENT
+      ? `<p class="hint">Latest ${String(RECENT)} of ${String(rows.length)} payments. ` +
+        `<a href="#payments" data-find="${escapeHtml(find)}">See all in Payments</a></p>`
+      : '';
+  return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>${rest}`;
 }
 
 const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: PaidInvoice) => string): string =>
@@ -117,7 +122,7 @@ export function customersHtml(
         ? '<p class="hint">Test mode credits are not counted here.</p>'
         : '') +
       invoiceList('Paid invoices', settled, paidNote) +
-      recentHtml(own) +
+      recentHtml(own, name.name ?? name.customer) +
       `<h3>Addresses</h3><dl class="kv">` +
       addresses.map((a) => detail(a.label, a.address)).join('') +
       detail(
@@ -154,7 +159,7 @@ export function payLinkDialog({ deployments, customers }: WebConfig): string {
     `<div class="fld"><span>Customer</span><div class="seg" id="pay-link-customer" role="group" aria-label="Customer">` +
     `${choices}</div></div><div id="pay-link-invoices"></div><div class="fld"><label for="pay-link-amount">Amount (USDC)</label>` +
     `<input id="pay-link-amount" inputmode="decimal" autocomplete="off"></div>` +
-    `<div id="pay-link-out" aria-live="polite"></div><div class="dfoot"><button class="btn" type="button" id="pay-link-close">Close</button></div></div></dialog>`
+    `<div id="pay-link-out" aria-live="polite"></div></div></dialog>`
   );
 }
 
@@ -178,9 +183,14 @@ export function payLinkInvoices(
   return `<div class="fld"><span>Open invoice</span><div class="seg" role="group" aria-label="Open invoice">${choices}</div></div>`;
 }
 
+const payLinkFoot = (copy: string): string =>
+  `<div class="dfoot"><button class="btn" type="button" id="pay-link-close">Close</button>${copy}</div>`;
+
 const noLink = (tone: string, reason: string): string =>
   `<p class="${tone}" id="pay-link-why">${escapeHtml(reason)}</p>` +
-  '<button class="btn primary" type="button" aria-disabled="true" aria-describedby="pay-link-why">Copy link</button>';
+  payLinkFoot(
+    '<button class="btn primary" type="button" aria-disabled="true" aria-describedby="pay-link-why">Copy link</button>',
+  );
 
 export function payLinkHtml(
   config: WebConfig,
@@ -201,8 +211,8 @@ export function payLinkHtml(
   const url = new URL(`pay.html?${query.toString()}`, base).href;
   return (
     `<p class="mono">${escapeHtml(url)}</p>` +
-    `<button class="btn primary" type="button" data-copy="${escapeHtml(url)}">Copy link</button>` +
-    `<details class="dt"><summary>${icon('chev')}Show QR code</summary>${qrHtml(url, 'QR code for the pay link')}</details>`
+    `<details class="dt"><summary>${icon('chev')}Show QR code</summary>${qrHtml(url, 'QR code for the pay link')}</details>` +
+    payLinkFoot(`<button class="btn primary" type="button" data-copy="${escapeHtml(url)}">Copy link</button>`)
   );
 }
 
@@ -229,8 +239,8 @@ export function mountPayLink(config: WebConfig, rows: () => readonly PaymentRow[
     show();
     byId('pay-link-invoices').querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   });
-  byId('pay-link-close').addEventListener('click', () => {
-    dialog.close();
+  byId('pay-link-out').addEventListener('click', ({ target }) => {
+    if (target instanceof Element && target.closest('#pay-link-close')) dialog.close();
   });
   byId('pay-link-customer').addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLElement) || target.dataset['customer'] === undefined) return;

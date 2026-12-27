@@ -88,7 +88,7 @@ describe('comparison window', () => {
     expect(flow.total).toBe(15_000_000n);
     expect(flow.previous).toBe(189_000_000n);
     expect(flow.change).toBe(-92);
-    expect(homeHtml({ rows, transit: undefined, now: NOW, period: '3d' })).toContain(', down 92%<span');
+    expect(homeHtml({ rows, transit: undefined, now: NOW, period: '3d' })).toContain(', amount down 92%<span');
   });
 
   it.each([
@@ -117,7 +117,7 @@ describe('inflow panel', () => {
 
   it('gives one figure with its change, and the previous total as a number', () => {
     const html = show([paid(NOW - 100, 15_000_000n), paid(NOW - 100 - 7 * DAY, 10_000_000n)]);
-    expect(html).toContain('<div class="kpi-c">1 arrival, up 50%<span class="sr"> against the previous 7 days');
+    expect(html).toContain('<div class="kpi-c">1 arrival, amount up 50%<span class="sr"> against the previous 7 days');
     expect(html).toContain(
       '<div class="kpi-h">Previous 7 days, to this time</div><b><span title="1.00">1.00</span> USDC</b>',
     );
@@ -163,7 +163,7 @@ describe('saved data window', () => {
     const rows = rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]);
     const later = NOW + 3 * DAY;
     expect(homeHtml({ rows, transit: undefined, now: later, period: '3d', offline: true, saved: NOW })).toContain(
-      '1 arrival, 14 to 16 Dec, up 200%<span',
+      '1 arrival, 14 to 16 Dec, amount up 200%<span',
     );
     expect(homeHtml({ rows, transit: undefined, now: later, period: '3d' })).toContain('None in the last 3 days.');
   });
@@ -555,7 +555,7 @@ describe('home page', () => {
     const offline = (period: 'today' | '3d') =>
       homeHtml({ rows, transit: undefined, now: NOW, period, offline: true, saved: NOW - DAY });
     expect(offline('3d')).toContain('1 arrival, 13 to 15 Dec,');
-    expect(offline('3d')).toContain(', up 200%<span');
+    expect(offline('3d')).toContain(', amount up 200%<span');
     expect(offline('today')).toContain('1 arrival on 15 Dec');
     expect(offline('today')).toContain('Day before until');
   });
@@ -661,7 +661,7 @@ describe('the Test mode example', () => {
     expect(html).toContain('Sent from a known account</li>');
     expect(html).toContain('data-example>Review in Test mode</button>');
     expect(html.match(/btn primary/g)).toHaveLength(1);
-    expect(html).toContain('href="pay.html?id=43&amp;amount=2">Open pay page</a>');
+    expect(html).toContain('href="pay.html?id=43&amp;amount=2">Try a 2 USDC top-up</a>');
     expect(html).toContain('data-go="memos">Missing memos on mainnet</a>');
     expect(html).toContain('It is not part of the treasury balance.');
   });
@@ -686,7 +686,7 @@ describe('the Test mode example', () => {
     const failed = exampleHtml({ state: 'failed' });
     expect(failed).toContain('Could not read Test mode just now.');
     expect(failed).toContain('data-go="sandbox">Review in Test mode</button>');
-    expect(failed).toContain('Open pay page');
+    expect(failed).toContain('Try a 2 USDC top-up');
   });
 
   it('sits beside the balance on Home and in the loading page', () => {
