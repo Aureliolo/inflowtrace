@@ -1,12 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mountRefundOffer } from './refund-offer.ts';
-import { FakeElement as BaseElement, elementsById } from './testing.ts';
+import { ListeningElement, elementsById } from './testing.ts';
 
-class FakeElement extends BaseElement {
-  readonly listeners = new Map<string, (event: unknown) => void>();
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.set(type, listener);
-  }
+class FakeElement extends ListeningElement {
   closest(): this {
     return this;
   }

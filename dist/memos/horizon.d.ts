@@ -97,6 +97,27 @@ export interface AccountRecord {
         is_authorized?: boolean;
     }[];
 }
+export interface Offer {
+    id: string;
+    asset: string;
+    amount: string;
+    last_modified_time: string;
+}
+export interface Done {
+    paging_token: string;
+    type: string;
+    transaction_successful: boolean;
+    created_at: string;
+    transaction_hash: string;
+    source_account: string;
+    balance_id?: string;
+    asset?: string;
+    amount?: string;
+    transaction?: {
+        memo_type: string;
+        memo?: string;
+    };
+}
 export declare const PAYMENT_TYPES: Set<string>;
 export declare function assetOf(op: Asset, network: Network): Payment['asset'] | undefined;
 export declare function memoOf({ transaction: { memo_type: type, memo } }: Operation): string | null;
@@ -116,6 +137,9 @@ export declare function horizon(network: Network, io: HorizonIo, { paceMs, waits
     account: (id: string) => Promise<AccountRecord | undefined>;
     recent: (id: string) => Promise<Operation[] | undefined>;
     paymentsIn: (hash: string) => Promise<Operation[] | undefined>;
+    openOffers: (claimant: string, sponsor: string) => Promise<Offer[]>;
+    operations: (id: string) => Promise<Done[]>;
+    balanceOperations: (id: string) => Promise<Done[]>;
 };
 export declare function netLedger(network: Network, { fetch: fetchFn, sleep }?: NetIo): {
     io: HorizonIo;
@@ -126,6 +150,9 @@ export declare function netLedger(network: Network, { fetch: fetchFn, sleep }?: 
         account: (id: string) => Promise<AccountRecord | undefined>;
         recent: (id: string) => Promise<Operation[] | undefined>;
         paymentsIn: (hash: string) => Promise<Operation[] | undefined>;
+        openOffers: (claimant: string, sponsor: string) => Promise<Offer[]>;
+        operations: (id: string) => Promise<Done[]>;
+        balanceOperations: (id: string) => Promise<Done[]>;
     };
 };
 export declare function listingOf(fetch: GetFetch, directory: string, id: string): Promise<Listing | undefined>;

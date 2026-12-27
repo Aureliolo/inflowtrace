@@ -203,7 +203,32 @@ export function horizon(network, io, { paceMs = PACE_MS, waitsMs = WAITS_MS } = 
     const account = async (id) => (await get(`/accounts/${id}`));
     const recent = (id) => records(`/accounts/${id}/payments?order=desc&limit=${String(PAGE)}&join=transactions`);
     const paymentsIn = (hash) => records(`/transactions/${hash}/payments?limit=${String(PAGE)}&join=transactions`);
-    return { historyStart, cursorAt, deposits, account, recent, paymentsIn };
+    async function openOffers(claimant, sponsor) {
+        const body = (await get(`/claimable_balances?claimant=${claimant}&sponsor=${sponsor}&order=desc&limit=${String(PAGE)}`));
+        const offers = body?._embedded.records;
+        if (!offers?.every((offer) => typeof offer.last_modified_time === 'string'))
+            throw new Error('Horizon gave no list of open offers.');
+        return offers;
+    }
+    async function done(path) {
+        const body = (await get(path));
+        if (body === undefined)
+            throw new Error('Horizon gave no list of operations.');
+        return body._embedded.records;
+    }
+    const operations = (id) => done(`/accounts/${id}/operations?order=desc&limit=${String(PAGE)}`);
+    const balanceOperations = (id) => done(`/claimable_balances/${id}/operations?order=asc&limit=${String(PAGE)}&join=transactions`);
+    return {
+        historyStart,
+        cursorAt,
+        deposits,
+        account,
+        recent,
+        paymentsIn,
+        openOffers,
+        operations,
+        balanceOperations,
+    };
 }
 export function netLedger(network, { fetch: fetchFn = netFetch, sleep } = {}) {
     const io = {

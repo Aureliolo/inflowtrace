@@ -132,3 +132,10 @@ export function fakeStorage(data = new Map<string, string>()) {
     removeItem: (key: string): void => void data.delete(key),
   };
 }
+
+export class ListeningElement extends FakeElement {
+  readonly listeners = new Map<string, (event: unknown) => void>();
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.set(type, listener);
+  }
+}

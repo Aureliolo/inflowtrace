@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { mountMemos } from './memos.ts';
 import { DEMO_ACCOUNT, EXAMPLES } from './memos-model.ts';
-import { FakeElement as BaseElement, elementsById } from './testing.ts';
+import { ListeningElement, elementsById } from './testing.ts';
 import { fakeWorld, HASH, record, SENDER as DEPOSITOR, address, type Sent } from '../memos/send-back.fake.ts';
 
 const SENDER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
 
-class FakeElement extends BaseElement {
+class FakeElement extends ListeningElement {
   focused = '';
   tagName = 'BUTTON';
   parentElement = null;
@@ -57,10 +57,6 @@ class FakeElement extends BaseElement {
     this.holds(selector, new FakeElement()).focus = () => {
       this.focused = selector;
     };
-  }
-  readonly listeners = new Map<string, (event: unknown) => void>();
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.set(type, listener);
   }
   closest(selector: string): FakeElement | null {
     const parts: Partial<Record<string, string>> = {
