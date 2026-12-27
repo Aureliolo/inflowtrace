@@ -1,4 +1,12 @@
-import { createPublicClient, createWalletClient, custom, type Address, type EIP1193Provider, type Hex } from 'viem';
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  type Address,
+  type EIP1193Provider,
+  type Hex,
+  type Transport,
+} from 'viem';
 import { claimCode, claimFields, claimMessage, isCustomerId } from '../claim/claim.ts';
 import { CHAINS, STELLAR_DOMAIN, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
@@ -13,10 +21,10 @@ import { parseCctpMessage, readRoute } from '../scan/message.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
-import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
+import { findPayment, findSweep, firstNode, paysDepositAddress, type OpenSource } from './deposit-address.ts';
 import { irisLookup, pacedFetch, withBurn } from './iris.ts';
 import { isStellarHash } from './shared.ts';
-import { sourceTransport } from './transit.ts';
+import { sourceTransport, sourceTransports } from './transit.ts';
 import { connect } from './wallet.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 
@@ -475,10 +483,18 @@ function unmatchedState({ complete, arrivedTx, unbooked }: Transfer, read: boole
 const sourceClient = (chain: ChainName) =>
   createPublicClient({ chain: CHAINS[chain].viemChain, transport: sourceTransport(chain) });
 
-export async function sourceTime(chain: ChainName, tx: string): Promise<number> {
-  const client = sourceClient(chain);
-  const { blockNumber } = await client.getTransactionReceipt({ hash: tx as Hex });
-  return Number((await client.getBlock({ blockNumber })).timestamp);
+export async function sourceTime(
+  chain: ChainName,
+  tx: string,
+  transports: readonly Transport[] = sourceTransports(chain),
+): Promise<number> {
+  const time = await firstNode(transports, async (transport) => {
+    const client = createPublicClient({ chain: CHAINS[chain].viemChain, transport });
+    const { blockNumber } = await client.getTransactionReceipt({ hash: tx as Hex });
+    return Number((await client.getBlock({ blockNumber })).timestamp);
+  });
+  if (time === undefined) throw new Error('No node to ask.');
+  return time;
 }
 
 export const codeOf: ReadCode = (chain, address) => sourceClient(chain).getCode({ address });
