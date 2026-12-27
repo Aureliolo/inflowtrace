@@ -112,6 +112,13 @@ export interface AccountRecord {
   }[];
 }
 
+export interface Offer {
+  id: string;
+  asset: string;
+  amount: string;
+  last_modified_time: string;
+}
+
 const PAGE = 200;
 const PACE_MS = 1000;
 const WAITS_MS = [5000, 15_000, 60_000];
@@ -306,7 +313,17 @@ export function horizon(
   const paymentsIn = (hash: string): Promise<Operation[] | undefined> =>
     records(`/transactions/${hash}/payments?limit=${String(PAGE)}&join=transactions`);
 
-  return { historyStart, cursorAt, deposits, account, recent, paymentsIn };
+  async function openOffers(claimant: string, sponsor: string): Promise<Offer[]> {
+    const body = (await get(
+      `/claimable_balances?claimant=${claimant}&sponsor=${sponsor}&order=desc&limit=${String(PAGE)}`,
+    )) as { _embedded: { records: Offer[] } } | undefined;
+    const offers = body?._embedded.records;
+    if (!offers?.every((offer) => typeof offer.last_modified_time === 'string'))
+      throw new Error('Horizon gave no list of open offers.');
+    return offers;
+  }
+
+  return { historyStart, cursorAt, deposits, account, recent, paymentsIn, openOffers };
 }
 
 export function netLedger(network: Network, { fetch: fetchFn = netFetch, sleep }: NetIo = {}) {

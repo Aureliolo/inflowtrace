@@ -30,6 +30,7 @@ const MANY_ADDRESSES = 20;
 type Refusal =
   | 'not-found'
   | 'already'
+  | 'offered'
   | 'several'
   | 'muxed'
   | 'closed'
@@ -61,6 +62,9 @@ export type SendBack =
       readonly ask: boolean;
       readonly deposit?: Payment;
     };
+
+const assetId = (asset: Payment['asset'], network: Network): string =>
+  asset === 'XLM' ? 'native' : `USDC:${network.usdcIssuer}`;
 
 const utc = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
@@ -223,6 +227,16 @@ export async function checkSendBack(
         `tx/${sent.hash}`,
       );
     }
+    const [offer] = (await ledger.openOffers(deposit.sender, account)).filter(
+      (o) => o.asset === assetId(deposit.asset, network) && o.last_modified_time >= deposit.time,
+    );
+    if (offer)
+      return refuse(
+        'offered',
+        `An offer of ${formatUsdc(parseUnits(offer.amount, STELLAR_DECIMALS))} ${deposit.asset} to the sender, ` +
+          `made on ${utc(offer.last_modified_time)}, is open and not accepted yet. It is balance ${offer.id}.`,
+        `claimable-balance/${offer.id}`,
+      );
     if (found.length > 1)
       return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
     const malicious = listing?.tags?.some((tag) => tag === 'malicious' || tag === 'unsafe') === true;
@@ -352,7 +366,7 @@ export function passLines(
       ? 'StellarExpert does not list it.'
       : 'StellarExpert lists mainnet accounts only, so it was not asked.',
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset} and no account has paid it the same amount or up to 1 ${deposit.asset} less, apart from any payment whose return memo names another transaction.`,
-    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
+    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check sees an open offer from this account in the same asset. It does not see offers already accepted or from other accounts, or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
   ];
 }
 

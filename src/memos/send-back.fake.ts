@@ -27,8 +27,26 @@ export const record = (balances: AccountRecord['balances'] = [], data: Record<st
   balances,
 });
 
+export interface Open {
+  amount?: string;
+  asset?: 'USDC';
+  day?: number;
+  from?: string;
+  to?: string;
+}
+
+export const BALANCE = '0'.repeat(8) + 'cd'.repeat(32);
+
+const balance = ({ amount = '5.0000000', asset, day = 21 }: Open) => ({
+  id: BALANCE,
+  asset: asset === undefined ? 'native' : `USDC:${NETWORKS.public.usdcIssuer}`,
+  amount,
+  last_modified_time: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`,
+});
+
 export interface World {
   sent: Sent[];
+  offers: Open[];
   accounts: Partial<Record<string, AccountRecord>>;
   directory: { status: number; body: object | null };
   pooledListing?: { status: number; body: object };
@@ -79,6 +97,7 @@ export function paymentsPage<T extends Pick<Operation, 'from' | 'to' | 'paging_t
 export function fakeWorld(changes: Partial<World> = {}) {
   const world: World = {
     sent: [DEPOSIT],
+    offers: [],
     accounts: { [POOL]: record(), [SENDER]: record() },
     directory: { status: 404, body: {} },
     failing: undefined,
@@ -98,6 +117,12 @@ export function fakeWorld(changes: Partial<World> = {}) {
       return answer(listed.body, listed.status);
     }
     const [, root, id = '', part] = pathname.split('/');
+    if (root === 'claimable_balances') {
+      const open = world.offers.filter(
+        ({ from = POOL, to = SENDER }) => from === searchParams.get('sponsor') && to === searchParams.get('claimant'),
+      );
+      return answer({ _embedded: { records: open.map(balance) } });
+    }
     const ops = world.sent.map(operation);
     if (root === 'transactions') return found(ops.filter((op) => op.transaction_hash === id));
     if (part === undefined) {

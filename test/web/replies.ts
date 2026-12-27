@@ -132,7 +132,7 @@ export const cannedRoute = (problems: string[]) => {
       const url = new URL(request.url());
       const [, root, , part] = url.pathname.split('/');
       if (root === 'accounts' && part === undefined) return json({ sequence: '1', data: {}, balances: [] });
-      const records = horizonRecords(url);
+      const records = url.pathname === '/claimable_balances' ? [] : horizonRecords(url);
       return json({ _embedded: { records: root === 'transactions' ? records.slice(0, 1) : records } });
     }
     if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
