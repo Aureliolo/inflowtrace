@@ -293,7 +293,9 @@ export const noMatch = (words: string, query: string): string =>
   emptyCard(
     'search',
     words,
-    query.trim() === '' ? '' : '<button class="btn" type="button" data-clear-search>Clear search</button>',
+    query.trim() === ''
+      ? '<span>Clear a filter above to see more.</span>'
+      : '<button class="btn" type="button" data-clear-search>Clear search</button>',
   );
 
 export function openView(

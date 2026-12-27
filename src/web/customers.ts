@@ -3,7 +3,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { escapeHtml } from '../desk/html.ts';
 import type { PaidInvoice } from '../recovery/analyse.ts';
-import { formatUsdc, joinList } from '../recovery/format.ts';
+import { exactIfRounded, formatRounded, formatUsdc, joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
@@ -64,6 +64,9 @@ function recentHtml(rows: readonly PaymentRow[], find: string): string {
   return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>${rest}`;
 }
 
+const billedText = (units: bigint): string =>
+  exactIfRounded(units, formatRounded(units)) === undefined ? usdc(units) : `${exactText(units)} USDC`;
+
 const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: PaidInvoice) => string): string =>
   items.length === 0
     ? ''
@@ -71,7 +74,7 @@ const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: 
       items
         .map(
           (item) =>
-            `<li>${escapeHtml(item.invoice.reference)}<b class="num">${usdc(item.invoice.amount)}</b>${note(item)}</li>`,
+            `<li>${escapeHtml(item.invoice.reference)}<b class="num">${billedText(item.invoice.amount)}</b>${note(item)}</li>`,
         )
         .join('') +
       `</ul>`;
@@ -110,7 +113,7 @@ export function customersHtml(
       `${icon('chev')}${customerCell(name)}</button></td><td class="hide-sm mono">${shortId(stellar)}</td><td class="num">` +
       (paid.length === 0 ? '<span class="muted">No payments yet</span>' : `<b>${usdc(total)}</b>`) +
       `</td><td class="hide-sm num">${String(paid.length)}</td><td class="hide-sm num">` +
-      (invoices.length === 0 ? 'None' : usdc(owed)) +
+      (invoices.length === 0 ? 'None' : billedText(owed)) +
       `</td><td class="hide-sm muted">${last > 0 ? dateOf(last) : 'None'}</td></tr><tr class="ex" id="${id}" hidden>` +
       `<td colspan="6">${payLinkButton(String(c.id))}` +
       invoiceList(

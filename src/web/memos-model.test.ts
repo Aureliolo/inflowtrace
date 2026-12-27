@@ -118,7 +118,7 @@ describe('the missing memos page', () => {
       `No memo on ${shortId(DESK)}, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.`,
     );
     expect(text(strip)).toContain(
-      'Owner check 1 likely, 1 possible 2 more: ask before refunding. 1 shared sender, 1 unknown.',
+      'Owner check 1 likely, 1 possible 2 more: ask before refunding. 1 from a shared sender, 1 from an unknown sender.',
     );
     expect(text(strip)).not.toContain('Not safe to refund');
     expect(panes(last)).toContain(`${icon('user')}Unknown sender`);
@@ -133,7 +133,8 @@ describe('the missing memos page', () => {
     expect(shown).toContain('No earlier deposit with a memo from this sender was seen.');
     expect(shown).toContain('What to do Ask the sender.');
     expect(text(strip)).toContain(
-      'Tested on 10,148 deposits 657 of 665 likely owners right Possible owners 422 of 518. How we tested',
+      'Tested on 10,148 deposits 657 of 665 likely owners right Possible owners 422 of 518. ' +
+        'One rule was added after seeing these results. Without it, possible owners were 422 of 570. How we tested',
     );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
@@ -220,6 +221,10 @@ describe('the missing memos page', () => {
     const { body } = await read([...past(ALICE, ['a', 'a', 'a', 'a']), { memo: 'a' }, { memo: 'z', from: BOB }]);
     expect(text(body)).toContain('We hid the memo of 2 deposits from the last 3 days');
     expect(text(body)).toContain('Likely owner 1 0');
+    expect(text(body)).toContain(
+      "We hid the memo of this account's deposits that have one, last 3 days, and checked our guess: Likely owner 1 right, 0 wrong.",
+    );
+    expect(text(body)).not.toContain('Possible owner 0 right');
     expect(text(body)).toContain('We named nobody for the other 1.');
   });
 
@@ -458,7 +463,7 @@ describe('the missing memos page', () => {
     const { last, body, strip } = await read([{ from: BOB }]);
     expect(body).toContain('data-memo-row="case" aria-current="true"');
     expect(body).toContain('<section class="det" aria-label="One wrong digit">');
-    expect(body).toContain('20.14 USDC, memo 3992454321, one digit too many. Possible owner 399245431.');
+    expect(body).toContain('20.14 USDC, memo 3992454321, one wrong digit. Possible owner 399245431.');
     expect(text(strip)).toContain('last 7 days 1 Of 1 deposit.');
     const picked = bodyHtml(last, { selected: last.deposits[0]?.token, detail: true });
     expect(picked).toContain('aria-label="One wrong digit" hidden');
@@ -475,7 +480,7 @@ describe('the missing memos page', () => {
 
   it('counts a likely or possible owner and says how many more need asking', async () => {
     const { strip } = await read([...past(ALICE, ['a']), {}, { from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner check 1 possible 2 more: ask before refunding. 2 unknown.');
+    expect(text(strip)).toContain('Owner check 1 possible 2 more: ask before refunding. 2 from unknown senders.');
   });
 
   it('raises an alert for an error and not for a note', async () => {
@@ -491,7 +496,7 @@ describe('the missing memos page', () => {
     for (const part of [
       'One wrong digit, 13 December 2026',
       '0.30 USDC, memo 399245431',
-      '20.14 USDC, memo 3992454321, one digit too many',
+      '20.14 USDC, memo 3992454321, one wrong digit',
       '19.14 USDC came back, 1 USDC less',
       'names 399245431 as the possible owner',
       'docs/reference.md#memos-that-do-not-fit"',
