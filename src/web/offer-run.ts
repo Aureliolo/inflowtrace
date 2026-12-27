@@ -18,7 +18,6 @@ export interface TrialIo {
 
 export type Step = 'setUp' | 'offer' | 'accept' | 'takeBack';
 
-/** An unreached result with a hash may still have gone through. */
 export type LedgerResult =
   | { readonly outcome: 'ok'; readonly hash: string }
   | { readonly outcome: 'refused'; readonly hash: string; readonly code: string }
