@@ -148,6 +148,21 @@ describe('the missing memos page', () => {
     expect(strip).not.toContain('0 named');
   });
 
+  it('shows no zero count before the read ends', () => {
+    const deposit = { token: 1n, time: '2026-12-23T10:00:00Z', sender: ALICE, amount: 10_000_000n, hash: 'h' };
+    const strip = stripHtml({
+      network: NETWORKS.public,
+      phase: 'reading',
+      now: Date.UTC(2026, 11, 24),
+      deposits: [{ ...deposit, asset: 'XLM', memo: '7' }],
+      owners: new Map(),
+      capped: false,
+    });
+    expect(strip).toContain('class="skel"');
+    expect(strip).not.toContain('0 <small>named');
+    expect(strip).not.toContain('<div class="kpi-v">0</div>');
+  });
+
   it('counts unknown senders when there is nothing else to show', async () => {
     const { strip } = await read([{ from: BOB }, { from: CAROL }]);
     expect(text(strip)).toContain('Owner check 2 from unknown senders');
