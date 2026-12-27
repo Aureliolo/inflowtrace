@@ -205,7 +205,7 @@ function inflowPanel(
   const change =
     flow.change === undefined
       ? ''
-      : `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%<span class="sr"> ${against}</span>`;
+      : `, amount ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%<span class="sr"> ${against}</span>`;
   const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
   const height = (v: bigint): string => `${String((Number(v) / UNIT / peak) * 100)}%`;
   const bar = (v: bigint, i: number): string => {
@@ -422,7 +422,7 @@ export function exampleHtml(example: Example): string {
     example.state === 'waiting' ? `<span class="badge warn">${icon('flask')}Waiting in Test mode</span>` : '';
   return (
     `${open}<div class="ph"><h2>${title}</h2>${badge}</div>${body}<div class="go">${primary}` +
-    `<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>` +
+    `<a class="btn" href="pay.html?id=43&amp;amount=2">Try a 2 USDC top-up</a>` +
     `<a href="#memos" data-go="memos">Missing memos on mainnet</a></div>` +
     (example.state === 'waiting' || example.state === 'settled'
       ? '<p class="muted sm">A test deposit. It is not part of the treasury balance.</p>'

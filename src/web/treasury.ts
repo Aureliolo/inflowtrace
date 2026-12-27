@@ -32,10 +32,11 @@ const contractRow = (
   const amount = read === undefined || read.balance === sole ? '' : `${amountHtml(read.balance)} USDC `;
   const note =
     i === 0 ? '' : '<div class="kpi-c">The older treasury keeps its balance. New payments go to the current one.</div>';
+  const address = i === 0 ? `<div class="addr">${copyHtml(treasury, 'treasury contract ID')}</div>` : '';
   return (
     `<dt>${i === 0 ? 'Current' : 'Previous'} contract</dt><dd>${amount}` +
     `<a class="ext" href="${STELLAR_CONTRACT_EXPLORER}${treasury}" target="_blank" rel="noreferrer noopener">` +
-    `${icon('ext')}Explorer</a>${note}</dd>`
+    `${icon('ext')}Explorer</a>${address}${note}</dd>`
   );
 };
 
@@ -84,10 +85,9 @@ export function treasuryList(
   chain?: readonly ChainBalance[],
   booked: readonly string[] = [],
 ): string {
-  const { treasury: deployedTreasury, receiver, usdc: token, deployedAt } = deployments;
+  const { receiver, usdc: token, deployedAt } = deployments;
   const { balance } = totals(rows);
   const ids: readonly (readonly [label: string, value: string])[] = [
-    ['Treasury contract', deployedTreasury.id],
     ['Receiver contract', receiver.id],
     ['USDC token', token],
   ];
