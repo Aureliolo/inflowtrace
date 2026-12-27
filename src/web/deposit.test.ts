@@ -4,6 +4,7 @@ import {
   encodeEventTopics,
   erc20Abi,
   zeroAddress,
+  custom,
   type EIP1193Provider,
   type Hex,
   type Log,
@@ -26,6 +27,7 @@ import {
   signClaim,
   targetsOf,
   readLate,
+  sourceTime,
   type Reads,
 } from './deposit-model.ts';
 import { MESSAGE_RECEIVED } from './deposit-address.ts';
@@ -929,5 +931,27 @@ describe('whether a paying address is a contract', () => {
   ] as const)('reads code %s as %s', async (code, contract) => {
     const read = () => Promise.resolve(code as `0x${string}` | undefined);
     expect(await holdsCode('base-sepolia', `0x${'35'.repeat(20)}`, read)).toBe(contract);
+  });
+});
+
+describe('sourceTime', () => {
+  const node = (receipt: unknown) =>
+    custom(
+      {
+        request: ({ method }: { method: string }) =>
+          Promise.resolve(method === 'eth_getTransactionReceipt' ? receipt : { timestamp: '0x6b3e2f0a' }),
+      },
+      { retryCount: 0 },
+    );
+  const receipt = { blockNumber: '0x64', logs: [], status: '0x1', type: '0x2' };
+
+  it('asks the next node when one has pruned the receipt', async () => {
+    await expect(sourceTime('ethereum-sepolia', EXAMPLE_TX, [node(null), node(receipt)])).resolves.toBe(0x6b3e2f0a);
+  });
+
+  it('rejects when no node has the receipt', async () => {
+    await expect(sourceTime('ethereum-sepolia', EXAMPLE_TX, [node(null), node(null)])).rejects.toThrow(
+      'could not be found',
+    );
   });
 });

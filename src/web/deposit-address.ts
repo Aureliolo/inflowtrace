@@ -66,16 +66,15 @@ async function openOn(chain: ChainName, tx: Hex, transport: Transport): Promise<
 }
 
 // A pruned node answers null for an old receipt, which viem's fallback transport does not retry.
-export async function openSource(
-  chain: ChainName,
-  tx: Hex,
-  transports: readonly Transport[] = sourceTransports(chain),
-): Promise<SourceTx | undefined> {
+export async function firstNode<T>(
+  transports: readonly Transport[],
+  read: (transport: Transport) => Promise<T | undefined>,
+): Promise<T | undefined> {
   let failure: Error | undefined;
   for (const transport of transports) {
     try {
-      const found = await openOn(chain, tx, transport);
-      if (found) return found;
+      const found = await read(transport);
+      if (found !== undefined) return found;
     } catch (error) {
       failure = error as Error;
     }
@@ -83,6 +82,12 @@ export async function openSource(
   if (failure) throw failure;
   return undefined;
 }
+
+export const openSource = (
+  chain: ChainName,
+  tx: Hex,
+  transports: readonly Transport[] = sourceTransports(chain),
+): Promise<SourceTx | undefined> => firstNode(transports, (transport) => openOn(chain, tx, transport));
 
 function depositAddresses({ deployments, customers }: WebConfig, chain: ChainName): Address[] {
   const { history = [], sandbox, ...current } = deployments;
