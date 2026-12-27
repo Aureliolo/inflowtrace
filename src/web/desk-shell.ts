@@ -40,7 +40,7 @@ ${THEME_SWITCH}
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
     `aria-label="Menu">${icon('menu')}</button>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
-    `${icon('search')}</button>
+    `${icon('search')}${icon('x')}</button>
 <a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
 <label class="search"><span class="sr">Search customers, invoices, transactions</span>${icon('search')}` +
     `<input id="top-search" type="search" placeholder="Search customers, invoices, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +

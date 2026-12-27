@@ -51,6 +51,7 @@ export function mountDeskSearch(host: DeskSearchHost) {
   const setSearching = (open: boolean): void => {
     topBar?.classList.toggle('searching', open);
     byId('search-open').setAttribute('aria-expanded', String(open));
+    byId('search-open').setAttribute('aria-label', open ? 'Close search' : 'Search');
     if (open) searchBox.focus();
   };
   let applied = '';
@@ -122,8 +123,13 @@ export function mountDeskSearch(host: DeskSearchHost) {
     if (searchBox.value !== applied) refilter();
   }, SEARCH_MS);
   searchBox.addEventListener('input', typed);
+  byId('search-open').addEventListener('mousedown', (event) => {
+    event.preventDefault();
+  });
   byId('search-open').addEventListener('click', () => {
-    setSearching(!(topBar?.classList.contains('searching') ?? false));
+    const open = !(topBar?.classList.contains('searching') ?? false);
+    if (!open) searchBox.blur();
+    setSearching(open);
   });
   document.addEventListener('click', (event) => {
     const { target } = event;

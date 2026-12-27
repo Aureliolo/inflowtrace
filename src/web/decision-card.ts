@@ -305,7 +305,7 @@ function progressStatus({ progress, stayed }: DecisionView): Status {
   return line('sr', 'check', `${what}${after}.`);
 }
 
-function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
+function walletStatus(wallet: NonNullable<DecisionView['wallet']>, asked = false): Status {
   if (wallet.kind === 'wrong-key')
     return line(
       'warn',
@@ -318,9 +318,10 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
       'lock',
       `${escapeHtml(shortId(wallet.address))} cannot approve here. Switch wallet or ${testMode('try it in Test mode')}.`,
     );
-  return wallet.missing
-    ? line('warn', 'lock', `No wallet found. ${testMode('Try it in Test mode', 'btn primary')}`)
-    : line('', 'lock', `Only a listed wallet can approve here. ${testMode('Try it in Test mode')}`);
+  if (!wallet.missing)
+    return line('', 'lock', `Only a listed wallet can approve here. ${testMode('Try it in Test mode')}`);
+  const words = asked ? 'No wallet found. Install one, then press again.' : 'No wallet found.';
+  return { tone: '', html: `${icon('lock')}<span>${words}</span> ${testMode('Try it in Test mode', 'btn')}` };
 }
 
 export const usesPostQuantum = (view: DecisionView, switched = false): boolean =>
@@ -377,6 +378,7 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
     const customer = escapeHtml(nameOf(view, creditId(picked) ?? ''));
     return line('bad', 'x', refusalText(nounOf(picked), refusal.code, customer));
   }
+  if (ui.asked && view.wallet?.kind === 'none' && view.wallet.missing) return walletStatus(view.wallet, true);
   if (view.saved) return line('', 'info', 'Showing saved data. Approving needs a live connection.');
   if (view.unread)
     return line(
@@ -679,16 +681,11 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
       : `<button type="button" class="btn main-act" data-f="main" data-copy="${escapeHtml(view.link)}" data-link>` +
           `${icon('copy')}Copy link for the second approver</button>`;
   if (view.wallet?.kind === 'none') {
-    const look = view.wallet.missing ? 'btn main-act' : 'btn primary main-act';
-    const attrs = `type="button" class="${look}" data-f="main"`;
+    const attrs = 'type="button" class="btn primary main-act" data-f="main"';
     if (view.wallet.looking)
       return `<button ${attrs} aria-disabled="true" data-wallet-wait>${spinIcon}Looking for a wallet</button>`;
     const get = view.wallet.missing ? installWallet() : '';
-    const none =
-      view.wallet.missing && ui.asked
-        ? '<p class="dc-none" role="alert">No wallet found. Install one, then press again.</p>'
-        : '';
-    return `${none}${get}<button ${attrs} data-a="connect">Connect to approve</button>`;
+    return `${get}<button ${attrs} data-a="connect">Connect to approve</button>`;
   }
   let busy = view.approval === 'signing' ? 'Waiting for wallet' : '';
   if (ui.check === 'running' && view.approval === undefined) busy = 'Checking';
