@@ -207,7 +207,21 @@ it.each([
   ['draws the choice radios from the palette', "input[type='radio'] {\n  appearance: none;"],
   ['greys the pay link button until there is a link', ":is(.dc, .plink) .btn[aria-disabled='true'],"],
   ['puts the copy buttons of a customer in one column', '.cust .addr {\n  grid-template-columns: minmax(0, 1fr) auto;'],
-  ['shows one Create pay link while a customer is open', '.titlerow [data-paylink] {\n  display: none;'],
+  [
+    'puts the badge of the Home example beside its owner',
+    '.case .who {\n  display: flex;\n  justify-content: flex-start;',
+  ],
+  ['parts the test deposit note from the Home buttons', '.case .go + p {\n  margin-top: var(--s2);'],
+  ['starts the mainnet link with the buttons on a phone', '.case .go > a:not(.btn) {\n    margin-left: 0;'],
+  ['levels the Explorer icon with its word', '.tre .ext .ic {\n  align-self: center;'],
+  ['levels a treasury copy button with its address', '.tre .addr {\n  align-items: center;'],
+  ['ends the two treasury tables together', '.tre > section {\n  align-self: stretch;'],
+  ['keeps Accepts beside the network', '120px max-content 120px minmax(0, 1fr);'],
+  ['gives the treasury one left edge on a phone', '.tre .det,\n  .tre h2,\n  .tre th,'],
 ])('%s', (_name, rule) => {
   expect(read('./styles.css')).toContain(rule);
+});
+
+it('keeps the header pay link button in place when a customer is open', () => {
+  expect(read('./styles.css')).not.toContain('.titlerow [data-paylink]');
 });

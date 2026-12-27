@@ -2515,10 +2515,6 @@ tr:has(.xb) {
   align-items: center;
 }
 
-[data-view='customers']:has(tr:not([hidden]) > td > .xb[aria-expanded='true']) .titlerow [data-paylink] {
-  display: none;
-}
-
 :is(#payments-body, #customers-body) .xb {
   vertical-align: middle;
   line-height: 20px;
@@ -2539,6 +2535,10 @@ tr:has(.xb) {
 .plink .dt {
   margin-top: var(--s2);
   text-align: center;
+}
+
+.plink .dt + .dfoot {
+  margin-top: var(--s4);
 }
 
 .plink .qr svg {
@@ -2569,6 +2569,18 @@ tr:has(.xb) {
   vertical-align: baseline;
 }
 
+.tre .ext .ic {
+  align-self: center;
+}
+
+.tre .addr {
+  align-items: center;
+}
+
+.tre > section {
+  align-self: stretch;
+}
+
 :is(.cust, .tre) .kv {
   align-items: baseline;
 }
@@ -2584,7 +2596,7 @@ tr:has(.xb) {
   }
 
   .tre .kv.cols {
-    grid-template-columns: 120px minmax(0, 1fr) 120px minmax(0, 2fr);
+    grid-template-columns: 120px max-content 120px minmax(0, 1fr);
   }
 }
 
@@ -2653,10 +2665,12 @@ tr:has(.xb) {
     margin-top: calc(-1 * var(--s2));
   }
 
+  .tre .det,
+  .tre h2,
   .tre th,
   .tre td {
-    padding-left: var(--s2);
-    padding-right: var(--s2);
+    padding-left: var(--s3);
+    padding-right: var(--s3);
   }
 }
 
@@ -3874,7 +3888,7 @@ tr:has(.xb) {
 
 .case .who {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s2);
@@ -3905,6 +3919,10 @@ tr:has(.xb) {
 .case .go > a:not(.btn) {
   margin-left: auto;
   font-size: var(--t-sm);
+}
+
+.case .go + p {
+  margin-top: var(--s2);
 }
 
 .inflow {
@@ -3946,5 +3964,9 @@ tr:has(.xb) {
 
   .dense .bk .amt {
     display: none;
+  }
+
+  .case .go > a:not(.btn) {
+    margin-left: 0;
   }
 }

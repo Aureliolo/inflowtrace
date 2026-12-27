@@ -46,6 +46,12 @@ describe('treasury page', () => {
     expect(html).not.toContain('<details open');
   });
 
+  it('names the current contract once, with its address', () => {
+    expect(html).not.toContain('<dt>Treasury contract</dt>');
+    const current = html.slice(html.indexOf('<dt>Current contract</dt>'), html.indexOf('<dt>Receiver contract</dt>'));
+    expect(current).toContain(`data-copy="${config.deployments.treasury.id}" aria-label="Copy treasury contract ID"`);
+  });
+
   it('leaves the amount off the only contract, since the balance above says it', () => {
     const [current] = treasuriesOf(config.deployments);
     const read = [{ treasury: current?.treasury ?? '', balance: 30_000_000n }];

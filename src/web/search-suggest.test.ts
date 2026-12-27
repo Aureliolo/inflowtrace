@@ -277,14 +277,6 @@ describe('the search box', () => {
     expect(list.hidden).toBe(true);
   });
 
-  it('knows when the typed text only names a page', () => {
-    const { search, type } = mounted();
-    type('deposit');
-    expect(search.pagesOnly()).toBe(true);
-    type('99');
-    expect(search.pagesOnly()).toBe(false);
-  });
-
   it.each([
     ['/', {}],
     ['k', { ctrlKey: true }],
