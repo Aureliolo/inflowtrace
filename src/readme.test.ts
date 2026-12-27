@@ -352,7 +352,10 @@ describe('README figures', () => {
     states(count(deposits).toLocaleString('en-US'), 'deposits');
     states(count(right).toLocaleString('en-US'), 'likely');
     states(count(suggested) - count(right), 'likely');
-    const [, possibleRight = '', possibleWrong = ''] = found(report, /\| Possible owner \| (\d+) \| (\d+) \| (\d+) \|/u);
+    const [, possibleRight = '', possibleWrong = ''] = found(
+      report,
+      /\| Possible owner \| (\d+) \| (\d+) \| (\d+) \|/u,
+    );
     states(count(possibleRight).toLocaleString('en-US'), 'possible');
     states(count(possibleWrong), 'possible');
     states(busy, 'busy senders');
