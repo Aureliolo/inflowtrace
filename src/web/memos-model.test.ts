@@ -502,6 +502,19 @@ describe('the missing memos page', () => {
       expect(panel).toContain(part);
   });
 
+  it('gives the closed case nothing to do', () => {
+    expect(memosShellHtml()).not.toContain('What to do');
+  });
+
+  it('says why an owner is likely or only possible', async () => {
+    const likely = await read([...past(ALICE, ['a', 'a', 'a', 'a']), {}]);
+    expect(text(panes(likely.last))).toContain(
+      "Likely, because there are 4 or more and all of the sender's payments were read.",
+    );
+    const possible = await read([...past(ALICE, ['a']), {}]);
+    expect(text(panes(possible.last))).toContain('Only possible, because likely needs 4 or more.');
+  });
+
   it('offers the four examples, Coinbase first', () => {
     expect(EXAMPLES.map(([name]) => name)).toEqual(['Coinbase', 'Bitpanda', 'Gate.io', 'Kraken']);
     for (const [, account] of EXAMPLES) expect(StrKey.isValidEd25519PublicKey(account)).toBe(true);
