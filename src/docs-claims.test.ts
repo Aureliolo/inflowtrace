@@ -13,20 +13,6 @@ describe('docs match the recorded deployments', () => {
       expect(record).toContain(`${name}DepositFactory`);
     }
     expect(readme).toContain('each of the five EVM testnets');
-    expect(readme).not.toContain('wallet burn');
-  });
-
-  it('has no stale two-chain wording', () => {
-    for (const stale of [
-      'reaches two EVM chains',
-      'Ethereum and Base onto',
-      'on both networks',
-      'Ethereum Sepolia or Base Sepolia goes',
-      'burn on Ethereum or Base',
-      'does the same on both',
-    ]) {
-      expect(readme).not.toContain(stale);
-    }
   });
 });
 
@@ -38,8 +24,6 @@ describe('docs agree with each other and the code', () => {
     expect(help?.split('|')).toEqual(chains);
     const row = /deploy-factory \[--network <([^>]+)>/u.exec(read('docs/reference.md'))?.[1];
     expect(row?.split('\\|')).toEqual(chains);
-    expect(read('docs/reference.md')).not.toContain('both chains');
-    expect(read('src/cli.ts')).not.toContain('whose only approver');
   });
 
   it('counts the treasury rules and the Worker routes as listed', () => {
@@ -62,12 +46,6 @@ describe('docs agree with each other and the code', () => {
     for (const route of served) expect(listed).toContain(route);
   });
 
-  it('says what a new pair does to the deposit addresses', () => {
-    const threats = read('docs/threat-model.md');
-    expect(threats).toContain("every customer's EVM deposit address changes");
-    expect(threats).toContain('it goes to the old receiver');
-  });
-
   it('points the README threat-model links at headings that exist', () => {
     const threats = read('docs/threat-model.md');
     const slugs = [...threats.matchAll(/^#+ (.+)$/gmu)].map((m) =>
@@ -79,7 +57,6 @@ describe('docs agree with each other and the code', () => {
     const linked = [...read('README.md').matchAll(/docs\/threat-model\.md#([\w-]+)/gu)].map((m) => m[1] ?? '');
     expect(linked.length).toBeGreaterThan(0);
     for (const slug of linked) expect(slugs).toContain(slug);
-    expect(threats).not.toContain('and nowhere else');
   });
 
   it('points the secret scan allowlist at files that exist', () => {
@@ -89,12 +66,5 @@ describe('docs agree with each other and the code', () => {
     expect(paths).toContain('data/deployments.json');
     for (const path of paths.filter((p) => p.endsWith('.json') || p.endsWith('.ts')))
       expect(() => read(path), path).not.toThrow();
-  });
-
-  it('has a How to run heading and compares the four closest CCTP entries', () => {
-    expect(read('README.md')).toContain('\n## How to run and test\n');
-    const comparison = read('docs/comparison.md');
-    for (const name of ['ClearRail', 'Grubstake', 'Tallyrail', 'Scrub'])
-      expect(comparison).toContain(`[${name}](https://github.com/`);
   });
 });

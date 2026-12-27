@@ -606,7 +606,7 @@ describe('home page', () => {
     const head = homeHeadHtml();
     expect(head).toContain('<h1>Home</h1><span class="badge">Demo business, real testnet payments</span>');
     expect(head).toContain(
-      '<p class="lede">Inflowtrace finds Stellar deposits with a missing or wrong customer ID and helps you work out whose they are.</p>',
+      '<p class="lede">Inflowtrace finds Stellar deposits that arrived without a customer ID and checks what the ledger says before you send one back.</p>',
     );
     expect(head).toContain('href="inflowtrace-demo.mp4"');
     expect(head).toContain('href="https://github.com/Aureliolo/inflowtrace"');
@@ -676,16 +676,21 @@ describe('the Test mode example', () => {
 
   it('shows the last settled deposit with its transaction and the send button', () => {
     const html = exampleHtml({ state: 'settled', amount: '1.35 USDC', outcome: 'Refunded', url: 'https://x/tx/1' });
-    expect(html).toContain('1.35 USDC</b>: refunded. <a href="https://x/tx/1"');
+    expect(html).toContain('<p class="kpi-v">1.35<small>USDC</small></p><p>Refunded. <a href="https://x/tx/1"');
     expect(html).toContain('class="btn primary" type="button" data-send>Send test payment</button>');
     expect(exampleHtml({ state: 'none' })).toContain('data-send>Send test payment</button>');
+    expect(exampleHtml({ state: 'none' })).toContain(
+      'press "Send test payment". Each internet connection can send 2 test payments a day.',
+    );
+    expect(html).toContain('It never counted towards the treasury balance.');
+    expect(html).not.toContain('It is not part of');
   });
 
   it('holds its place while reading, and keeps the buttons when the read failed', () => {
     expect(exampleHtml({ state: 'reading' })).toContain('class="skel"');
     const failed = exampleHtml({ state: 'failed' });
     expect(failed).toContain('Could not read Test mode just now.');
-    expect(failed).toContain('data-go="sandbox">Review in Test mode</button>');
+    expect(failed).toContain('data-go="sandbox">Open Test mode</button>');
     expect(failed).toContain('Try a 2 USDC top-up');
   });
 

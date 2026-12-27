@@ -119,7 +119,7 @@ function headline(state: State, replaced: boolean): [Tone, IconName, string, str
         'info',
         'info',
         'No arrival with this Stellar hash',
-        `A Stellar hash works only once the payment has arrived. Or paste the hash, with 0x in front, from the network you paid on: ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
+        `A Stellar hash works only once the payment has arrived. Or paste the hash, with 0x in front, from the network you paid on: ${joinList(Object.values(CHAINS).map((c) => c.label))}. This page covers testnet only.`,
       ];
     case 'swept':
       return [

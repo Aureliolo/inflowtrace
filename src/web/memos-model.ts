@@ -291,8 +291,8 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   if (named === '') return [value.replace(/ (.+)/u, ' <small>$1</small>'), [warning, rest].filter(Boolean).join(' ')];
   const ask = shared + unknown + unnamed;
   const who = [
-    shared > 0 ? `${count(shared)} shared ${shared === 1 ? 'sender' : 'senders'}` : '',
-    unknown > 0 ? `${count(unknown)} unknown` : '',
+    from(shared, 'shared'),
+    from(unknown, 'unknown'),
     unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
   ].filter(Boolean);
   const more = ask === 0 ? '' : `${count(ask)} more: ask before refunding. ${who.join(', ')}.`;
@@ -314,7 +314,8 @@ const testedCell = (): string =>
   cell(
     'Tested on 10,148 deposits',
     '657 of 665 <small>likely owners right</small>',
-    `Possible owners 422 of 518. ${outside(REAL_DEPOSITS, 'How we tested')}`,
+    'Possible owners 422 of 518. One rule was added after seeing these results. ' +
+      `Without it, possible owners were 422 of 570. ${outside(REAL_DEPOSITS, 'How we tested')}`,
   );
 
 const periodLabel = (read: MemoRead): string => {
@@ -325,11 +326,12 @@ const periodLabel = (read: MemoRead): string => {
 };
 
 export function stripHtml(read: MemoRead): string {
-  if (read.deposits.length === 0) {
-    if (read.phase !== 'reading') return `<div class="strip">${testedCell()}</div>`;
+  const unfinished = read.phase === 'reading' || read.phase === 'checking';
+  if (unfinished && noMemo(read).length === 0) {
     const skeleton = '<div class="skel"></div>';
     return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Owner check', skeleton, '')}${testedCell()}</div>`;
   }
+  if (read.deposits.length === 0) return `<div class="strip">${testedCell()}</div>`;
   const rows = noMemo(read);
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
@@ -574,9 +576,9 @@ const casePayments = (): string =>
   `</ol>`;
 
 const casePane = (shown: boolean): string =>
-  `<section class="det" aria-label="One wrong digit"${shown ? '' : ' hidden'}>${BACK}` +
+  `<section class="det" aria-label="One digit too many"${shown ? '' : ' hidden'}>${BACK}` +
   amountHtml('span', '20.14', 'USDC', badge('info', 'clock', 'Past case') + badge('warn', 'alert', 'Possible owner')) +
-  `<div><h2>One wrong digit, 13 December 2026</h2>` +
+  `<div><h2>One digit too many, 13 December 2026</h2>` +
   `<p class="note">A sender paid an account the StellarExpert directory lists as Binance.</p></div>${casePayments()}` +
   `<p>Inflowtrace names 399245431 as the possible owner, one typo away.</p>` +
   `<p class="note">${outside(TYPO_COMMAND, 'The command that lists it')} ` +
@@ -695,16 +697,17 @@ function checkHtml(read: MemoRead): string {
   const { likely, possible, lastMemo } = tally;
   const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
     `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
-  const sum = ({ right, wrong }: { right: number; wrong: number }): string =>
-    `${count(right)} right, ${count(wrong)} wrong`;
+  const sum = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
+    right + wrong === 0 ? '' : `${rule} ${count(right)} right, ${count(wrong)} wrong.`;
+  const guesses = [sum('Likely owner', likely), sum('Possible owner', possible)].filter(Boolean).join(' ');
   return (
-    `<details class="panel dt memo-own" id="memo-own"><summary>${icon('chev')}<span>${about}, last 3 days: ` +
-    `<b>likely ${sum(likely)}. Possible ${sum(possible)}.</b></span></summary>` +
+    `<details class="panel dt memo-own" id="memo-own"><summary>${icon('chev')}<span>We hid the memo of this account's ` +
+    `deposits that have one, last 3 days, and checked our guess: <b>${guesses || 'no owner was named.'}</b></span></summary>` +
     `<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
     `from earlier deposits only.</p><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
     `<tbody>${line('Likely owner', likely)}${line('Possible owner', possible)}` +
     `${line("Sender's last memo (simple rule)", lastMemo)}</tbody></table>` +
-    `<p class="lede">We named nobody for the other ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
+    `<p class="lede">${guesses ? 'We named nobody for the other' : 'Deposits checked with no owner named:'} ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
     `${outside(REAL_DEPOSITS, 'The same check on 10,148 deposits')}</p></details>`
   );
 }

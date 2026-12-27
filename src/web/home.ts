@@ -4,7 +4,7 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { customerCell } from './stray-rows.ts';
-import { usdcText } from './test-payment.ts';
+import { testLeft, usdcText } from './test-payment.ts';
 import {
   arrivedRows,
   asOfHtml,
@@ -356,8 +356,8 @@ export function homeHeadHtml(): string {
     `<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
     `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a>` +
     `<span class="upd" id="updated" data-upd></span></div></div>` +
-    `<p class="lede">Inflowtrace finds Stellar deposits with a missing or wrong customer ID and helps you work out ` +
-    `whose they are.</p>`
+    `<p class="lede">Inflowtrace finds Stellar deposits that arrived without a customer ID and checks what the ledger ` +
+    `says before you send one back.</p>`
   );
 }
 
@@ -383,13 +383,18 @@ function exampleBody(example: Exclude<Example, { state: 'reading' }>): [string, 
     return [
       'Test mode',
       '<p>Could not read Test mode just now.</p>',
-      `<button class="btn primary" type="button" data-go="sandbox">${REVIEW}</button>`,
+      '<button class="btn primary" type="button" data-go="sandbox">Open Test mode</button>',
     ];
-  if (example.state === 'none') return ['Test mode', '<p>No deposit is waiting.</p>', SEND];
+  if (example.state === 'none')
+    return [
+      'Test mode',
+      `<p>No deposit is waiting. To make one now, press "Send test payment". ${testLeft()}</p>`,
+      SEND,
+    ];
   if (example.state === 'settled')
     return [
       'Last settled in Test mode',
-      `<p><b class="amt">${escapeHtml(example.amount)}</b>: ${escapeHtml(example.outcome.charAt(0).toLowerCase() + example.outcome.slice(1))}. ` +
+      `<p class="kpi-v">${escapeHtml(example.amount.replace(/ USDC$/, ''))}<small>USDC</small></p><p>${escapeHtml(example.outcome)}. ` +
         `<a href="${escapeHtml(example.url)}" target="_blank" rel="noreferrer noopener">View transaction</a></p>`,
       SEND,
     ];
@@ -424,8 +429,11 @@ export function exampleHtml(example: Example): string {
     `${open}<div class="ph"><h2>${title}</h2>${badge}</div>${body}<div class="go">${primary}` +
     `<a class="btn" href="pay.html?id=43&amp;amount=2">Try a 2 USDC top-up</a>` +
     `<a href="#memos" data-go="memos">Missing memos on mainnet</a></div>` +
-    (example.state === 'waiting' || example.state === 'settled'
+    (example.state === 'waiting'
       ? '<p class="muted sm">A test deposit. It is not part of the treasury balance.</p>'
+      : '') +
+    (example.state === 'settled'
+      ? '<p class="muted sm">That was a test deposit. It never counted towards the treasury balance.</p>'
       : '') +
     `</section>`
   );
