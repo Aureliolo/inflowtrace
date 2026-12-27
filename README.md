@@ -2,11 +2,11 @@
 
 [![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-Inflowtrace finds deposits that arrived without a customer ID, called a memo on Stellar. It looks for reasons not to refund them, and names a likely owner where there is evidence. Most have none. That works on mainnet today, read only. It is for a business that credits many customers from one Stellar account, such as an exchange.
+Inflowtrace finds deposits that arrived without a customer ID, called a memo on Stellar. It looks for signs that a refund would be a mistake, and names a likely owner where there is evidence. Most have none. That works on mainnet today, read only. It is for a business that credits many customers from one Stellar account, such as an exchange.
 
 - **Check before refunding.** In one week, the check advises against a plain refund of 80 of 114 real deposits with no memo. For 42, the money may already be back, though some are chance matches ([count](docs/market.md#how-often-it-happens-on-mainnet)).
 - **A real mistake, spotted.** A 20.14 USDC payment to Binance had one memo digit too many. It [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later. Inflowtrace names the possible owner.
-- **Tested with the memo hidden.** On 57,848 real deposits it named an owner for 3,775 (6.5%), and was right for 3,745.
+- **Tested with the memo hidden.** 57,848 real deposits: "likely" owner 3,745 right, 30 wrong. "Possible" owner 2,286 right, 788 wrong.
 - **Settlement, on testnet.** For USDC from another chain, a person approves a credit or a refund. Our own 2 USDC test was [refunded once both approver keys had signed](https://stellar.expert/explorer/testnet/tx/8fbd0ade626edeefefb9ba5ed2338c106c61417989e78ad7b0bdaa84ab95cf11).
 
 With Node 24+ and no keys, this replays recorded testnet deposits. The last command refuses the plan of a real transfer that left 20 USDC stuck, and exits 1:
@@ -47,7 +47,7 @@ We found five stuck mainnet transfers, 26.1 USDC, likely tests. Our guard refuse
 
 ## Three links, two minutes
 
-1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. "Check before refunding" on one looks for reasons not to send the money back. A pass is not proof.
+1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. Each one is checked for signs that a refund would be a mistake. A pass is not proof.
 2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd is demo data. No USDC moves: the treasury already holds it.
    - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".
@@ -73,7 +73,7 @@ The contracts are testnet only. The credit and refund above ran in Test mode. Th
 | A person settles an unmatched deposit on chain | Step 2 above, or the credit under [The problem](#the-problem) | A testnet transaction on stellar.expert |
 | The contracts refuse attacks | Press "Run all" under "Try to break it" in Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) and [six more real attacks](docs/deployment.md#attacks-sent-and-refused) | "Refused by the contract" for four simulated attacks on the main contracts. All seven real ones were refused in Test mode |
 | The guard stops a burn that would strand USDC | The last command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
-| A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) for 2 to 15 December |
+| A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [Likely and possible owners](#how-well-the-suggestions-work) |
 | Deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
 | The on-chain links in these docs are real | `npm run verify`, no key needed | One line each, then the number confirmed |
 | Each contract rule names its tests | [Contract rules](docs/invariants.md), [threat model](docs/threat-model.md), [Quality](#quality) and the gate badge | The test names beside each rule, and the last gate run |
@@ -128,6 +128,7 @@ A tool changed the Stellar contracts in 164 ways, and [the tests caught every on
 - `contracts/`: receiver, treasury and EVM deposit factory. Start with `contracts/treasury/src/lib.rs`.
 - `src/guard/`, `src/relayer/`, `src/scan/`, `src/recovery/` and `src/refund/`: check, deliver, read, rank and settle.
 - `src/web/` and `pages/`: the pages. The rules are in the `*-model.ts` files. `src/worker/`: the hosted relayer and test payments.
+- `dist/`: committed, so `npx` from GitHub needs no build.
 
 ## How it works
 
@@ -169,7 +170,14 @@ It does not enforce these:
 
 ## How well the suggestions work
 
-On 57,848 real mainnet deposits with the memo hidden, the desk suggested an owner for 3,775, or 6.5%. It was right for 3,745, wrong for 30 and named nobody for the rest. We set the rule before seeing those days. Over all the test days, 8 busy senders gave a third of the suggestions. The rule used only each sender's earlier payments.
+On 57,848 real mainnet deposits with the memo hidden:
+
+| Owner named | Right | Wrong |
+| --- | ---: | ---: |
+| Likely | 3,745 | 30 |
+| Possible, to confirm | 2,286 | 788 |
+
+The testnet desk suggests only the likely ones. Missing memos and the CLI name both, and [can differ](docs/ranking-eval.md#real-deposits-the-steady-sender-rule). We set the likely rule before those days. 8 busy senders gave a third of its answers.
 
 `npm run eval:ranking` tests harder cases: 216 generated unmatched deposits, 162 of them with an owner ([method](docs/ranking-eval.md)). The desk ranks that owner first in 56% and in the top three in 64%. Where no owner exists, it still names someone in 54% of cases.
 

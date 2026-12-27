@@ -1,3 +1,4 @@
+import { historyOf, ownerOf } from '../memos/owner.ts';
 import { classify } from '../recovery/classify.ts';
 import { account, deposit, treasury } from '../recovery/fixtures.ts';
 import { suggest } from '../recovery/policy.ts';
@@ -19,6 +20,8 @@ interface Period {
   today: Count;
   desk: Count;
   lastMemo: Count & { silent: number };
+  likely: Count;
+  possible: Count;
 }
 
 export interface SenderResult {
@@ -34,6 +37,8 @@ const emptyPeriod = (): Period => ({
   today: { right: 0, wrong: 0 },
   desk: { right: 0, wrong: 0 },
   lastMemo: { right: 0, wrong: 0, silent: 0 },
+  likely: { right: 0, wrong: 0 },
+  possible: { right: 0, wrong: 0 },
 });
 
 interface Sender {
@@ -79,6 +84,7 @@ export function measure(sample: string): SenderResult {
     const space = line.indexOf(' ');
     const address = line.slice(0, space);
     const sender: Sender = { address, first: [], memos: new Map(), history: [], last: undefined };
+    const seenByPage = historyOf();
     let transactions = 0;
     for (const [at, entries] of line
       .slice(space + 1)
@@ -98,8 +104,11 @@ export function measure(sample: string): SenderResult {
               owner,
               sender.history.map((h) => ({ ...h, txHash })),
             );
+            const page = ownerOf(seenByPage);
+            const named = page.owner === undefined ? undefined : BigInt(page.owner);
             for (let i = 0; i < deposits; i += 1) {
               period.deposits += 1;
+              if (page.answer === 'likely' || page.answer === 'possible') mark(period[page.answer], named, owner);
               mark(period.desk, desk, owner);
               mark(period.today, today, owner);
               if (sender.last === undefined) period.lastMemo.silent += 1;
@@ -117,6 +126,8 @@ export function measure(sample: string): SenderResult {
             sender.history.push({ sender: sender.address, customerId: owner, txHash });
           sender.memos.set(owner, seen + 1);
           sender.last = owner;
+          seenByPage.transactions.add(txHash);
+          seenByPage.memos.add(memo);
         }
       }
     }
@@ -148,6 +159,21 @@ export function renderPeriods({ periods }: SenderResult): string {
     pair(p.desk),
     pair(p.lastMemo),
   ]);
+  return [head, head.map(() => '---'), ...rows].map((row) => `| ${row.join(' | ')} |`).join('\n');
+}
+
+export function renderClasses({ periods }: SenderResult): string {
+  const first = periods[0] ?? emptyPeriod();
+  const rows = (['likely', 'possible'] as const).map((answer) => {
+    const { right, wrong } = first[answer];
+    return [
+      `${answer[0]?.toUpperCase() ?? ''}${answer.slice(1)} owner`,
+      String(right + wrong),
+      String(right),
+      String(wrong),
+    ];
+  });
+  const head = [`Named as, ${PERIODS[0]}`, 'Deposits named', 'Right', 'Wrong'];
   return [head, head.map(() => '---'), ...rows].map((row) => `| ${row.join(' | ')} |`).join('\n');
 }
 
