@@ -49,7 +49,7 @@ We found five stuck mainnet transfers, 26.1 USDC, likely tests. Our guard refuse
 
 1. **[Missing memos](https://inflowtrace.paradisia.ch/#memos), on mainnet, read only.** "One digit too many, 13 December 2026" shows the deposit above, its return and the possible owner. Below are Coinbase's deposits with no memo from the last seven days. "Check before refunding" on one looks for reasons not to send the money back. A pass is not proof.
 2. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox), on testnet.** A 1.35 USDC deposit usually waits for ID 443, which nobody has. The desk ranks Alice Ltd first: its ID 43 is one typo away, and the amount matches its recurring charge. Press "Approve credit" and open the transaction link. Our server signs with one testnet key, since 1.35 is under the 1.50 USDC limit. Alice Ltd is demo data. No USDC moves: the treasury already holds it.
-   - None waiting? Wait 15 min or press "Send test payment", then "Send payment". Allow two minutes.
+   - None waiting? Press "Send test payment", then "Send payment". Allow two minutes.
    - For two approvers, send a test payment with "Send 2.00 USDC, which needs two approvers" turned on. Pick a customer or a refund, approve, then "Approve as second approver".
    - The [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2) tops up customer 43 at the demo business Northwind Supply. Each network also has "Connect wallet", on Stellar with Varial (formerly Freighter).
 3. **[The demo desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says "Matches the balance held on Stellar."
@@ -59,7 +59,7 @@ Test mode is shared, with limits:
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
 - With five unmatched deposits open, only payments to a real customer go out.
 - Each internet connection can approve 8 times a day. A 2.00 USDC deposit takes two.
-- The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, and stops once 10 have left in a day.
+- The refill keeps an ID 443 deposit waiting. It looks every five minutes, waits 10 minutes after an approval, and stops once 15 have left in a day.
 
 [All limits](docs/threat-model.md#public-routes-and-abuse).
 
@@ -69,7 +69,7 @@ The contracts are testnet only. The credit and refund above ran in Test mode. Th
 
 | Claim | How to check it | What you see |
 | --- | --- | --- |
-| It spots a real wrong digit on mainnet | Step 1 above | The possible owner and three links |
+| It spots a real extra digit on mainnet | Step 1 above | The possible owner and three links |
 | A person settles an unmatched deposit on chain | Step 2 above, or the credit under [The problem](#the-problem) | A testnet transaction on stellar.expert |
 | The contracts refuse attacks | Press "Run all" under "Try to break it" in Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) and [six more real attacks](docs/deployment.md#attacks-sent-and-refused) | "Refused by the contract" for four simulated attacks on the main contracts. All seven real ones were refused in Test mode |
 | The guard stops a burn that would strand USDC | The last command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |

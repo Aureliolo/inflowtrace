@@ -10,7 +10,7 @@ import { countCreated, EXAMPLE_ID, isExample, TEST_INVOICE_UNITS } from '../web/
 import type { SharedStrays } from './strays.ts';
 
 export const DAY_LIMIT = 20;
-const REFILL_DAY_LIMIT = 10;
+const REFILL_DAY_LIMIT = 15;
 export const REFILL_RESERVE = 24_000_000n;
 export const GAP_BLOCKS = 50n;
 export const DAY_BLOCKS = 7200n;

@@ -389,10 +389,8 @@ describe('the sandbox desk', () => {
 
   it('points the empty state at the Send test payment button', () => {
     expect(emptyHtml()).toContain(EMPTY_SANDBOX);
-    expect(emptyHtml()).toContain('is sent within about 15 minutes, later while others are approving');
-    expect(emptyHtml()).toContain(
-      'press "Send test payment". Each internet connection can send 2 test payments a day.',
-    );
+    expect(emptyHtml()).toContain('after a busy day the next can take hours');
+    expect(emptyHtml()).toContain('can take hours. Each internet connection can send 2 test payments a day.');
     expect(emptyHtml()).toContain('data-try-send>Send test payment</button>');
   });
 

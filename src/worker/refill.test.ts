@@ -176,7 +176,7 @@ describe('the sandbox refill', () => {
   it.each([
     ['a deposit is waiting', { waiting: () => Promise.resolve(true) }, 'is waiting'],
     ['an earlier payment has not arrived', { unarrived: () => Promise.resolve(true) }, 'not arrived yet'],
-    ['10 sends were made today', { visitorBurns: burnsAgo(10, 100n) }, 'kept for visitors'],
+    ['15 sends were made today', { visitorBurns: burnsAgo(15, 100n) }, 'kept for visitors'],
     ['a payment left under 10 minutes ago', { visitorBurns: burnsAgo(1, 49n) }, 'under 10 minutes'],
     ['the key holds too little', { balance: () => Promise.resolve(1_350_000n) }, 'too little'],
   ])('sends nothing when %s', async (_name, over, line) => {
@@ -200,8 +200,8 @@ describe('the sandbox refill', () => {
     expect(d.send).toHaveBeenCalledOnce();
   });
 
-  it('still sends after nine sends today, once 10 minutes have passed', async () => {
-    const d = deps({ visitorBurns: burnsAgo(9, 50n) });
+  it('still sends after 14 sends today, once 10 minutes have passed', async () => {
+    const d = deps({ visitorBurns: burnsAgo(14, 50n) });
     await refillSandbox(d, RECEIVER, FIRST_RUN);
     expect(d.send).toHaveBeenCalledOnce();
   });

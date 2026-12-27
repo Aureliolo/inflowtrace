@@ -701,12 +701,12 @@ function checkHtml(read: MemoRead): string {
   const guesses = [sum('Likely owner', likely), sum('Possible owner', possible)].filter(Boolean).join(' ');
   return (
     `<details class="panel dt memo-own" id="memo-own"><summary>${icon('chev')}<span>We hid the memo of this account's ` +
-    `deposits that have one, last 3 days, and checked our guess: <b>${guesses || 'We named nobody.'}</b></span></summary>` +
+    `deposits that have one, last 3 days, and checked our guess: <b>${guesses || 'no owner was named.'}</b></span></summary>` +
     `<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
     `from earlier deposits only.</p><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
     `<tbody>${line('Likely owner', likely)}${line('Possible owner', possible)}` +
     `${line("Sender's last memo (simple rule)", lastMemo)}</tbody></table>` +
-    `<p class="lede">We named nobody for the other ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
+    `<p class="lede">${guesses ? 'We named nobody for the other' : 'Deposits checked with no owner named:'} ${count(tally.shared + tally.unknown + tally.unnamed)}. ` +
     `${outside(REAL_DEPOSITS, 'The same check on 10,148 deposits')}</p></details>`
   );
 }
