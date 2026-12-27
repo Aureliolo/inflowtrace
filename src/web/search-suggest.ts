@@ -107,6 +107,8 @@ export function suggestHtml(found: readonly Suggestion[], active: number): strin
     .join('');
 }
 
+const NO_MATCH = '<div role="option" aria-disabled="true" aria-selected="false">No match on this desk</div>';
+
 export function stepOption(active: number, key: 'ArrowDown' | 'ArrowUp', count: number): number {
   if (key === 'ArrowDown') return (active + 1) % count;
   return active <= 0 ? count - 1 : active - 1;
@@ -150,8 +152,8 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
   let active = -1;
 
   function paint(): void {
-    const open = found.length > 0;
-    list.innerHTML = suggestHtml(found, active);
+    const open = asked.trim() !== '';
+    list.innerHTML = open && found.length === 0 ? NO_MATCH : suggestHtml(found, active);
     list.hidden = !open;
     box.setAttribute('aria-expanded', String(open));
     const field = box.parentElement;
@@ -214,7 +216,7 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       close();
       desk.submit();
     } else if (key === 'Escape') {
-      if (found.length === 0) desk.setSearching(false);
+      if (list.hidden) desk.setSearching(false);
       else {
         event.preventDefault();
         close();

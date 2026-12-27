@@ -11,7 +11,7 @@ import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { isStellarHash, isTxHash, shortId } from './shared.ts';
 import { DELAYED_AFTER } from './transit.ts';
-import { usdcText } from './test-payment.ts';
+import { testLeft, usdcText } from './test-payment.ts';
 import { displayAddress, sameAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/chains.ts';
@@ -56,10 +56,10 @@ export const SANDBOX_FULL =
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
 const EMPTY_SANDBOX_HINT =
-  'Nothing is waiting. A new test deposit for ID 443 is sent within about 15 minutes, later while others are approving, unless today’s share is used up. To make one now, press "Send test payment".';
+  'To make one now, press "Send test payment". It takes about two minutes. We also send one for ID 443 when none waits, but after a busy day the next can take hours.';
 
 export const emptyHtml = (): string =>
-  `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span><button class="btn" type="button" data-try-send>Send test payment</button></div>`;
+  `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT} ${testLeft()}</span><button class="btn" type="button" data-try-send>Send test payment</button></div>`;
 
 export const SANDBOX_DISABLED =
   'Test mode cannot settle anything right now. The other pages still work. Please try again later.';

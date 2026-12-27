@@ -42,6 +42,8 @@ type PhoneRun = PayRun & { kvl: Box | undefined };
 
 const payPath = 'pay.html?id=7&amount=2';
 
+const sendButton = (page: Page): Locator => page.getByRole('button', { name: 'Send test payment', exact: true });
+
 const noWalletNote = (desk: Page): Locator =>
   desk
     .locator('#strays-open .det-wrap [role="status"]', { hasText: 'No wallet found.' })
@@ -116,18 +118,16 @@ const deskHome = async (run: Run): Promise<void> => {
   );
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0)
     problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
+  const headerEnd = await box('.top .tsend');
   await go('home');
-  const [strip, grid, connectBox] = await Promise.all([
-    box('#home-body .home-top'),
-    box('#home-body .hgrid'),
-    box('.top .tsend'),
-  ]);
+  const [strip, grid] = await Promise.all([box('#home-body .home-top'), box('#home-body .hgrid')]);
   if (!strip || !grid || Math.abs(grid.y - (strip.y + strip.height) - 12) > 1)
     problems.push('desk: the Home card rows are not 12 px apart.');
-  if (!strip || !connectBox || Math.abs(strip.x + strip.width - (connectBox.x + connectBox.width)) > 1)
+  if (!strip || !headerEnd || Math.abs(strip.x + strip.width - (headerEnd.x + headerEnd.width)) > 1)
     problems.push('desk: the Home cards do not end where the header buttons end.');
   const orange = await desk.locator('.tb').evaluate((el) => getComputedStyle(el).backgroundColor);
-  if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
+  if (orange !== 'rgb(255, 155, 61)')
+    problems.push(`desk: the Testnet banner is ${orange}, not the orange rgb(255, 155, 61).`);
   const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   if ((await desk.locator('#home-body').innerText()).includes('Only the last'))
@@ -206,7 +206,7 @@ const missingMemos = async (run: Run): Promise<void> => {
   await go('memos');
   await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
   const memoText = await desk.locator('[data-view="memos"]').innerText();
-  for (const part of ['from an unknown sender', 'Same test on this account', 'Of 3 deposits. 25.00 XLM'])
+  for (const part of ['from an unknown sender', 'We hid the memo of this account', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
   const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
   await desk.locator('#memo-form button[type="submit"]').click();
@@ -424,7 +424,7 @@ const sendTestPayment = async (run: Run): Promise<void> => {
       ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
     })),
   );
-  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(desk).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
   await desk
     .locator('#test-payment-refused', { hasText: 'Two unmatched deposits are open.' })
@@ -457,8 +457,7 @@ const attackPanel = async (run: Run): Promise<void> => {
   await go('sandbox');
   if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0)
     problems.push('desk: Test mode has an intro line under its title.');
-  if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1)
-    problems.push('desk: there is not exactly one Send test payment button.');
+  if ((await sendButton(desk).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   const breaker = await open('#sandbox');
   await breaker.setViewportSize({ width: 390, height: 844 });
   await breaker.route('https://soroban-testnet.stellar.org/**', contractRoute(run));
@@ -508,7 +507,7 @@ const refusedTestPayment = async (run: Run): Promise<void> => {
       }),
     }),
   );
-  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(desk).click();
   await desk
     .locator('#test-payment-wait', { hasText: 'You can send in under a minute' })
     .waitFor({ timeout: 5000 })
@@ -552,11 +551,11 @@ const refusedTestPayment = async (run: Run): Promise<void> => {
     await firstCheck;
     return route.fulfill(answers(200, { customerId: '999' }));
   });
-  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(desk).click();
   if (!(await desk.locator('#test-payment-send').isDisabled()))
     problems.push('desk: Send is on before the check has answered.');
   await desk.locator('#test-payment-cancel').click();
-  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(desk).click();
   await desk
     .locator('#test-payment-refused', {
       hasText: 'All visitors share one test payment every 10 minutes, and one was just sent.',
@@ -593,7 +592,7 @@ const staleTestMode = async (run: TestRun): Promise<void> => {
     .catch(() => {
       problems.push('desk: Test mode does not show one open card and one waiting row.');
     });
-  await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(stale).click();
   await stale
     .locator('#test-payment-send:enabled')
     .waitFor({ timeout: 5000 })
@@ -628,7 +627,7 @@ const staleTestMode = async (run: TestRun): Promise<void> => {
       }),
     ),
   );
-  await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await sendButton(stale).click();
   await stale
     .locator('#test-payment-refused', { hasText: 'Each internet connection can send 2' })
     .waitFor({ timeout: 5000 });

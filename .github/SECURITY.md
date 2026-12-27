@@ -4,7 +4,7 @@
 
 Please report it privately with GitHub's private vulnerability reporting: open the Security tab of this repository and press "Report a vulnerability". Do not open a public issue.
 
-Say what you did, what happened and what you expected. A failing test or a testnet transaction hash helps.
+Say what you did, what happened and what you expected. A failing test or a testnet transaction hash helps. You get an answer within a week. Only the latest release is supported.
 
 ## In scope
 

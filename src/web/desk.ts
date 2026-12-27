@@ -472,7 +472,7 @@ function showOpen(desk: DeskView): void {
   for (const row of slots.list.querySelectorAll<HTMLElement>('.row'))
     markCurrent(row, row.dataset['tx'] === selected ? 'true' : undefined);
   if (focused !== undefined) rowOf(focused)?.focus({ preventScroll: true });
-  byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
+  byId('count-open').textContent = String(open.length);
 }
 
 function showResolved(desk: DeskView): void {

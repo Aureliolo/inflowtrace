@@ -310,6 +310,7 @@ describe('treasury list', () => {
         '"',
     );
     expect(html).toContain('The older treasury keeps its balance. New payments go to the current one.');
+    expect(html).toContain(`data-copy="${previous?.treasury ?? ''}"`);
     expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
   });
 
@@ -325,6 +326,12 @@ describe('treasury list', () => {
     expect(html).toContain('href="#i-vault"');
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
   });
+});
+
+it('drops the header Send button while the page body shows its own', () => {
+  expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
+    'body:has([data-view]:not([hidden]) :is([data-send], [data-try-send]):not([hidden] *)) .top .tsend {\n  display: none;',
+  );
 });
 
 it('keeps the small controls at least 24 px', () => {

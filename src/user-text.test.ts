@@ -9,7 +9,7 @@ const fixtures = fileURLToPath(new URL('../test/fixtures/demo', import.meta.url)
 const data = (name: string): string => fileURLToPath(new URL(`../data/${name}`, import.meta.url));
 const visible = (html: string): string => html.replace(/<style[\s\S]*?<\/style>/gu, '').replace(/<[^>]*>/gu, ' ');
 
-describe('text a user sees', { timeout: 30_000 }, () => {
+describe('text a user sees', () => {
   const demoIo = (write: (path: string, text: string) => void) => ({
     read: (path: string) => readFileSync(path, 'utf8'),
     write,

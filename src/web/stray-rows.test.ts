@@ -280,6 +280,7 @@ describe('resolved table', () => {
     const items = [withChoice(stray({ hookCustomerId: 43n }), { kind: 'refund' })];
     expect(view(items, {}, 'nothing like it').empty).toContain('data-clear-search>Clear search</button>');
     expect(view(items, { status: 'Needs review' }).empty).not.toContain('data-clear-search');
+    expect(view(items, { status: 'Needs review' }).empty).toContain('Clear a filter above to see more.');
   });
 
   it('shows the approver and time from the chain event, and Not recorded when nothing is known', () => {

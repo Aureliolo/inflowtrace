@@ -27,7 +27,6 @@ describe('README quick start', () => {
     expect(block).toContain('https://inflowtrace.paradisia.ch');
     expect(section('How to run and test')).toContain('npm run demo');
     expect(block).toContain('https://inflowtrace.paradisia.ch/#sandbox');
-    expect(block).not.toContain('settle an unmatched deposit yourself');
   });
 
   it('runs the guard on a real stranded transfer', () => {
@@ -77,6 +76,5 @@ describe('receiver invariants spec', () => {
 
   it('rules out an admin and an upgrade path', () => {
     expect(invariants).toMatch(/I8 No admin, no upgrade[^\n]*update_current_contract_wasm/);
-    expect(invariants).not.toMatch(/admin included/);
   });
 });

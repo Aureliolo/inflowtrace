@@ -83,11 +83,11 @@ it('gives a shared link a preview on both pages, with an image the build emits',
 
 it('titles and describes the desk page by what it is for', () => {
   const page = read('./index.html');
-  const title = 'Inflowtrace: deposits with a missing or wrong customer ID';
+  const title = 'Inflowtrace: Stellar deposits with no customer ID';
   expect(page).toContain(`<title>${title}</title>`);
   for (const tag of ['og:title', 'twitter:title']) expect(page).toContain(`="${tag}" content="${title}"`);
   const description =
-    'See which deposits reached a Stellar account without a customer ID, who may own them, and settle one on testnet.';
+    'See which deposits reached a Stellar account without a customer ID, check a refund before you send it, and settle one on testnet.';
   for (const tag of ['description', 'og:description', 'twitter:description'])
     expect(page).toContain(`="${tag}" content="${description}"`);
 });
@@ -216,7 +216,7 @@ it.each([
   ['levels the Explorer icon with its word', '.tre .ext .ic {\n  align-self: center;'],
   ['levels a treasury copy button with its address', '.tre .addr {\n  align-items: center;'],
   ['ends the two treasury tables together', '.tre > section {\n  align-self: stretch;'],
-  ['keeps Accepts beside the network', '120px max-content 120px minmax(0, 1fr);'],
+  ['gives the treasury facts two even columns', '120px minmax(0, 1fr) max-content minmax(0, 1fr);'],
   ['gives the treasury one left edge on a phone', '.tre .det,\n  .tre h2,\n  .tre th,'],
 ])('%s', (_name, rule) => {
   expect(read('./styles.css')).toContain(rule);
