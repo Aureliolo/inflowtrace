@@ -54,6 +54,23 @@ const STATE: Record<Role, string | undefined> = {
   credited: 'Credited',
 };
 
+function thrownText(thrown: unknown): string {
+  if (thrown instanceof Error || typeof thrown !== 'object' || thrown === null) return messageOf(thrown);
+  const { code, message } = thrown as { code?: unknown; message?: unknown };
+  if (typeof message !== 'string') return JSON.stringify(thrown);
+  return typeof code === 'number' || typeof code === 'string' ? `${message} (code ${String(code)})` : message;
+}
+
+const askedTwice =
+  <A extends unknown[], R>(ask: (...args: A) => Promise<R>): ((...args: A) => Promise<R>) =>
+  async (...args) => {
+    try {
+      return await ask(...args);
+    } catch {
+      return ask(...args);
+    }
+  };
+
 interface Decision {
   approver: [string, unknown];
   choice: [string, unknown];
@@ -171,7 +188,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       sandbox.treasury.id,
       record.treasury.id,
     );
-    const simulate = io.simulate(rpcUrl, record.deployer);
+    const simulate = askedTwice(io.simulate(rpcUrl, record.deployer));
     const balance = (
       await simulate({
         contract: record.usdc,
@@ -190,7 +207,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     };
     await checkPinned(simulate, main);
     await checkMadeUp(simulate, [sandbox.receiver.id, record.receiver.id]);
-    const open = openDeposits(await io.deposits(rpcUrl, sandbox), sandbox.customerIds ?? []);
+    const open = openDeposits(await askedTwice(io.deposits)(rpcUrl, sandbox), sandbox.customerIds ?? []);
     const two =
       sandbox.approverLimit === undefined
         ? undefined
@@ -207,6 +224,6 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${PROVED_IN_RUST}\n${report(results, skipped)}`,
     };
   } catch (error) {
-    return { code: 1, out: `Attack check failed: ${messageOf(error)}` };
+    return { code: 1, out: `Attack check failed: ${thrownText(error)}` };
   }
 }
