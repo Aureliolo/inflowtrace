@@ -24,6 +24,7 @@ import {
   unsignedOf,
   type SendBack,
 } from '../memos/send-back.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { badge } from './badges.ts';
 import { icon } from './icons.ts';
@@ -367,6 +368,16 @@ interface Told {
   readonly next: string;
 }
 
+function whyOf({ answer, earlier }: Owner): string {
+  const enough = String(STEADY_FROM);
+  if (answer === 'likely')
+    return ` Likely, because there are ${enough} or more and all of the sender's payments were read.`;
+  if (answer !== 'possible') return '';
+  return earlier < STEADY_FROM
+    ? ` Only possible, because likely needs ${enough} or more.`
+    : " Only possible, because likely needs all of the sender's payments read.";
+}
+
 function toldOf(found: Owner, mixed: boolean): Told {
   const { answer, owner = '', earlier, memos, withoutMemo = 0, historyCutOffAt } = found;
   const without = withoutMemo === 0 ? '' : `${count(withoutMemo)} without one`;
@@ -420,7 +431,7 @@ function toldOf(found: Owner, mixed: boolean): Told {
     } satisfies Record<Owner['answer'], Told>
   )[answer];
   const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
-  return { ...told, evidence: `${told.evidence}${cut}` };
+  return { ...told, evidence: `${told.evidence}${cut}${whyOf(found)}` };
 }
 
 function answerOf(deposit: Payment, read: MemoRead, mixed: boolean): Told {
@@ -568,7 +579,6 @@ const casePane = (shown: boolean): string =>
   `<div><h2>One wrong digit, 13 December 2026</h2>` +
   `<p class="note">A sender paid an account the StellarExpert directory lists as Binance.</p></div>${casePayments()}` +
   `<p>Inflowtrace names 399245431 as the possible owner, one typo away.</p>` +
-  todo('Confirm with that customer before crediting.') +
   `<p class="note">${outside(TYPO_COMMAND, 'The command that lists it')} ` +
   `for older days. This page reads recent ones only.</p></section>`;
 

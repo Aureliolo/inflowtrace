@@ -216,6 +216,17 @@ describe('checking a refund on the page', () => {
     expect(byId('memo-body').focused).toBe(`[data-memo-check="${TOKEN}"]`);
   });
 
+  it('brings the answer into view when the check starts and when it ends', async () => {
+    const { byId, click, shows } = await withDeposit();
+    const box = new FakeElement();
+    const scroll = vi.fn();
+    box.scrollIntoView = scroll;
+    byId('memo-body').holds('.memo-result', box);
+    click('memoCheck', TOKEN);
+    await shows('No sign against a refund');
+    expect(scroll.mock.calls).toEqual([[{ block: 'nearest' }], [{ block: 'nearest' }]]);
+  });
+
   it('leaves the focus of somebody typing elsewhere', async () => {
     const { byId, page, click, shows } = await withDeposit();
     page.activeElement = button({ id: 'memo-account' });
