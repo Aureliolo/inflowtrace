@@ -22,13 +22,19 @@ function pretty(body: string): string {
   }
 }
 
+function heading(type: string): string {
+  if (type === '') return 'Unreadable event';
+  const words = type.replaceAll(/[._]+/g, ' ');
+  return `${escapeHtml(words.charAt(0).toUpperCase() + words.slice(1))} <small class="mono muted">${escapeHtml(type)}</small>`;
+}
+
 function row({ id, type, at, valid, body }: Delivery): string {
   const badge = valid
     ? '<span class="badge ok">Signature valid</span>'
     : '<span class="badge bad">Signature invalid</span>';
   return (
     `<div class="det hist-row"><div class="hist-h"><span class="amt">` +
-    `${escapeHtml(type === '' ? 'Unreadable event' : type)}</span>${badge}</div><div class="sub"><span>` +
+    `${heading(type)}</span>${badge}</div><div class="sub"><span>` +
     `${when({ ledgerTime: at })} UTC</span></div><details class="dt" id="delivery-${escapeHtml(id)}"><summary>` +
     `${icon('chev')}Details</summary><p class="mono muted">${escapeHtml(id)}</p><pre>${escapeHtml(pretty(body))}</pre></details></div>`
   );

@@ -149,10 +149,10 @@ function offer(v: PayView, method: Method): string {
     fee === 0n
       ? 'No transfer fee'
       : invoiced(v)
-        ? 'Fee covered'
+        ? `Fee covered by ${MERCHANT_NAME}`
         : fee === undefined
-          ? 'Small fee'
-          : `Up to ${exactText(fee)} USDC fee${capNote(v)}`;
+          ? 'Small fee from your payment'
+          : `Up to ${exactText(fee)} USDC fee from your payment${capNote(v)}`;
   return `${price}, under 5 min`;
 }
 
@@ -162,15 +162,6 @@ const invoiceOf = ({ config, customerId, amount, invoice }: Billed): string | un
   billed(config, customerId, toStellarUnits(amount), invoice)[0]?.reference;
 
 export const invoiced = (v: Billed): boolean => invoiceOf(v) !== undefined;
-
-function feeWarning(v: PayView): string {
-  if (v.part || v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
-  if (invoiced(v)) return `<p class="hint">Circle's transfer fee is covered by ${MERCHANT_NAME}.</p>`;
-  return (
-    `<p class="hint">The fee comes out of your payment, so slightly less than ${amountView(v.amount).text} USDC ` +
-    'is credited.</p>'
-  );
-}
 
 const COVERED = `Covered by ${MERCHANT_NAME}`;
 
@@ -308,9 +299,6 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   const amount = amountView(target.amount).text;
   const note =
     `<div class="res warn o-warn" role="note">${icon('alert')}<span>${warningOf(v.network)}` +
-    (target.kind === 'stellar'
-      ? ' Works with Varial (formerly Freighter). If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.'
-      : '') +
     ` ${faucetOf(v.network)}</span></div>`;
   return (
     `
@@ -328,8 +316,12 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
     (v.offline
       ? `<details id="pay-before" class="more net"><summary>${icon('chev')}Before you send</summary>${note}</details>`
       : note) +
-    (waiting
-      ? `<details id="pay-more" class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>`
+    (waiting || target.kind === 'stellar'
+      ? `<details id="pay-more" class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl>` +
+        (target.kind === 'stellar'
+          ? '<p class="hint">Works with Varial (formerly Freighter). If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.</p>'
+          : '') +
+        '</details>'
       : '')
   );
 }
@@ -436,9 +428,7 @@ function methodTabs(v: PayView, target: ScanTarget): string {
   return (
     `<div class="mth"><div class="mt" role="tablist" aria-label="Payment method">` +
     `${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>` +
-    `<p class="hint" id="mt-offer">${offer(v, v.method)}</p>` +
-    (v.method === 'scan' ? feeWarning(v) : '') +
-    '</div>'
+    `<p class="hint" id="mt-offer">${offer(v, v.method)}</p></div>`
   );
 }
 

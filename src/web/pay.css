@@ -1208,7 +1208,7 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-    padding: 0 12px;
+    padding: 0 8px;
     border: 1px solid var(--border-2);
     border-radius: var(--r);
     color: var(--head);
@@ -1230,14 +1230,18 @@
     margin-top: var(--s2);
   }
 
-  .co .netd .nets button[aria-pressed='true'] {
+  .co .netd[open] > summary {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .co .netd[open] > summary span {
     display: none;
   }
 
-  .co .kr.ad .cp {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
+  .co .netd .nets button[aria-pressed='true'] {
+    display: none;
   }
 
   .co :is(.netd, .qrd, .sum, .more) > summary,
@@ -1329,4 +1333,29 @@
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.co .more .kv + .hint {
+  margin-top: var(--s3);
+}
+
+@media (width >= 901px) {
+  .co.inv {
+    grid-template-columns: minmax(0, 628px);
+    grid-template-rows: auto 1fr auto;
+    justify-content: center;
+    background: var(--surface);
+  }
+
+  .co.inv :is(.left, .right, .lf) {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: center;
+    background: none;
+    border: 0;
+  }
+
+  .co.inv .left {
+    padding-bottom: 0;
+  }
 }

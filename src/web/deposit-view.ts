@@ -33,7 +33,7 @@ export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true
 
 export const readingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Reading the payment.</p>';
 
-export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 64 hex digits, with 0x in front if you did not pay on Stellar.</span></div>`;
+export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash.</span></div>`;
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info';
 

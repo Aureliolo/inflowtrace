@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Delivery } from '../worker/send-lock.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
@@ -30,6 +31,17 @@ describe('the webhook deliveries on the Sandbox page', () => {
     expect(rest.match(/hist-row/g)).toHaveLength(2);
     expect(first).toContain('Details</summary><p class="mono muted">deposit.credited:a</p>');
     expect(deliveriesHtml(many.slice(0, 3))).not.toContain('Show all');
+  });
+
+  it('heads a delivery in plain words with the raw event name small beside it', () => {
+    const html = deliveriesHtml([delivery({ type: 'unmatched_deposit.received' })]);
+    expect(html).toContain('Unmatched deposit received <small class="mono muted">unmatched_deposit.received</small>');
+    expect(deliveriesHtml([delivery({ type: '' })])).toContain('Unreadable event</span>');
+  });
+
+  it('leaves a gap between the fold title and its explanation', () => {
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(css).toContain('#deliveries > summary + p {\n  margin-top: var(--s2);');
   });
 
   it('marks an invalid signature', () => {

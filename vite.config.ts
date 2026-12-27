@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { MERCHANT_NAME } from './src/web/config.ts';
 
 const docsAssets: Plugin = {
   name: 'docs-assets',
@@ -11,16 +10,11 @@ const docsAssets: Plugin = {
   },
 };
 
-export const merchantName = {
-  name: 'merchant-name',
-  transformIndexHtml: (html: string) => html.replaceAll('%MERCHANT_NAME%', MERCHANT_NAME),
-};
-
 export default defineConfig({
   test: { restoreMocks: true, unstubGlobals: true },
   root: 'src/web',
   base: './',
-  plugins: [docsAssets, merchantName],
+  plugins: [docsAssets],
   build: {
     outDir: '../../dist-web',
     emptyOutDir: true,
