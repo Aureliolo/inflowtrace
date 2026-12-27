@@ -17,7 +17,7 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 ```
 
 - Try it, no wallet or account: **[real mainnet deposits](https://inflowtrace.paradisia.ch/#memos)** or **[Test mode](https://inflowtrace.paradisia.ch/#sandbox)**
-- [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
+- [Demo video](docs/inflowtrace-demo.mp4), 2 min 26 s, with [subtitles](docs/inflowtrace-demo.srt)
 
 ![The live desk's Unmatched page, one deposit with its reason and likely owner](docs/desk.png)
 
