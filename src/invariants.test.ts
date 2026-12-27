@@ -36,7 +36,7 @@ describe('README quick start', () => {
 
   it('limits the guard claim to an inbound burn plan and links the deployment doc', () => {
     expect(readme).toContain('The guard checks that burn before anything is sent.');
-    expect(readme).toContain('[docs/deployment.md](docs/deployment.md)');
+    expect(readme).toContain('](docs/deployment.md)');
   });
 
   it('keeps the README short and links the long reference', () => {

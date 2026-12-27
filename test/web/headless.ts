@@ -1328,8 +1328,8 @@ const refusedPayLinks = async (run: Run): Promise<void> => {
       problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const side = await refused.locator('.co .left').boundingBox();
     const card = await refused.locator('.co .right').boundingBox();
-    if (!side || !card || card.x < side.x + side.width)
-      problems.push('pay: the link ' + bad + ' is not in two parts on a wide screen.');
+    if (!side || !card || Math.abs(card.x - side.x) > 1 || card.y < side.y + side.height - 1)
+      problems.push('pay: the link ' + bad + ' is not one column on a wide screen.');
   }
 };
 
