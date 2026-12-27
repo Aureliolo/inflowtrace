@@ -545,7 +545,7 @@ function paymentRow(move: Movement, referenced: boolean): string {
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${unbroken(`${stamp},`)} ${unbroken(network)}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${statusBadge(row, out)}</td><td>${customerCell(row).replace('customer ID ', 'customer ID&nbsp;')}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
+    `</td><td>${statusBadge(row, out)}</td><td>${customerCell(row).replace(/ID \d+/, '<span class="num">$&</span>')}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
     `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
     (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
