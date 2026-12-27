@@ -182,7 +182,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
 | [Cubby](https://github.com/blockchaincali/cubby) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
-| [Landfall](https://github.com/angelraph/landfall) | "Not matched yet" | Real USDC from Base mainnet and back, attacks on its live contract |
+| [Landfall](https://github.com/angelraph/landfall) | "Not matched yet", until the business credits it to an invoice | Real USDC from Base mainnet and back, attacks on its live contract |
 | [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Exchange refunds that carry the memo |
 
 ## What is not covered
