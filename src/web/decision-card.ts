@@ -373,12 +373,12 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
     const next = view.link === undefined ? 'A second approver must agree.' : 'Send the link to the second approver.';
     return line('', 'info', `No money has moved. ${next}`);
   }
+  if (ui.asked && view.wallet?.kind === 'none' && view.wallet.missing) return walletStatus(view.wallet, true);
   const refusal = refusalOf(ui);
   if (refusal !== undefined) {
     const customer = escapeHtml(nameOf(view, creditId(picked) ?? ''));
     return line('bad', 'x', refusalText(nounOf(picked), refusal.code, customer));
   }
-  if (ui.asked && view.wallet?.kind === 'none' && view.wallet.missing) return walletStatus(view.wallet, true);
   if (view.saved) return line('', 'info', 'Showing saved data. Approving needs a live connection.');
   if (view.unread)
     return line(
