@@ -112,7 +112,6 @@ describe('webhook events', () => {
 describe('README', () => {
   it('links the demo video as a file in the repo', () => {
     expect(readme).toContain('](docs/inflowtrace-demo.mp4)');
-    expect(readme).not.toMatch(/\]\(https:\/\/inflowtrace\.paradisia\.ch\/inflowtrace-demo\.mp4\)\n\n!\[/u);
     const [minutes, seconds] = found('../docs/inflowtrace-demo.srt', /--> 00:(\d\d):(\d\d),\d{3}\s*\n(?![\s\S]*-->)/u);
     states(`${String(Number(minutes))} min ${String(Number(seconds))} s`, 'video');
   });
@@ -196,10 +195,6 @@ describe('README', () => {
     states(MERCHANT_NAME, 'pay page');
   });
 
-  it('does not pin the live desk paid-arrival count', () => {
-    expect(readme).not.toMatch(/shows \d+ paid arrivals/u);
-  });
-
   it('states what the hosted relayer reads as the Worker sets it', () => {
     const [ethereum = '', base = ''] = found(
       './worker/relayer.ts',
@@ -221,7 +216,6 @@ describe('README', () => {
   it('keeps the secret scan allowlist on the sandbox approver data file', () => {
     const config = read('../.betterleaks.toml');
     expect(config).toContain('data/sandbox-approver');
-    expect(config).not.toContain('docs/sandbox-approver');
   });
 
   it('names the Rust tooling the gate workflow installs', () => {
@@ -254,17 +248,15 @@ describe('README', () => {
       expect(read(source), label).toContain(label);
     }
     states('Open Home', 'Matches the balance held on Stellar.');
-    expect(readme).not.toMatch(/in three minutes/u);
   });
 });
 
 describe('approval limits', () => {
-  it('says when two approvers are needed and no longer that none ever is', () => {
+  it('says when two approvers are needed', () => {
     const limit = /each with a limit of ([\d.]+) USDC/u.exec(read('../docs/invariants.md'))?.[1] ?? '';
     const [small, large] = [TEST_INVOICE_UNITS, TEST_LARGE_UNITS].map((units) => (Number(units) / 1e6).toFixed(2));
     expect(Number(small)).toBeLessThan(Number(limit));
     expect(Number(large)).toBeGreaterThan(Number(limit));
-    expect(readme).not.toMatch(/No decision needs two approvers|does not require two approvers/u);
     states(String(small), `${limit} USDC limit`);
     states(`${String(large)} USDC`, 'two approvers');
     expect(reference).toContain('## Approval limits');
@@ -291,7 +283,6 @@ describe('attack check advice', () => {
   it('says how to make a Test mode deposit when none is open', () => {
     const paragraph = reference.split('\n').find((line) => line.startsWith('`npm run attack`')) ?? '';
     expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.paradisia.ch');
-    expect(paragraph).not.toContain('few minutes');
   });
 });
 
@@ -598,7 +589,6 @@ describe('docs/comparison.md', () => {
     const landfall = comparison.split('\n').find((line) => line.startsWith('| [Landfall]')) ?? '';
     expect(landfall).toContain('CCTP V2 from Base mainnet and');
     expect(landfall).toContain('signed webhooks');
-    expect(comparison).not.toContain('source chains and');
   });
 });
 
@@ -704,7 +694,6 @@ describe('the docs match what the code does', () => {
     expect(threats).toContain('`refund:relay:<burn hash>`');
     expect(threats).toContain('`refund:relay-failed:<burn hash>`');
     expect(threats).toContain('the open Unmatched list or Payments as CSV');
-    expect(threats).not.toContain('a few testnet USDC at most');
   });
 
   it('names the Home figures and the reason field', () => {

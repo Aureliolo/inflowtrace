@@ -127,7 +127,8 @@ const deskHome = async (run: Run): Promise<void> => {
   if (!strip || !connectBox || Math.abs(strip.x + strip.width - (connectBox.x + connectBox.width)) > 1)
     problems.push('desk: the Home cards do not end where the header buttons end.');
   const orange = await desk.locator('.tb').evaluate((el) => getComputedStyle(el).backgroundColor);
-  if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
+  if (orange !== 'rgb(255, 155, 61)')
+    problems.push(`desk: the Testnet banner is ${orange}, not the orange rgb(255, 155, 61).`);
   const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   if ((await desk.locator('#home-body').innerText()).includes('Only the last'))
