@@ -94,7 +94,7 @@ describe('payment rows', () => {
   it('keeps a date, a network and an ID whole where a phone wraps the row', () => {
     const html = paymentsHtml(rowsOf(), { picks: {}, query: '', page: 0 }, T);
     expect(html).toMatch(/&nbsp;\d{2}:\d{2}, Ethereum&nbsp;Sepolia/);
-    expect(html).toContain('customer ID&nbsp;99');
+    expect(html).toContain('customer <span class="num">ID 99</span>');
   });
 
   it('finds a payment credited by hand by the ID it was sent with', () => {
