@@ -308,7 +308,7 @@ describe('pay page wallet request', () => {
       '<dt>Transfer fee</dt><dd>Up to 0.002 USDC (the maximum, the current rate could not be read)</dd>',
     );
     expect(page.page()).toContain(
-      'Up to 0.002 USDC fee (the maximum, the current rate could not be read), under 5 min',
+      'Up to 0.002 USDC fee from your payment (the maximum, the current rate could not be read), under 5 min',
     );
     expect(page.page()).not.toContain('Calculating');
   });

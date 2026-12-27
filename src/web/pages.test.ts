@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { merchantName } from '../../vite.config.ts';
-import { MERCHANT_NAME } from './config.ts';
 import { THEME_SWITCH } from './shared.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -17,12 +15,16 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
-it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
-  const missing = merchantName.transformIndexHtml(read('./404.html'));
-  expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+it('heads the 404 page with Inflowtrace and the Testnet badge, not the demo shop', () => {
+  const missing = read('./404.html');
+  expect(missing).toContain('src="./favicon.svg" alt="" width="28" height="28"><span class="bn">Inflowtrace</span>');
   expect(missing).toMatch(/<span class="badge tm"><svg [^>]*><path d="[^"]+"\/><\/svg>Testnet<\/span>/);
-  expect(missing).toContain('src="./merchant.svg"');
-  expect(read('./public/merchant.svg')).toContain('<svg');
+  expect(missing).not.toContain('merchant');
+  expect(missing).not.toContain('MERCHANT');
+});
+
+it('puts the title and its explanation in one column on a page with nothing else', () => {
+  expect(read('./pay.css')).toContain('.co.inv {\n    grid-template-columns: minmax(0, 628px);');
 });
 
 it('draws the 404 page in two parts, with the flask of the other pages', () => {
