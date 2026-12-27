@@ -328,6 +328,12 @@ describe('treasury list', () => {
   });
 });
 
+it('drops the header Send button while the page body shows its own', () => {
+  expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
+    'body:has([data-view]:not([hidden]) :is([data-send], [data-try-send]):not([hidden] *)) .top .tsend {\n  display: none;',
+  );
+});
+
 it('keeps the small controls at least 24 px', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const rule = (selector: string): string => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';

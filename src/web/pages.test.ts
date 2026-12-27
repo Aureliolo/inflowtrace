@@ -216,7 +216,7 @@ it.each([
   ['levels the Explorer icon with its word', '.tre .ext .ic {\n  align-self: center;'],
   ['levels a treasury copy button with its address', '.tre .addr {\n  align-items: center;'],
   ['ends the two treasury tables together', '.tre > section {\n  align-self: stretch;'],
-  ['keeps Accepts beside the network', '120px max-content 120px minmax(0, 1fr);'],
+  ['gives the treasury facts two even columns', '120px minmax(0, 1fr) max-content minmax(0, 1fr);'],
   ['gives the treasury one left edge on a phone', '.tre .det,\n  .tre h2,\n  .tre th,'],
 ])('%s', (_name, rule) => {
   expect(read('./styles.css')).toContain(rule);

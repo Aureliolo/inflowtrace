@@ -394,7 +394,7 @@ function exampleBody(example: Exclude<Example, { state: 'reading' }>): [string, 
   if (example.state === 'settled')
     return [
       'Last settled in Test mode',
-      `<p><b class="amt">${escapeHtml(example.amount)}</b>: ${escapeHtml(example.outcome.charAt(0).toLowerCase() + example.outcome.slice(1))}. ` +
+      `<p class="kpi-v">${escapeHtml(example.amount.replace(/ USDC$/, ''))}<small>USDC</small></p><p>${escapeHtml(example.outcome)}. ` +
         `<a href="${escapeHtml(example.url)}" target="_blank" rel="noreferrer noopener">View transaction</a></p>`,
       SEND,
     ];

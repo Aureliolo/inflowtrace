@@ -329,20 +329,21 @@ describe('the decision card', () => {
     const connect = vi.fn();
     const { card, html, press } = mount({ connect });
     card.show(none);
-    expect(html()).not.toContain('class="dc-none"');
+    expect(html()).not.toContain('then press again');
     press('connect');
     card.show(none);
     expect(connect).toHaveBeenCalled();
-    expect(html()).toContain('<p class="dc-none" role="alert">No wallet found. Install one, then press again.</p>');
+    expect(html()).toContain('No wallet found. Install one, then press again.');
+    expect(html().match(/No wallet found/g)).toHaveLength(1);
   });
 
-  it('fills the Test mode link and not Connect when no wallet is found', () => {
+  it('fills Connect and not the Test mode link when no wallet is found', () => {
     const card = (missing: boolean): string => {
       const view: DecisionView = { ...strong, wallet: { kind: 'none', ...(missing && { missing }) } };
       return decisionCard(view, { picked: defaultPick(view), check: OK }, NOW);
     };
-    expect(card(true)).toContain('<a class="btn primary" href="#sandbox" data-go="sandbox">Try it in Test mode</a>');
-    expect(card(true)).toContain('class="btn main-act" data-f="main" data-a="connect"');
+    expect(card(true)).toContain('<a class="btn" href="#sandbox" data-go="sandbox">Try it in Test mode</a>');
+    expect(card(true)).toContain('class="btn primary main-act" data-f="main" data-a="connect"');
     expect(card(false)).toContain('<a href="#sandbox" data-go="sandbox">Try it in Test mode</a>');
     expect(card(false)).toContain('class="btn primary main-act" data-f="main" data-a="connect"');
   });

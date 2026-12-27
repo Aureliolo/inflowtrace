@@ -326,11 +326,12 @@ const periodLabel = (read: MemoRead): string => {
 };
 
 export function stripHtml(read: MemoRead): string {
-  if (read.deposits.length === 0) {
-    if (read.phase !== 'reading') return `<div class="strip">${testedCell()}</div>`;
+  const unfinished = read.phase === 'reading' || read.phase === 'checking';
+  if (unfinished && noMemo(read).length === 0) {
     const skeleton = '<div class="skel"></div>';
     return `<div class="strip">${cell(periodLabel(read), skeleton, '')}${cell('Owner check', skeleton, '')}${testedCell()}</div>`;
   }
+  if (read.deposits.length === 0) return `<div class="strip">${testedCell()}</div>`;
   const rows = noMemo(read);
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
