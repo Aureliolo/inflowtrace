@@ -26,6 +26,7 @@ import {
   type MemoRead,
   type Panel,
 } from './memos-model.ts';
+import { mountRefundOffer } from './refund-offer.ts';
 import { wait } from './retry.ts';
 import { browserGet, byId, control, detailEntry, redraw } from './shared.ts';
 
@@ -40,6 +41,7 @@ const io: HorizonIo = {
 
 export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void): void {
   host.innerHTML = memosShellHtml();
+  mountRefundOffer();
   const field = control('memo-account', HTMLInputElement);
   const finished = new Map<string, MemoRead>();
   let latest = 0;

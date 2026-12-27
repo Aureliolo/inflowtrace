@@ -30,6 +30,7 @@ import { badge } from './badges.ts';
 import { icon } from './icons.ts';
 import { oddList, type OddList } from './odd-memos.ts';
 import { dateOf, dayOf } from './payments.ts';
+import { offerCardHtml } from './refund-offer-model.ts';
 import { copyHtml, rowsSkeletonHtml, shortId } from './shared.ts';
 
 export const EXAMPLES = [
@@ -846,6 +847,7 @@ const UNREAD: MemoRead = {
 
 export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +
+  `<button class="btn rf-jump" type="button" id="refund-jump">${icon('return')}Try a refund you can take back, on testnet</button>` +
   `<span class="sr" id="memo-said" role="status"></span></div>` +
   `<p class="hint">A deposit with no memo does not say which customer it is for.</p>` +
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
@@ -860,5 +862,6 @@ export const memosShellHtml = (): string =>
   `</div><p class="hint">Your browser asks Stellar and StellarExpert directly. No address is sent to us.</p></form>` +
   `<div id="memo-strip">${stripHtml(UNREAD)}</div>` +
   `<div id="memo-body">${bodyHtml(UNREAD)}</div>` +
+  offerCardHtml() +
   `<p class="foot">A memo is not proof of ownership, these deposits may already be credited, and account names come from ` +
   `StellarExpert. <a href="#sandbox">Try settling one in Test mode</a></p>`;
