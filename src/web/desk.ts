@@ -89,6 +89,7 @@ import {
   linkedTx,
   movedAddress,
   openView,
+  noMatch,
   resolvedTable,
   searched,
   straysCsv,
@@ -473,7 +474,7 @@ function showResolved(desk: DeskView): void {
   const found = searched(done, searchText(), desk.treasury, config.customers);
   const html =
     done.length > 0 && found.length === 0
-      ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
+      ? noMatch('No resolved deposits match', searchText())
       : resolvedTable(found, desk.treasury, config.customers, approvers, opened, watcher.legs, now());
   const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
