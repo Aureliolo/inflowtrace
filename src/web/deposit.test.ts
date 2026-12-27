@@ -183,7 +183,7 @@ describe('the lookup', () => {
     expect(isTxHash(EXAMPLE_TX)).toBe(true);
     expect(isTxHash(EXAMPLE_TX.slice(0, -1))).toBe(false);
     expect(badHashHtml).toContain('not a transaction hash');
-    expect(badHashHtml).toContain('with 0x in front if you did not pay on Stellar.');
+    expect(badHashHtml).not.toContain('64 hex');
   });
 
   it('shows a refused hash in the page under the field, with no browser bubble', () => {

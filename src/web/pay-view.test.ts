@@ -134,7 +134,9 @@ describe('waiting view', () => {
 
   it('gives Stellar the W address and amount to scan and copy, with a note on wallet support and no SEP-7 link, since SEP-7 does not define the W form', () => {
     const html = payHtml(view({ network: 'stellar' }));
-    expect(html).toContain(
+    const [warning = '', folded = ''] = html.split('id="pay-more"');
+    expect(warning).not.toContain('formerly Freighter');
+    expect(folded).toContain(
       'Works with Varial (formerly Freighter). If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.',
     );
     expect(html).not.toContain('web+stellar');
@@ -511,7 +513,7 @@ describe('who pays the fee', () => {
     const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01 }));
     expect(rows(html)).toContain(`Transfer fee=Covered by ${MERCHANT_NAME}`);
     expect(rows(html)).toContain('To be credited=1.100022 USDC in full');
-    expect(html).toContain('Fee covered, under 5 min');
+    expect(html).toContain(`Fee covered by ${MERCHANT_NAME}, under 5 min`);
     expect(html).not.toContain('Up to');
     expect(html).not.toContain('At least');
   });
@@ -526,7 +528,7 @@ describe('who pays the fee', () => {
   it('takes it off a top-up and says nothing is covered', () => {
     const html = payHtml(view({ amount: '2.5', feeBps: 5.01 }));
     expect(rows(html).find((r) => r.startsWith('To be credited='))).toContain('At least');
-    expect(html).toContain('The fee comes out of your payment');
+    expect(html).toContain('USDC fee from your payment, under 5 min');
     expect(html.toLowerCase()).not.toContain('covered');
   });
 
@@ -562,8 +564,9 @@ describe('transfer fee', () => {
 
   it('says on an invoice before payment that the shop covers the fee', () => {
     const html = payHtml(view({ customerId: '43', amount: invoice, feeBps: 5.01 }));
-    expect(html).toContain(`Circle's transfer fee is covered by ${MERCHANT_NAME}.`);
-    expect(html).not.toContain('The fee comes out of your payment');
+    expect(html.split(`Fee covered by ${MERCHANT_NAME}`)).toHaveLength(2);
+    expect(html).not.toContain("Circle's transfer fee is covered");
+    expect(html).not.toContain('from your payment');
   });
 
   it('does not call an invoice paid in full when several payments reached it', () => {
@@ -686,7 +689,7 @@ describe('order summary', () => {
     const html = payHtml(view({ feeBps: 0, network: 'avalanche-fuji' }));
     expect(rows(html)).toEqual(expect.arrayContaining(['Transfer fee=None', 'To be credited=2.00 USDC']));
     expect(html).not.toContain('Amount must be above zero');
-    expect(html).not.toContain('comes out of your payment');
+    expect(html).not.toContain('from your payment');
     expect(html).toContain('No transfer fee, under 5 min');
   });
 
@@ -731,9 +734,9 @@ describe('the method cards', () => {
   it('shows the fee and the time of the chosen method in one line under the tabs', () => {
     const line = (over: Partial<PayView> = {}): string =>
       /<\/button><\/div><p class="hint" id="mt-offer">([^<]*)<\/p>/.exec(payHtml(view(over)))?.[1] ?? '';
-    expect(line({ feeBps: 5.01 })).toBe('Up to 0.001002 USDC fee, under 5 min');
+    expect(line({ feeBps: 5.01 })).toBe('Up to 0.001002 USDC fee from your payment, under 5 min');
     expect(line({ feeBps: 5.01, method: 'wallet' })).toBe('Takes 15 to 20 min');
-    expect(line()).toBe('Small fee, under 5 min');
+    expect(line()).toBe('Small fee from your payment, under 5 min');
     expect(line({ network: 'stellar' })).toBe('Arrives in seconds');
     expect(payHtml(view())).toContain('aria-selected="true" tabindex="0" aria-describedby="mt-offer"');
     expect(payHtml(view())).not.toContain('<small>Takes');
@@ -744,11 +747,12 @@ describe('the method cards', () => {
     expect(payHtml(view({ method: 'wallet', network: 'stellar' }))).toContain('Get test XLM</a>. Payments');
   });
 
-  it('says under the cards that the fee leaves the credit short of the amount, on the scan route only', () => {
-    const note = 'The fee comes out of your payment, so slightly less than 2.00 USDC is credited.';
-    expect(payHtml(view({ feeBps: 5.01 }))).toContain(note);
-    expect(payHtml(view({ feeBps: 5.01, method: 'wallet' }))).not.toContain(note);
-    expect(payHtml(view({ network: 'stellar' }))).not.toContain(note);
+  it('explains the fee once, in the line under the tabs, on the scan route only', () => {
+    const scan = payHtml(view({ feeBps: 5.01 }));
+    expect(scan.split('from your payment')).toHaveLength(2);
+    expect(scan).not.toContain('comes out of your payment');
+    expect(payHtml(view({ feeBps: 5.01, method: 'wallet' }))).not.toContain('from your payment');
+    expect(payHtml(view({ network: 'stellar' }))).not.toContain('from your payment');
   });
 });
 
@@ -1109,7 +1113,7 @@ describe('rest paid by wallet', () => {
     const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01, progress }));
     expect(html).toContain(`${MERCHANT_NAME} will match your payments to this invoice.`);
     expect(html).toContain('id="mt-offer">Under 5 min</p>');
-    expect(html).not.toContain('The fee comes out of your payment');
+    expect(html).not.toContain('from your payment');
     expect(html.toLowerCase()).not.toContain('covered');
   });
   it('does not say a payment can be left while it cannot be found', () => {
@@ -1121,6 +1125,19 @@ describe('rest paid by wallet', () => {
 
 describe('picking a network and paying by wallet', () => {
   const paid = { done: 1, busy: false, connected: true, missing: false, account: '0x3528' + '0'.repeat(32) + '4Dd6' };
+
+  it('marks the chosen network in the open list on a phone, with no Change beside it', () => {
+    const css = readFileSync(new URL('./pay.css', import.meta.url), 'utf8');
+    expect(css).toContain('.co .netd[open] > summary {\n    border-color: var(--accent);');
+    expect(css).toContain('.co .netd[open] > summary span {\n    display: none;');
+    expect(css).toContain('padding: 0 8px;\n    border: 1px solid var(--border-2);');
+  });
+
+  it('draws the two Copy buttons of a payment alike', () => {
+    expect(readFileSync(new URL('./pay.css', import.meta.url), 'utf8')).not.toContain(
+      '.co .kr.ad .cp {\n    background',
+    );
+  });
 
   it('folds the networks on a phone and ticks the chosen one', () => {
     expect(payHtml(view())).toContain('<details class="netd" open>');
