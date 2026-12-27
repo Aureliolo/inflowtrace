@@ -2352,6 +2352,10 @@ tr:has(.xb) {
   font-size: var(--t-md);
 }
 
+#deliveries > summary + p {
+  margin-top: var(--s2);
+}
+
 .hist-row .sub {
   display: flex;
   flex-wrap: wrap;
