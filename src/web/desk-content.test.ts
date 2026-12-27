@@ -92,7 +92,7 @@ describe('a re-read on the desk', () => {
   it('refreshes in full after falling behind, and keeps the minute pace while books and chain differ', () => {
     expect(desk).toContain('if (turn.behind) {\n      await refresh();');
     expect(desk).toContain('void reread();');
-    expect(desk).toContain('waits.ran(turn.complete);');
+    expect(desk).toContain('waits.ran(turn.complete && !circleSilent);');
   });
 });
 
