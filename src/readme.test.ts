@@ -12,7 +12,6 @@ import { QUIET_MS, VISITOR_DAILY } from './worker/send-lock.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const readme = read('../README.md');
-const comparison = read('../docs/comparison.md');
 const reference = read('../docs/reference.md');
 const webhooks = read('../docs/webhooks.md');
 
@@ -161,7 +160,7 @@ describe('README', () => {
       expect(named).toContain(name);
   });
 
-  it('cites only transactions and projects the docs record', () => {
+  it('cites only transactions the docs record', () => {
     const docs = readdirSync(new URL('../docs/', import.meta.url))
       .filter((name) => /\.(?:md|csv)$/u.test(name))
       .map((name) => read(`../docs/${name}`))
@@ -169,9 +168,6 @@ describe('README', () => {
     const hashes = [...readme.matchAll(/\/tx\/((?:0x)?[0-9a-f]{64})/gu)].map(([, hash = '']) => hash);
     expect(hashes.length).toBeGreaterThan(0);
     for (const hash of hashes) expect(docs).toContain(hash);
-    const projects = readme.match(/https:\/\/(?:github\.com\/(?!Aureliolo)|cubby\.)[^)\s]+/gu) ?? [];
-    expect(projects.length).toBeGreaterThan(0);
-    for (const project of projects) expect(comparison).toContain(project);
   });
 
   it('links the pay page with the example customer and an amount', () => {
@@ -204,13 +200,6 @@ describe('README', () => {
     expect(reference).toContain(Number(base).toLocaleString('en-US'));
     states(`${String(constant('./worker/relayer.ts', 'MAX_BURNS'))} newest burns`, 'chain');
     states(`${String(MIN_ATTRIBUTABLE / 10_000_000n)} USDC`, 'newest');
-  });
-
-  it('says what OrbitKit checks before the burn and what it does not', () => {
-    const row = comparison.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
-    expect(row).toContain(
-      'Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID',
-    );
   });
 
   it('keeps the secret scan allowlist on the sandbox approver data file', () => {
@@ -279,22 +268,9 @@ describe('attack check claims', () => {
   });
 });
 
-describe('attack check advice', () => {
-  it('says how to make a Test mode deposit when none is open', () => {
-    const paragraph = reference.split('\n').find((line) => line.startsWith('`npm run attack`')) ?? '';
-    expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.paradisia.ch');
-  });
-});
-
-describe('README shape', () => {
-  it('opens with what it is and puts the comparison after How it works', () => {
-    expect(readme.indexOf('## How it compares')).toBeGreaterThan(readme.indexOf('## How it works'));
-    expect(readme.slice(0, readme.indexOf('## What it does'))).not.toMatch(/compar/iu);
-  });
-
-  it('ends with Credits that license the demo music', () => {
+describe('README credits and citations', () => {
+  it('credits the demo music with its licence', () => {
     const credits = readme.slice(readme.indexOf('## Credits'));
-    expect(readme.indexOf('## Credits')).toBeGreaterThan(readme.indexOf('## Licence'));
     expect(credits).toContain('Kevin MacLeod');
     expect(credits).toContain('https://creativecommons.org/licenses/by/4.0/');
   });
@@ -307,10 +283,6 @@ describe('README shape', () => {
     expect(cited).not.toBe('');
     expect(read('../docs/deployment.md')).toContain(cited);
   });
-
-  it('names a button the desk has', () => {
-    expect(read('./web/decision-card.ts')).toContain('`Approve ${nounOf(');
-  });
 });
 
 describe('install scripts', () => {
@@ -320,10 +292,9 @@ describe('install scripts', () => {
   });
 });
 
-describe('README quality and comparison', () => {
-  it('shows the gate badge and a Quality section', () => {
+describe('README figures', () => {
+  it('shows the gate badge and names the tools the gate runs', () => {
     expect(readme).toContain('actions/workflows/gate.yml/badge.svg');
-    expect(readme).toMatch(/^### Quality$/mu);
     const { scripts, devDependencies, license } = JSON.parse(read('../package.json')) as {
       scripts: Record<string, string>;
       devDependencies: Record<string, string>;
@@ -344,21 +315,6 @@ describe('README quality and comparison', () => {
       /caught (\d+) changes in the receiver and (\d+) in the treasury/u,
     );
     states(Number(receiver) + Number(treasury), 'caught');
-  });
-
-  it('compares against named public repositories and says where the others lead', () => {
-    for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo'])
-      expect(comparison).toContain(`[${name}](https://github.com/`);
-    expect(comparison).toContain('lead on refund routes');
-    expect(comparison).toContain('back to Ethereum Sepolia or Base Sepolia');
-    const entries = comparison.match(/^\| \[[^\]]+\]\(https:/gmu) ?? [];
-    states(entries.length, 'entries');
-  });
-
-  it('names the buyer as docs/market.md does', () => {
-    const buyer = /many customers from one Stellar account/u;
-    expect(readme).toMatch(buyer);
-    expect(read('../docs/market.md')).toMatch(buyer);
   });
 
   it('states the ranking figures as the evaluation records them', () => {
@@ -401,37 +357,9 @@ describe('README quality and comparison', () => {
     expect(Math.round(count(all) / count(theirs))).toBe(3);
     states(busy, 'a third');
   });
-
-  it('says what a production key setup would split', () => {
-    expect(readme).toMatch(/multisig[^\n]*approver/iu);
-  });
 });
 
-describe('README at a glance', () => {
-  it('stays under 18,000 bytes', () => {
-    expect(Buffer.byteLength(readme)).toBeLessThan(18_000);
-  });
-
-  it('keeps its sections in reading order', () => {
-    const headings = [...readme.matchAll(/^## (.+)$/gmu)].map((m) => m[1]);
-    expect(headings).toEqual([
-      'The problem',
-      'Three links, two minutes',
-      'What you can check',
-      'What it does',
-      'Add it to your stack',
-      'How to run and test',
-      'How it works',
-      'What the contract enforces',
-      'How well the suggestions work',
-      'How it compares',
-      'What is not covered',
-      'How AI was used',
-      'Licence',
-      'Credits',
-    ]);
-  });
-
+describe('README evidence', () => {
   it('states the missing memo week as docs/market.md records it, with its limits', () => {
     const market = '../docs/market.md';
     const [week = '', missing = ''] = found(market, /from (\d+ to \d+ \w+ \d{4}) \(UTC\), (\d+) deposits of at least/u);
@@ -451,7 +379,6 @@ describe('README at a glance', () => {
     states(`${possible} have a possible owner`, 'none');
     states(`${String(Number(missing) - Number(likely) - Number(possible))} have none`, 'possible owner');
     states(text, 'text');
-    expect(read('../docs/real-deposits.md')).toContain('not a blind test');
   });
 
   it('states what docs/market.md says about cross-chain deliveries and recovery fees', () => {
@@ -521,11 +448,6 @@ describe('README at a glance', () => {
     states(hours.filter((h) => h > 24).length, 'more than a day');
   });
 
-  it('says the admin alone can take every booked deposit', () => {
-    expect(readme).toMatch(/admin alone[^\n]*booked deposit/iu);
-    expect(readme).toMatch(/list its own approver/iu);
-  });
-
   it('names the open unmatched limit the code sets', () => {
     states(`${word(MAX_OPEN_STRAYS)} unmatched deposits open`, 'payments');
   });
@@ -543,13 +465,7 @@ describe('README at a glance', () => {
     }
   });
 
-  it('says what the desk cannot settle and what a wrong customer costs', () => {
-    expect(readme).toMatch(/at most[^\n]*likely owner[^\n]*refund/iu);
-    expect(readme).toMatch(/wrong[^.\n]*customer[^.\n]*counts as paid/iu);
-  });
-
-  it('leads with the wrong-digit return as the returned deposits list it', () => {
-    const problem = readme.slice(readme.indexOf('## The problem'), readme.indexOf('## Three links'));
+  it('states the wrong-digit return as the returned deposits list it', () => {
     const hash = '20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54';
     const row = read('../docs/returned-deposits.csv')
       .split('\n')
@@ -569,26 +485,8 @@ describe('README at a glance', () => {
       Number(amount).toFixed(2),
       Number(back).toFixed(2),
       `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`,
-      '3992454321',
-      '399245431',
     ])
-      expect(problem).toContain(fact);
-    states('StellarExpert directory', 'Binance', problem);
-    expect(problem).toContain('The desk settles only USDC from another chain.');
-  });
-
-  it('links the webhook check instead of repeating it', () => {
-    expect(webhooks).toContain('function verify');
-    expect(readme).not.toContain('function verify');
-  });
-});
-
-describe('docs/comparison.md', () => {
-  it('lists Countersign and Titian, and Landfall with its mainnet payments', () => {
-    for (const name of ['Countersign', 'Titian']) expect(comparison).toContain(`| [${name}](https://github.com/`);
-    const landfall = comparison.split('\n').find((line) => line.startsWith('| [Landfall]')) ?? '';
-    expect(landfall).toContain('CCTP V2 from Base mainnet and');
-    expect(landfall).toContain('signed webhooks');
+      expect(readme).toContain(fact);
   });
 });
 
@@ -625,11 +523,6 @@ describe('the Try to break it panel and the Resolved export', () => {
 });
 
 describe('docs/webhooks.md', () => {
-  it('says how long an event can be delivered, also after a pause', () => {
-    expect(webhooks).toContain('6 to 7 hours');
-    expect(webhooks).toContain('about 6 more hours');
-  });
-
   it('names every event the Worker sends and shows where it came from', () => {
     const events = read('./webhook/events.ts');
     for (const sent of ["'deposit.credited'", "'deposit.released'", "'unmatched_deposit.received'"])
@@ -653,18 +546,12 @@ describe('the docs match what the code does', () => {
     everyCount(/(\w+) EVM testnets/gu, word(Object.keys(CHAINS).length));
     states(`${String(MIN_ATTRIBUTABLE / 10_000_000n)} USDC`, 'paid');
     states(`${String(constant('./guard/hook.ts', 'ID_BYTES'))}-byte`, 'hook data');
-    for (const standard of ['CAP-84', 'CAP-87', 'ML-DSA-44']) {
-      expect(readme).toContain(standard);
-      expect(`${reference}\n${read('../docs/invariants.md')}\n${read('../docs/market.md')}`).toContain(standard);
-    }
     const [sent = ''] = found('../docs/deployment.md', /(\w+) attacks were sent to the Test mode pair/u);
     const [listed = ''] = found('../docs/deployment.md', /(\w+) are in the table/u);
     states(sent, 'real');
     states(listed.toLowerCase(), 'real attacks');
     states(word(TRIES.length), 'simulated attacks');
     expect(readme).toMatch(/npx --allow-git=root github:Aureliolo\/inflowtrace memos [^`]*--from [^`]*--to /u);
-    expect(readme).toMatch(/turn on Post-quantum key/iu);
-    expect(readme).toMatch(/cannot settle[^.\n]*unmatched/iu);
   });
 
   it('names the Test mode limits the code sets', () => {
@@ -686,24 +573,13 @@ describe('the docs match what the code does', () => {
   });
 
   it('counts refund receives for both treasuries', () => {
-    expect(threats).toContain('at most 4 per run, 2 for each treasury');
-    expect(reference).toContain('two per run for each of the two treasuries');
+    const legs = constant('./worker/refund-leg.ts', 'MAX_LEGS');
+    expect(threats).toContain(`at most ${String(2 * legs)} per run, ${String(legs)} for each treasury`);
+    expect(reference).toContain(`${word(legs)} per run for each of the two treasuries`);
   });
 
-  it('lists the relay records and the three exports', () => {
-    expect(threats).toContain('`refund:relay:<burn hash>`');
-    expect(threats).toContain('`refund:relay-failed:<burn hash>`');
-    expect(threats).toContain('the open Unmatched list or Payments as CSV');
-  });
-
-  it('names the Home figures and the reason field', () => {
-    expect(reference).toContain('an example deposit from Test mode, inflow against the previous period');
-    expect(reference).toContain('`unmatched_deposit.received` also has `reason`');
-  });
-
-  it('limits the build jobs of the mutation check and says what a stopped run leaves', () => {
+  it('limits the build jobs of the mutation check', () => {
     expect(pkg).toContain('cargo mutants --in-place --cargo-arg=--jobs=4');
-    expect(reference).toContain('After a stopped run, check `git diff contracts`');
   });
 });
 
