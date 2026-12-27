@@ -211,8 +211,12 @@ export const headingOf = (result) => {
 };
 export function passLines({ deposit, owner, after }, network, possibleFrom = STEADY_FROM) {
     const credit = (memo, when) => `The sender used memo ${printable(JSON.stringify(memo))} ${when}. Crediting that customer may be the better step. Ask first.`;
-    const lines = [
+    const before = owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom)
+        ? [credit(owner.owner ?? '', 'before')]
+        : [];
+    return [
         ...(after === undefined ? [] : [credit(after, 'after this deposit, maybe for a new order')]),
+        ...before,
         `The sender's account exists and can receive ${deposit.asset}. It does not ask for a memo.`,
         'directory' in network
             ? 'StellarExpert does not list it.'
@@ -220,9 +224,6 @@ export function passLines({ deposit, owner, after }, network, possibleFrom = STE
         `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset} and no account has paid it the same amount or up to 1 ${deposit.asset} less, apart from any payment whose return memo names another transaction.`,
         'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds to other accounts. A refund from another account shows only as a payment of about the same amount among those 200.',
     ];
-    if (owner.answer === 'likely' || (owner.answer === 'possible' && owner.earlier >= possibleFrom))
-        lines.push(credit(owner.owner ?? '', 'before'));
-    return lines;
 }
 export const fieldsOf = ({ sender, asset, amount, hash }) => [
     ['Pay to', sender],
