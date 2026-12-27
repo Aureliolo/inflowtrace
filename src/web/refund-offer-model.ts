@@ -4,7 +4,7 @@ import { icon, type IconName } from './icons.ts';
 import type { Holder, LedgerResult, Step, TrialState } from './offer-run.ts';
 import { shortId } from './shared.ts';
 
-export const FINISHED_TX = 'c0de'.repeat(16);
+export const FINISHED_TX = '7b7765880eaade8cf998ddcf9edc9eaafca9f7ecf2ce8aa2518f6a4e7aa37e16';
 
 export type Shown = Pick<TrialState, 'holder' | 'results' | 'running'>;
 
