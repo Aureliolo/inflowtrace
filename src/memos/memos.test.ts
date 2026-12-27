@@ -329,6 +329,15 @@ describe('memos lists deposits with no memo', () => {
     expect(found).toMatchObject({ answer: 'unknown' });
   });
 
+  it('warns that a period under seven days can name a wrong owner', async () => {
+    const run = async (...dates: string[]) => (await runMemos([DESK, ...dates], ledger([{ day: 20 }]).io)).out;
+    const warning = 'This period is under seven days';
+    expect(await run('--from', '2026-12-20', '--to', '2026-12-21')).toContain(warning);
+    expect(await run('--from', '2026-12-20', '--to', '2026-12-21', '--check-from', '2026-12-20')).toContain(warning);
+    expect(await run('--from', '2026-12-16', '--to', '2026-12-23')).not.toContain(warning);
+    expect(await run()).not.toContain(warning);
+  });
+
   it('pages back to --from and stops there', async () => {
     const { io, urls } = ledger([
       { day: 1, from: BOB },

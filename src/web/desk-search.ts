@@ -2,10 +2,11 @@ import type { Customer } from '../recovery/types.ts';
 import type { DeskViews } from './desk-shell.ts';
 import { idQuery, searchChipHtml } from './filters.ts';
 import { filterLine, type PaymentRow, type PaymentsState } from './payments.ts';
-import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
+import { mountSearch, suggestions, type Page, type Suggestion } from './search-suggest.ts';
 import { byId, control, debounce } from './shared.ts';
 
 const SEARCH_MS = 200;
+let beyondCustomers = false;
 
 export function applySearch(): number {
   const raw = control('top-search', HTMLInputElement).value;
@@ -24,6 +25,8 @@ export function applySearch(): number {
   }
   const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
   if (none) none.hidden = shown !== 0;
+  const said = none?.querySelector('b');
+  if (said) said.textContent = `No customers match${beyondCustomers ? ', but the search box lists other results' : ''}`;
   return shown;
 }
 
@@ -53,6 +56,10 @@ export function mountDeskSearch(host: DeskSearchHost) {
   let applied = '';
   function refilter(): void {
     applied = searchBox.value;
+    const data = { customers: host.customers, rows: host.rows(), pages: [] };
+    const listed = suggestions(applied, data, host.now());
+    beyondCustomers = listed.some((s) => s.group !== 'Customers');
+    host.paying.elsewhere = listed.some((s) => s.group !== 'Payments');
     const customers = applySearch();
     host.paying.page = 0;
     host.showPayments();
@@ -66,11 +73,6 @@ export function mountDeskSearch(host: DeskSearchHost) {
   function sayPayments(): void {
     byId('filtered').textContent = filterLine(host.rows(), host.paying, host.now());
   }
-  function runSearch(move = true): void {
-    if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(host.view()))
-      host.go('payments', true);
-    refilter();
-  }
   function clearSearch(): void {
     search.close();
     setSearching(false);
@@ -82,7 +84,7 @@ export function mountDeskSearch(host: DeskSearchHost) {
     ...host.views.map(([id, label]) => ({ label, view: id })),
     { label: 'Find a deposit', href: 'deposit.html' },
   ];
-  function showPick(pick: Suggestion): void {
+  function showPick(pick: Pick<Suggestion, 'href' | 'view' | 'find' | 'open'>): void {
     if (pick.href !== undefined) {
       location.assign(pick.href);
       return;
@@ -109,20 +111,29 @@ export function mountDeskSearch(host: DeskSearchHost) {
     menuOpen: () => byId('side').classList.contains('open'),
     setSearching,
     submit: () => {
-      runSearch();
+      if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(host.view()))
+        host.go('payments', true);
+      refilter();
       setSearching(false);
     },
     show: showPick,
   });
   const typed = debounce(() => {
-    if (searchBox.value !== applied) runSearch(!search.pagesOnly());
+    if (searchBox.value !== applied) refilter();
   }, SEARCH_MS);
   searchBox.addEventListener('input', typed);
   byId('search-open').addEventListener('click', () => {
     setSearching(!(topBar?.classList.contains('searching') ?? false));
   });
-  document.addEventListener('click', ({ target }) => {
-    if (!(target instanceof Element) || !target.closest('[data-clear-search]')) return;
+  document.addEventListener('click', (event) => {
+    const { target } = event;
+    if (!(target instanceof Element)) return;
+    const found = target.closest<HTMLElement>('[data-find]');
+    if (found) {
+      event.preventDefault();
+      showPick({ view: 'payments', find: found.dataset['find'] ?? '' });
+    }
+    if (!target.closest('[data-clear-search]')) return;
     clearSearch();
     if (host.phone.matches) host.focusTitle();
     else searchBox.focus();

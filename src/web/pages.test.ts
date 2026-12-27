@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { merchantName } from '../../vite.config.ts';
-import { MERCHANT_NAME } from './config.ts';
 import { THEME_SWITCH } from './shared.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -17,12 +15,16 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
-it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
-  const missing = merchantName.transformIndexHtml(read('./404.html'));
-  expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+it('heads the 404 page with Inflowtrace and the Testnet badge, not the demo shop', () => {
+  const missing = read('./404.html');
+  expect(missing).toContain('src="./favicon.svg" alt="" width="28" height="28"><span class="bn">Inflowtrace</span>');
   expect(missing).toMatch(/<span class="badge tm"><svg [^>]*><path d="[^"]+"\/><\/svg>Testnet<\/span>/);
-  expect(missing).toContain('src="./merchant.svg"');
-  expect(read('./public/merchant.svg')).toContain('<svg');
+  expect(missing).not.toContain('merchant');
+  expect(missing).not.toContain('MERCHANT');
+});
+
+it('puts the title and its explanation in one column on a page with nothing else', () => {
+  expect(read('./pay.css')).toContain('.co.inv {\n    grid-template-columns: minmax(0, 628px);');
 });
 
 it('draws the 404 page in two parts, with the flask of the other pages', () => {
@@ -134,6 +136,12 @@ it('keeps Send test payment last in the top bar, so the wallet never moves it', 
   expect(read('./styles.css')).toContain('.top .tsend {\n  order: 2;\n}');
 });
 
+it('shows the search on Unmatched, as Customers does', () => {
+  expect(read('./desk-shell.ts')).toMatch(
+    /id="count-done">[^]{0,60}<\/div>\n<div data-search-chip><\/div>\n<div id="desk">/,
+  );
+});
+
 it('keeps the phone search button ahead of the app name, which Unmatched drops', () => {
   const desk = read('./desk-shell.ts');
   expect(desk.indexOf('id="search-open"')).toBeLessThan(desk.indexOf('class="brand"'));
@@ -173,7 +181,14 @@ it.each(['test', 'live'])('keeps the %s strip readable in every theme', (name) =
 });
 
 it.each([
-  ['ends the Updated line of Unmatched at the page edge', '#page-more:empty {\n  display: none;'],
+  ['ends the Updated line of Unmatched at the page edge', '#page-more:empty,\n.unm [data-search-chip]:empty {'],
+  ['styles the items of both More menus alike', '.menu-pop .pop button,\n.menu-pop .pop label {\n  display: flex;'],
+  ['keeps the header More menu on a phone screen', '  #page-more .menu-pop {\n    position: static;'],
+  ['levels a Resolved amount with its row', '.resolved .xb {\n  min-height: 24px;\n  margin-block: -2px;'],
+  ['gives a Resolved card one left edge on a phone', '.resolved .xb {\n    flex-direction: row-reverse;'],
+  ['opens a deposit on a phone without the hint above it', '.unm .chips, .unm > .hint) {'],
+  ['draws the Test mode button in the wallet line with no underline', '.res .btn {\n  text-decoration: none;'],
+  ['puts the back button of a deposit at the left', 'display: inline-flex;\n    margin-right: auto;'],
   ['pads the Result column like its heading', '.resolved tr.ex td {\n  padding: 0;'],
   [
     'levels a Result badge with the words after it',
@@ -192,7 +207,21 @@ it.each([
   ['draws the choice radios from the palette', "input[type='radio'] {\n  appearance: none;"],
   ['greys the pay link button until there is a link', ":is(.dc, .plink) .btn[aria-disabled='true'],"],
   ['puts the copy buttons of a customer in one column', '.cust .addr {\n  grid-template-columns: minmax(0, 1fr) auto;'],
-  ['shows one Create pay link while a customer is open', '.titlerow [data-paylink] {\n  display: none;'],
+  [
+    'puts the badge of the Home example beside its owner',
+    '.case .who {\n  display: flex;\n  justify-content: flex-start;',
+  ],
+  ['parts the test deposit note from the Home buttons', '.case .go + p {\n  margin-top: var(--s2);'],
+  ['starts the mainnet link with the buttons on a phone', '.case .go > a:not(.btn) {\n    margin-left: 0;'],
+  ['levels the Explorer icon with its word', '.tre .ext .ic {\n  align-self: center;'],
+  ['levels a treasury copy button with its address', '.tre .addr {\n  align-items: center;'],
+  ['ends the two treasury tables together', '.tre > section {\n  align-self: stretch;'],
+  ['keeps Accepts beside the network', '120px max-content 120px minmax(0, 1fr);'],
+  ['gives the treasury one left edge on a phone', '.tre .det,\n  .tre h2,\n  .tre th,'],
 ])('%s', (_name, rule) => {
   expect(read('./styles.css')).toContain(rule);
+});
+
+it('keeps the header pay link button in place when a customer is open', () => {
+  expect(read('./styles.css')).not.toContain('.titlerow [data-paylink]');
 });

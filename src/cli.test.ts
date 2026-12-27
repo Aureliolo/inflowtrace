@@ -76,7 +76,7 @@ describe('inflowtrace CLI', () => {
     );
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Commands:');
-  }, 120_000);
+  });
 
   it('prints the help and exits 2 with no arguments', async () => {
     const r = await run([], io());
@@ -336,7 +336,7 @@ describe('inflowtrace CLI', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 
   it('names the approver a forced deploy keeps before anything is sent', async () => {
     const order: string[] = [];

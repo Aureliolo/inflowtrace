@@ -276,6 +276,12 @@ describe('resolved table', () => {
     expect(view(items, {}, 'nothing like it').empty).toContain('No open deposits match');
   });
 
+  it('offers Clear search under no match only while there is a search', () => {
+    const items = [withChoice(stray({ hookCustomerId: 43n }), { kind: 'refund' })];
+    expect(view(items, {}, 'nothing like it').empty).toContain('data-clear-search>Clear search</button>');
+    expect(view(items, { status: 'Needs review' }).empty).not.toContain('data-clear-search');
+  });
+
   it('shows the approver and time from the chain event, and Not recorded when nothing is known', () => {
     const G = `G${'A'.repeat(54)}Z`;
     const signed = stray(

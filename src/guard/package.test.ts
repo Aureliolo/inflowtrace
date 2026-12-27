@@ -97,7 +97,7 @@ describe('the guard and the memo checks as a package', () => {
     expect(filesIn(dist, [scratch, join(dist, 'cli')]), 'run npm run build:guard and commit dist').toEqual(
       freshBuild('tsconfig.guard.json'),
     );
-  }, 120_000);
+  });
 
   it('refuses an unsafe plan when imported by its package name, as docs/guard.md shows', () => {
     expect(example).toContain("from 'inflowtrace/guard'");
@@ -129,7 +129,7 @@ export const address: string = depositAddress(43n, network);
     const compilerOptions = { strict: true, noEmit: true, module: 'nodenext', target: 'es2022', types: [] };
     const config = { compilerOptions: { ...compilerOptions, skipLibCheck: true }, files: ['stranger.mts'] };
     expect(typeCheck(config)).toBe('');
-  }, 120_000);
+  });
 
   it('passes the same plan once destinationCaller is the receiver', () => {
     expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe(
@@ -189,12 +189,12 @@ export const address: string = depositAddress(43n, network);
     for (const [name, code] of Object.entries(pasted)) writeFileSync(join(scratch, name), code);
     const config = { extends: '../../tsconfig.json', include: [], files: Object.keys(pasted) };
     expect(typeCheck(config)).toBe('');
-  }, 120_000);
+  });
 
   it('runs the live lookup pasted under the first block as far as the network', () => {
     const offline = "globalThis.fetch = () => Promise.reject(new Error('offline'));\n";
     expect(() => run(offline + example + lookup)).toThrow(/Error: offline/u);
-  }, 120_000);
+  });
 
   it('prints the message and attestation for mint_and_forward once Iris has them', () => {
     const message = { status: 'complete', message: '0xaa', attestation: '0xbb' };

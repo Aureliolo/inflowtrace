@@ -223,8 +223,15 @@ describe('settled stray', () => {
       choice: { kind: 'refund' as const },
     };
     const html = strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none');
-    expect(html).toContain('Decided on 2026-12-16: refund. Today the desk suggests credit customer 43 (Alice Ltd).');
+    expect(html).toContain(
+      'An approver chose refund on 2026-12-16, from what the desk showed then. Today the desk suggests credit customer 43 (Alice Ltd).',
+    );
     expect(html).not.toContain('overrode');
+  });
+
+  it('says a suggestion that still stands only once', () => {
+    expect(detail).not.toContain('Today the desk suggests');
+    expect(strayCards([stray()], config.treasury, () => '', 'none')).not.toContain('Today the desk suggests');
   });
 
   it('keeps the plain label on an open stray', () => {
@@ -325,6 +332,6 @@ it('keeps the small controls at least 24 px', () => {
   const rule = (selector: string): string => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';
   expect(rule('.fchip .fclear')).toContain('min-width: 24px;\n  min-height: 24px;');
   expect(rule('.xb')).toContain('min-height: 24px;');
-  expect(rule('.resolved :is(.badge, .xb)')).toContain('min-height: 24px;');
+  expect(rule('.resolved .xb')).toContain('min-height: 24px;');
   expect(rule('.dc-ev .dc-lnk')).not.toContain('min-height');
 });
