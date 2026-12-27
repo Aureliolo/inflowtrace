@@ -110,7 +110,8 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const held = document.activeElement?.matches(button) ?? false;
     panel = { token, html };
     draw(true);
-    if (held) byId('memo-body').querySelector<HTMLElement>(button)?.focus();
+    if (held) find(button)?.focus({ preventScroll: true });
+    find('.memo-result')?.scrollIntoView({ block: 'nearest' });
   };
   const check = async (token: bigint): Promise<void> => {
     const read = drawn;
