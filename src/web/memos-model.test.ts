@@ -236,7 +236,8 @@ describe('the missing memos page', () => {
   it('counts a deposit on an account of new memos among those it named nobody for', async () => {
     const orders = Array.from({ length: 30 }, (_, i) => `order${String(i)}`);
     const { body } = await read([...past(BOB, orders), ...past(ALICE, ['a']), { memo: 'a' }]);
-    expect(text(body)).toContain('We named nobody for the other 1.');
+    expect(text(body)).toContain('no owner was named. We hid');
+    expect(text(body)).toContain('Deposits checked with no owner named: 1.');
   });
 
   it('refuses a bad address before any request', async () => {
