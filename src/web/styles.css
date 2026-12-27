@@ -3726,6 +3726,15 @@ tr:has(.xb) {
 
 .memo-result .kv {
   align-self: stretch;
+  align-items: center;
+}
+
+.memo-result .addr {
+  align-items: center;
+}
+
+.memo-nothing {
+  padding: var(--s5);
 }
 
 .memo-own summary b {
@@ -3782,6 +3791,11 @@ tr:has(.xb) {
 
   #memo-strip .cell:last-child {
     grid-column: 1 / -1;
+  }
+
+  #memo-strip .kpi-v small {
+    display: block;
+    margin-left: 0;
   }
 
   #memo-status {

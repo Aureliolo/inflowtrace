@@ -648,6 +648,8 @@ function oddRows(odd: OddList | undefined, current?: bigint): string {
   return `${group(odd.title)}${rows.join('')}`;
 }
 
+const NOTHING_OPEN = '<p class="note memo-nothing">Choose a deposit to see it here.</p>';
+
 function splitHtml(read: MemoRead, { selected, detail = false, panel, unpicked = false }: MemoView): string {
   const rows = noMemo(read);
   const senders = historiesBySender(read.deposits);
@@ -666,7 +668,7 @@ function splitHtml(read: MemoRead, { selected, detail = false, panel, unpicked =
     `<div class="split memo-split" data-m="${detail && (selected === undefined || pane !== '') ? 'detail' : 'list'}"><div class="list">` +
     `${group('Past case, paid to Binance')}${caseRow(past)}` +
     `${noMemoList(read, rows, toldFor, selected)}${oddRows(odd, selected)}${left}</div>` +
-    `<div class="det-wrap">${casePane(past)}${pane}</div></div>`
+    `<div class="det-wrap">${casePane(past)}${pane || (past ? '' : NOTHING_OPEN)}</div></div>`
   );
 }
 
