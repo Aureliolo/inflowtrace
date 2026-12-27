@@ -19,11 +19,11 @@ The money came back almost 35 hours later.
 Twelve minutes before the mistake, the same sender used 399245431.
 
 6
-00:00:24,172 --> 00:00:30,012
+00:00:24,172 --> 00:00:31,112
 Inflowtrace names the possible owner of that deposit.
 
 7
-00:00:30,012 --> 00:00:35,736
+00:00:31,112 --> 00:00:35,736
 No memo here. The sender's history suggests an owner.
 
 8
@@ -60,7 +60,7 @@ The refund returns to the sender, on the chain it came from.
 
 16
 00:01:10,894 --> 00:01:14,894
-Cut here. The refund took 1 min 43 s to arrive.
+Cut here. The refund took 1 min 42 s to arrive.
 
 17
 00:01:14,927 --> 00:01:18,900
@@ -88,7 +88,7 @@ Credited. The contract booked the money to customer 43.
 
 23
 00:01:44,522 --> 00:01:48,500
-Alice Ltd is demo data. The deposit and credit are real.
+We sent this deposit. Alice Ltd is demo data. The credit is real.
 
 24
 00:01:48,500 --> 00:01:52,514
