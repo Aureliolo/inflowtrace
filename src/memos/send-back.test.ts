@@ -315,6 +315,14 @@ describe('checking a refund', () => {
     expect(out).not.toContain('No sign against a refund');
   });
 
+  it('puts the advice to credit a likely owner before the limits', async () => {
+    const before = [10, 12, 14, 18].map((day) => ({ memo: '7', day }));
+    const { out } = await runMemos([POOL, '--send-back', HASH], fakeWorld({ sent: [DEPOSIT, ...before] }).io);
+    expect(out).toContain(
+      'No sign against a refund\nThe sender used memo "7" before. Crediting that customer may be the better step. Ask first.',
+    );
+  });
+
   it.each<[string, Sent[]]>([
     [
       'a memo before',

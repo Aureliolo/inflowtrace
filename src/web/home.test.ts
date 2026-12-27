@@ -676,7 +676,7 @@ describe('the Test mode example', () => {
 
   it('shows the last settled deposit with its transaction and the send button', () => {
     const html = exampleHtml({ state: 'settled', amount: '1.35 USDC', outcome: 'Refunded', url: 'https://x/tx/1' });
-    expect(html).toContain('1.35 USDC</b>: refunded. <a href="https://x/tx/1"');
+    expect(html).toContain('<p class="kpi-v">1.35<small>USDC</small></p><p>Refunded. <a href="https://x/tx/1"');
     expect(html).toContain('class="btn primary" type="button" data-send>Send test payment</button>');
     expect(exampleHtml({ state: 'none' })).toContain('data-send>Send test payment</button>');
     expect(exampleHtml({ state: 'none' })).toContain(
