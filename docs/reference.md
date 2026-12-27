@@ -233,7 +233,7 @@ Three static pages: the desk, the pay page and Find a deposit. The desk has thes
 - Test mode.
 - Treasury.
 
-The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address.
+The demo desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address.
 
 It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names.
 
@@ -262,7 +262,7 @@ Decision is what was chosen and Status is where it stands, so a refund has the D
 
 The Resolved export has no date filter: it holds every resolved deposit, and the date columns let you cut a period in a spreadsheet. A From and To date range, in UTC, is on the Payments page, whose "Export" follows the filters, and on the open Unmatched list.
 
-The live desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. A customer that is not set up on the treasury shows as "Not set up" and cannot be picked.
+The demo desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. A customer that is not set up on the treasury shows as "Not set up" and cannot be picked.
 
 A refund goes back to exactly the paying address. The card reads that address's code on the source chain and warns when it is a contract, or says that it could not check. A card that is on screen when someone else settles its deposit stays there and says it was already settled.
 
