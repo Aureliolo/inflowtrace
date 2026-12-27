@@ -324,6 +324,29 @@ describe('the decision card', () => {
     expect(html).toMatch(/Install wallet<\/a><button [^>]*data-a="connect"/);
   });
 
+  it('says at the button that a press found no wallet', () => {
+    const none: DecisionView = { ...strong, wallet: { kind: 'none', missing: true } };
+    const connect = vi.fn();
+    const { card, html, press } = mount({ connect });
+    card.show(none);
+    expect(html()).not.toContain('class="dc-none"');
+    press('connect');
+    card.show(none);
+    expect(connect).toHaveBeenCalled();
+    expect(html()).toContain('<p class="dc-none" role="alert">No wallet found. Install one, then press again.</p>');
+  });
+
+  it('fills the Test mode link and not Connect when no wallet is found', () => {
+    const card = (missing: boolean): string => {
+      const view: DecisionView = { ...strong, wallet: { kind: 'none', ...(missing && { missing }) } };
+      return decisionCard(view, { picked: defaultPick(view), check: OK }, NOW);
+    };
+    expect(card(true)).toContain('<a class="btn primary" href="#sandbox" data-go="sandbox">Try it in Test mode</a>');
+    expect(card(true)).toContain('class="btn main-act" data-f="main" data-a="connect"');
+    expect(card(false)).toContain('<a href="#sandbox" data-go="sandbox">Try it in Test mode</a>');
+    expect(card(false)).toContain('class="btn primary main-act" data-f="main" data-a="connect"');
+  });
+
   it('marks the button that is still looking, so the header keeps its wallet away', () => {
     const view: DecisionView = { ...strong, wallet: { kind: 'none', looking: true } };
     expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain('data-wallet-wait>');
@@ -580,6 +603,10 @@ function mount(hooks: Partial<DecisionHooks> = {}) {
       (host.querySelector(`[data-f="${key}"]`) as Control).focus();
     },
     choose: (value: string) => listeners.get('change')?.({ target: { type: 'radio', value } }),
+    press: (action: string) => {
+      const button = { dataset: { a: action }, getAttribute: () => null };
+      listeners.get('click')?.({ target: { closest: (s: string) => (s === '[data-a]' ? button : null) } });
+    },
     html: () => [...slots.values()].map((s) => s.innerHTML).join(''),
     status: () => text(slots.get('status')?.innerHTML ?? ''),
   };

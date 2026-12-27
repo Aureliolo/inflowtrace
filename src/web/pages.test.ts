@@ -134,6 +134,12 @@ it('keeps Send test payment last in the top bar, so the wallet never moves it', 
   expect(read('./styles.css')).toContain('.top .tsend {\n  order: 2;\n}');
 });
 
+it('shows the search on Unmatched, as Customers does', () => {
+  expect(read('./desk-shell.ts')).toMatch(
+    /id="count-done">[^]{0,60}<\/div>\n<div data-search-chip><\/div>\n<div id="desk">/,
+  );
+});
+
 it('keeps the phone search button ahead of the app name, which Unmatched drops', () => {
   const desk = read('./desk-shell.ts');
   expect(desk.indexOf('id="search-open"')).toBeLessThan(desk.indexOf('class="brand"'));
@@ -173,7 +179,14 @@ it.each(['test', 'live'])('keeps the %s strip readable in every theme', (name) =
 });
 
 it.each([
-  ['ends the Updated line of Unmatched at the page edge', '#page-more:empty {\n  display: none;'],
+  ['ends the Updated line of Unmatched at the page edge', '#page-more:empty,\n.unm [data-search-chip]:empty {'],
+  ['styles the items of both More menus alike', '.menu-pop .pop button,\n.menu-pop .pop label {\n  display: flex;'],
+  ['keeps the header More menu on a phone screen', '  #page-more .menu-pop {\n    position: static;'],
+  ['levels a Resolved amount with its row', '.resolved .xb {\n  min-height: 24px;\n  margin-block: -2px;'],
+  ['gives a Resolved card one left edge on a phone', '.resolved .xb {\n    flex-direction: row-reverse;'],
+  ['opens a deposit on a phone without the hint above it', '.unm .chips, .unm > .hint) {'],
+  ['draws the Test mode button in the wallet line with no underline', '.res .btn {\n  text-decoration: none;'],
+  ['puts the back button of a deposit at the left', 'display: inline-flex;\n    margin-right: auto;'],
   ['pads the Result column like its heading', '.resolved tr.ex td {\n  padding: 0;'],
   [
     'levels a Result badge with the words after it',

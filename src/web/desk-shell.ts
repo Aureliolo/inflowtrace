@@ -77,6 +77,7 @@ ${homeHeadHtml()}
 <button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done">` +
     `</span></button>
 </div>
+<div data-search-chip></div>
 <div id="desk">
 <div data-tab="open" id="strays-open">${listLoadingHtml()}</div>
 <div data-tab="done" id="strays-done" hidden></div>
