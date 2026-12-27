@@ -37,11 +37,11 @@
     "build:cli": "tsc -p tsconfig.cli.json"
   },
   "dependencies": {
-    "@noble/post-quantum": "0.8.0",
+    "@noble/post-quantum": "0.8.1",
     "@stellar/freighter-api": "6.0.2",
     "@stellar/stellar-sdk": "17.5.0",
     "uqr": "0.1.3",
-    "viem": "2.58.14"
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -54,24 +54,24 @@
     "fast-check": "5.0.1",
     "hardhat": "3.25.0",
     "jscpd": "5.4.4",
-    "knip": "6.57.0",
+    "knip": "6.58.0",
     "patch-package": "8.0.1",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
     "solhint": "6.2.5",
     "stylelint": "18.3.0",
     "stylelint-config-standard": "41.1.0",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
-    "vite": "8.4.4",
+    "typescript": "7.1.2",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.6",
     "vitest": "5.1.2",
-    "wrangler": "4.176.0"
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "axios": "1.23.0",
     "zod": "4.6.7",
-    "glob": "15.0.9",
-    "minimatch": "11.0.19",
+    "glob": "15.0.10",
+    "minimatch": "11.0.22",
     "@stellar/freighter-api": {
       "semver": "7.8.6"
     }
