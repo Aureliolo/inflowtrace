@@ -147,7 +147,7 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
 
 ## What the contract enforces
 
-The **main treasury** keeps an older build, from commit `956f6a3` before the post-quantum approver: its approver settles any amount alone, pays out unrecorded funds alone, and there is no batch release. The **Test mode treasury** runs the source in this repo, with approval limits.
+The **main treasury** keeps an older build, from commit `2e22447` before the post-quantum approver: its approver settles any amount alone, pays out unrecorded funds alone, and there is no batch release. The **Test mode treasury** runs the source in this repo, with approval limits.
 
 Both enforce that:
 
