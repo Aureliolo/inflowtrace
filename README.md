@@ -4,7 +4,7 @@
 
 Inflowtrace finds deposits that arrived without a customer ID, called a memo on Stellar. It looks for signs that a refund would be a mistake, and names a likely owner where there is evidence. Most have none. That works on mainnet today, read only. It is for a business that credits many customers from one Stellar account, such as an exchange.
 
-- **Check before refunding.** In one week, the check advises against a plain refund of 80 of 114 real deposits with no memo. 42 of those stops rest on a later payment that looks like a return. There are only 27 such payments, so counting each once, at most 27 deposits can be back already ([count](docs/market.md#how-often-it-happens-on-mainnet)). How often it stops a refund wrongly is not measured yet. A pass is not proof, so a testnet trial sends the refund as an offer the business can take back until the sender accepts it, enforced by the Stellar ledger.
+- **Check before refunding.** In one week, the check advises against a plain refund of 80 of 114 real deposits with no memo. 42 of those stops rest on a later payment that looks like a return. They name only 27 different payments, so some share one ([count](docs/market.md#how-often-it-happens-on-mainnet)). As a test we hid the memo of 150 deposits that had one. It stopped 12 of them (8%) on a later payment, most likely a chance match, and 106 for other reasons ([test](docs/market.md#the-check-on-deposits-that-had-a-memo)). A pass is not proof, so a testnet trial sends the refund as an offer the business can take back until the sender accepts it, enforced by the Stellar ledger.
 - **A real mistake, spotted.** A 20.14 USDC payment to Binance had one memo digit too many. It [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later. Inflowtrace names the possible owner.
 - **Tested with the memo hidden.** 57,848 real deposits: "likely" owner 3,745 right, 30 wrong. "Possible" owner 2,286 right, 788 wrong.
 - **Settlement, on testnet.** For USDC from another chain, a person approves a credit or a refund. Our own 2 USDC test was [refunded once both approver keys had signed](https://stellar.expert/explorer/testnet/tx/8fbd0ade626edeefefb9ba5ed2338c106c61417989e78ad7b0bdaa84ab95cf11).
@@ -26,7 +26,7 @@ npm run guard -- examples/stranded/2026-10-03-base-20.json
 
 In [one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026, 25,886 deposits of at least 1 XLM or 1 USDC reached exchange accounts that require a memo. 114 had no memo and no muxed address (with the ID inside). They held 20,424 USDC and 122,340 XLM. 12 more held text instead. 58 of the 114 came from accounts listed under an exchange's name.
 
-The refund check advises against a plain refund of 80. Each deposit counts once, under the first reason found: a later payment looks like a return (42), the sender is listed as an exchange (30) or looks shared (7), or it is a possible own transfer (1). The 42 point at only 27 later payments, so counting each once, at most 27 can be real returns. This is not proof.
+The refund check advises against a plain refund of 80. Each deposit counts once, under the first reason found: a later payment looks like a return (42), the sender is listed as an exchange (30) or looks shared (7), or it is a possible own transfer (1). The 42 name only 27 different later payments, so some share one. This is not proof.
 
 Limits of these figures:
 
@@ -191,7 +191,7 @@ We compared 20 other entries ([full table](docs/comparison.md)). We found none t
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
 | [Cubby](https://github.com/blockchaincali/cubby) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
-| [Landfall](https://github.com/angelraph/landfall) | "Not matched yet", until the business credits it to an invoice | Real USDC from Base mainnet and back, attacks on its live contract |
+| [Landfall](https://github.com/angelraph/landfall) | "Not matched yet", until the business or its operator credits it to an invoice | Real USDC from Base mainnet and back, three invoices paid, a trial page with no wallet, attacks on its live contract |
 | [Rossby](https://github.com/KayProject/rossby) | Its sender signs for a refund or a credit | Exchange refunds that carry the memo |
 
 ## What is not covered

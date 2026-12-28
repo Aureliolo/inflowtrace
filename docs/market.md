@@ -21,7 +21,7 @@ What you can use today:
 | The customer, in fees | 5% at [Binance.US](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). 50 USDT or USDC at [Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits). In our trace, returns were 1 USDC or 0.004 XLM short |
 | The customer, in time | A median of 67 hours for the [66 returns we traced](#what-happens-to-such-a-deposit). [Bitget](https://www.bitgetapp.com/support/articles/12560603811939) gives a typical 10 business days |
 | The business, in staff work | [MEXC](https://www.mexc.com/support/articles/15441726005529) says recovery "requires substantial manual review and processing". No public source gives the cost in money or hours |
-| The business, paying twice | In our week, a later payment looked like a return for 42 of 114 deposits with no memo. They share 27 such payments, so counting each once, at most 27 can have been sent back ([below](#how-often-it-happens-on-mainnet)) |
+| The business, paying twice | In our week, a later payment looked like a return for 42 of 114 deposits with no memo. They name only 27 different payments, so some share one ([below](#how-often-it-happens-on-mainnet)) |
 
 Some depositors pay a recovery fee, as the table shows, so a business may already recover part of its cost. What it would gain here is less staff time and fewer wrong refunds. We have measured neither.
 
@@ -53,7 +53,7 @@ Inflowtrace starts from the ledger instead, without waiting for a request:
 
 - It lists the deposits with no memo.
 - It names a likely or possible owner where the sender's earlier payments give one. That is rare: 14 of the 114 in [our week](#how-often-it-happens-on-mainnet).
-- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 a later payment looks like a return, and if it is one, a second refund would pay twice. They share 27 such payments, so counting each once, at most 27 can be real returns. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
+- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 a later payment looks like a return, and if it is one, a second refund would pay twice. They name only 27 different payments, so some share one. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
 
 An exchange also holds its own records, which we do not see. It may match better than we can.
 
@@ -117,12 +117,31 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 
 - 27 of the 114 left an account labelled as Binance's own and went to another exchange, so even a withdrawal from a large exchange arrives without a memo.
 - 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
-- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because a later payment looks like a return. They share 27 such payments, so counting each once, at most 27 can be real returns. How often the check stops a refund wrongly is not measured yet. It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain data entry that asks for a memo (SEP-29).
+- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because a later payment looks like a return. They name only 27 different payments, so some share one. How often that is a chance match is [tested below](#the-check-on-deposits-that-had-a-memo). It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain data entry that asks for a memo (SEP-29).
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. This count does not show whether the exchange found the owner another way. Some deposits came back, [as counted below](#what-happens-to-such-a-deposit).
 - An ID that belongs to nobody cannot be seen from outside, so it is not counted. Some unusual memos do show. In the same week 12 more deposits, from 11 senders, carried a text memo that is not a number, at accounts with at least 20 memos of which at least 95% are numbers. They held 29,894 XLM and 2,665 USDC and are listed in [not-a-number-week.csv](not-a-number-week.csv). The ledger does not show whether the exchange credited them anyway.
 - A number with an unusual number of digits shows too, where one length covers at least 99% of at least 500 number memos. Three accounts pass: Binance, MEXC and Changelly. From 2 to 22 December 2026 the rule lists 14 deposits there. 5 had a matching return or repeat payment, none looked like a real customer and 9 are unknown. Over the 29 days from 25 November to 23 December it lists 19, of which 6 had a matching return or repeat payment, 1 looked like a real customer and 12 are unknown. A wrong digit that keeps the length is not seen.
+
+## The check on deposits that had a memo
+
+A check that stops everything would be useless. So on 28 December 2026 we hid the memo of 150 deposits that had one and ran the same check on them. They came from the same week and accounts as the 114, chosen at random in the same mix of account and asset. Each is listed in [hidden-memo-test.csv](hidden-memo-test.csv).
+
+| Result | 150 with the memo hidden | The 114 with no memo, read the same day |
+| --- | --- | --- |
+| Stopped, a later payment looks like a return | 12 (8%) | 41 (36%) |
+| Stopped, the sender looks shared | 72 (48%) | 7 (6%) |
+| Stopped, the sender is listed as an exchange | 31 (21%) | 31 (27%) |
+| Stopped, the sender is too busy to read | 3 (2%) | 0 |
+| Stopped, a possible own transfer | 0 | 1 (1%) |
+| No sign against a refund | 32 (21%) | 34 (30%) |
+
+- The 12 are most likely chance matches, since a deposit with its memo is normally credited. They come from 7 senders, so 8% is rough. A few may have been sent back all the same.
+- The check stops most deposits of either kind. Most stops on the 150 concern the sender, who may pay for several customers. A refund to such an address can miss the customer, so we do not count those as wrong. We have not checked them one by one.
+- It is a rough comparison. The 150 are larger, with a median amount of 408 against 44, and fewer of their senders have a directory label.
+- Leave out the labelled senders and the 12 deposits we know came back, and a later payment stops 3 of the other 44 with no memo (7%), against 9 of 116 with one (8%). So for senders with no label, beyond the known returns, such a stop is mostly chance and only a reason to look.
+- The answer changes with the day, because the check reads a sender's last 200 payments.
 
 ## What happens to such a deposit
 

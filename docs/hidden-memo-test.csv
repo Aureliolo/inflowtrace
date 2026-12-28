@@ -1,0 +1,151 @@
+time_utc,exchange,asset,amount,transaction,check_result
+2026-12-16T00:58:30Z,Kraken,XLM,545.7204446,https://stellar.expert/explorer/public/tx/063cd99022ca44924eadb8cfdece5a1a31503f3eadee14e494b34714edcc4638,sender listed as an exchange
+2026-12-16T01:10:25Z,Binance,XLM,180528.7499015,https://stellar.expert/explorer/public/tx/64056e01e6c9f04da557a3785492a38568336fa379655772cfb8a7fb6f89824f,sender looks shared
+2026-12-16T01:33:00Z,Coinbase,USDC,14979,https://stellar.expert/explorer/public/tx/c87479f928cc0427441c8fb68614afb9e9097e9063ef6de1f01a0d1a89989da4,sender listed as an exchange
+2026-12-16T01:38:15Z,Binance,XLM,2135.2718042,https://stellar.expert/explorer/public/tx/e376a4c7d1aeab4e7af0e285c58a99b7c09aea78a3a3d7f70303013687ed049b,sender looks shared
+2026-12-16T05:10:12Z,Binance,USDC,3.02,https://stellar.expert/explorer/public/tx/fb62bead272cfb2e95aeaa4e3ebd7e1438062adf3741852b48adeb698c9c7377,later payment looks like a return
+2026-12-16T06:35:08Z,Binance,USDC,53.68,https://stellar.expert/explorer/public/tx/7e94ff786d55ec27c5f96dbc0a1dd13f28a731dd7e2f537440b50316cd9ffc8e,sender looks shared
+2026-12-16T06:46:53Z,Binance,XLM,62.4637656,https://stellar.expert/explorer/public/tx/7774881791ad0e9385270e9f7ac35d4b153065406087e73dd4dadf413f4a4fb5,sender looks shared
+2026-12-16T07:09:53Z,Coinbase,USDC,77.66,https://stellar.expert/explorer/public/tx/bda6b65950bf33e157ba574a47e4ea2b9b7918b5a50194422b8161f70b690be7,sender looks shared
+2026-12-16T08:58:54Z,Binance,XLM,1.367991,https://stellar.expert/explorer/public/tx/f44abdff690e6556592f9fba5fd27292379a218370192a7025cae373f1816420,sender listed as an exchange
+2026-12-16T09:12:54Z,Binance,USDC,375,https://stellar.expert/explorer/public/tx/7dc0e342a340cab6f8907c5f238e5c1ea1b0e0426d5633f0892107d67b8924c1,sender looks shared
+2026-12-16T10:01:04Z,Binance,USDC,506.43,https://stellar.expert/explorer/public/tx/ac4874bdf660d0e771817ebe2cc0ecbcfb5392afd4a579cd0e0422490963543c,sender looks shared
+2026-12-16T11:03:10Z,Kraken,XLM,12624.93,https://stellar.expert/explorer/public/tx/218f195f19ee13fed5f099d33be7bfed2ff99d0b6a0564562970d5bb8c6c68e7,sender listed as an exchange
+2026-12-16T12:20:38Z,Coinbase,XLM,74.3350051,https://stellar.expert/explorer/public/tx/76db9833760290643b615300c960351eb5b0fdd2ec9ffc250a6543c28a0d9ec6,sender listed as an exchange
+2026-12-16T12:27:48Z,Binance,XLM,159.1631821,https://stellar.expert/explorer/public/tx/8c3a67247a3bd2697205e6ad83a5547acc005cc75c14177d61c03df4bf414d69,no sign against a refund
+2026-12-16T12:27:58Z,Binance,XLM,5,https://stellar.expert/explorer/public/tx/a14606149019bedac5de158137a92d1dab08b8e4fc6a5343a194ba7f376c3acb,no sign against a refund
+2026-12-16T13:34:39Z,Binance,XLM,1.02197,https://stellar.expert/explorer/public/tx/d584cb017358f86ce30660144d507c51beafeb4b409fc0fc4fe56308e2549022,sender looks shared
+2026-12-16T14:43:54Z,Binance,USDC,142.5,https://stellar.expert/explorer/public/tx/6df28fe80978ce012e3c1494a70467e7348d572366510d57ee51069d1b1d7c0e,sender looks shared
+2026-12-16T16:25:25Z,Binance,XLM,1293.996,https://stellar.expert/explorer/public/tx/074152782a823d0c2e85a01086dea566ab6d0fce2d2f4cfe520d37d805921635,sender looks shared
+2026-12-16T17:16:36Z,Binance,XLM,553091.0364696,https://stellar.expert/explorer/public/tx/c75466c6a305816bc6535f1d70b3a769fb638e65b5ec73b29d7da34a686fb757,sender looks shared
+2026-12-16T17:38:06Z,Coinbase,XLM,952.2877155,https://stellar.expert/explorer/public/tx/a1c130eafc7f4b0e3acb44b8daad23fa40d2e1d447add2f6b30581e69eb7d5c2,no sign against a refund
+2026-12-16T17:56:26Z,Coinbase,XLM,2496.585,https://stellar.expert/explorer/public/tx/53220b7281eeb92692c60fdf1a70c2a2bc8df386bbcedec4d43083f37b9a5f24,sender too busy to read
+2026-12-16T18:22:01Z,Binance,XLM,300,https://stellar.expert/explorer/public/tx/ca985e7027e7544de7625aa29679f91b483e429e690edfbd1fb31f413258298b,sender looks shared
+2026-12-16T19:06:32Z,Binance,USDC,169.57,https://stellar.expert/explorer/public/tx/0ab488a0504d9b306da338d3231fb50ff4087aa3c1f137697261c3b4f461804c,sender looks shared
+2026-12-16T19:45:47Z,Binance,XLM,827.5213771,https://stellar.expert/explorer/public/tx/5e3cb8e73cfd9c433aba4ce419c0a0fc9d73ea652cb9488af8b8a1933ccc8509,sender looks shared
+2026-12-16T21:13:08Z,Kraken,XLM,5252,https://stellar.expert/explorer/public/tx/a0234621f1f417f0af7eba951fa9ffa3ab2aa717ec86fbecd40829c5228e8032,no sign against a refund
+2026-12-16T21:27:23Z,Binance,XLM,20.58,https://stellar.expert/explorer/public/tx/9bfeecf5de96622cf58003fe859de769ddb86013949f628b4b2ce51ee00e0300,later payment looks like a return
+2026-12-16T22:06:28Z,Binance,XLM,572.0074047,https://stellar.expert/explorer/public/tx/ffccb077c7cf596b82b9a481278b4c24d69f584c5800469ffc58fb2afd5899b2,no sign against a refund
+2026-12-17T00:18:50Z,Kraken,XLM,759.4591388,https://stellar.expert/explorer/public/tx/5fa4636082a20baf1425f2d280553c62c761647f6f417b6fb2bc0f68bafb14c5,sender listed as an exchange
+2026-12-17T01:00:10Z,Binance,XLM,185.263709,https://stellar.expert/explorer/public/tx/a6504ee5ece1ed19fa87eea156d5729936e3b19d1ad692ccc588bcdb173261d4,sender looks shared
+2026-12-17T01:14:20Z,Binance,USDC,333.75,https://stellar.expert/explorer/public/tx/b1719e9f1609eca0e78f7698bf74802d12eaef39aff951f6792f276a235087b9,sender looks shared
+2026-12-17T01:30:00Z,Binance,XLM,367.0442695,https://stellar.expert/explorer/public/tx/65ffb8db22e5541ac3b7d9167984d890e8162b389c724946e441bcfddbabd18b,sender looks shared
+2026-12-17T02:25:15Z,Coinbase,XLM,517.1678221,https://stellar.expert/explorer/public/tx/78715443af31ec430bb244bdc4fda3f9fe4fcbd7e66b1fd12276f7a6047c66cf,sender listed as an exchange
+2026-12-17T04:34:11Z,GateIO,XLM,94.0287201,https://stellar.expert/explorer/public/tx/6754ad6f06d51db1793d817ce64828f9407f6c972be4a3fbea7cf082a2962255,sender looks shared
+2026-12-17T06:14:07Z,Coinbase,XLM,2302.3648412,https://stellar.expert/explorer/public/tx/778ff29edfd0bcb9d68a1129df1cfd5d4905a33eb6d42d9299679e46bddea3ce,sender listed as an exchange
+2026-12-17T06:16:27Z,Binance,XLM,79845.7287139,https://stellar.expert/explorer/public/tx/ab4dcfcbc388379134245986e88eabd92329543c69c9aa6dae79625b9c6bb11c,sender looks shared
+2026-12-17T08:10:03Z,Binance,XLM,16009.98,https://stellar.expert/explorer/public/tx/24563fb0ac6f98b51538be40ae5954f9cb30995db5c677fba42a1efe4658387f,sender looks shared
+2026-12-17T08:11:03Z,SideShift,USDC,34.3406931,https://stellar.expert/explorer/public/tx/c6f8687e6a580fcd4526b1be73de5a6db1dac073307967d7526b56878c13427b,no sign against a refund
+2026-12-17T08:43:38Z,Binance,XLM,1.4477259,https://stellar.expert/explorer/public/tx/2935ac7155aed5f5d1bbebf8150508c62f82e988f0b04eaeefece5efceee39cb,no sign against a refund
+2026-12-17T09:30:43Z,Kraken,XLM,25,https://stellar.expert/explorer/public/tx/61551c1dd6e8425c27df5aef7e9bde44cceca701b4e1df74a9405306fbb90386,later payment looks like a return
+2026-12-17T10:22:48Z,Binance,XLM,89115.2,https://stellar.expert/explorer/public/tx/74634a1d9a47331a973646d6dd66c379270b76d58491a202de756735a67b9de7,sender listed as an exchange
+2026-12-17T13:56:45Z,Binance,USDC,297.9,https://stellar.expert/explorer/public/tx/b67fe8240d1af65f1fcdfce413528fa9417623c70e8d7279b39620b61f67e590,sender looks shared
+2026-12-17T14:50:51Z,Binance,XLM,14645,https://stellar.expert/explorer/public/tx/c0fdf41afd5e1a675fece664cc1723c6307180ac2a83c8ed398bb84e091b9739,sender looks shared
+2026-12-17T16:55:53Z,Coinbase,XLM,1981.8793624,https://stellar.expert/explorer/public/tx/3c54513fb1c930164424140bb74c69f8fdfd65d3314c5e49f39236747f2b9617,no sign against a refund
+2026-12-17T16:58:53Z,Binance,USDC,5.52,https://stellar.expert/explorer/public/tx/4c13fa01c29cc1d8f6df6564ef672230da8a910e354070de06a71f6f457f15f6,later payment looks like a return
+2026-12-17T19:59:11Z,Kraken,XLM,7.996,https://stellar.expert/explorer/public/tx/5dfad445c7995843c065c70e4e5c559ee9c94f8a9d24bbe72e9511fbf9086ea0,sender listed as an exchange
+2026-12-17T21:24:27Z,Coinbase,XLM,5623.7631928,https://stellar.expert/explorer/public/tx/29f0af7697cbf6b1f604bda08c0ba376d1dbd9ead8e51694298ed346838b76c4,no sign against a refund
+2026-12-17T22:59:51Z,Binance,XLM,1,https://stellar.expert/explorer/public/tx/364ce862774be20756da3d740797f65f43ea4deb3877f66f60d2aebf20dd903a,no sign against a refund
+2026-12-17T23:11:37Z,Binance,XLM,311509,https://stellar.expert/explorer/public/tx/19f130f5a028446f037da5661342b7fd2ae3092d9326295b623dbb318bac7d9c,no sign against a refund
+2026-12-18T01:52:27Z,Binance,XLM,236.24,https://stellar.expert/explorer/public/tx/6f0b014a9a4337d63986f6a9d10455c910b30b5f596a3ab0a5086d390426577a,sender looks shared
+2026-12-18T03:09:38Z,Binance,XLM,7.99598,https://stellar.expert/explorer/public/tx/73948e308aa3f0a3d21f660b17f6fe86cb1e66fc1d8ebd0ffd730138646274ec,no sign against a refund
+2026-12-18T08:23:00Z,SideShift,USDC,3,https://stellar.expert/explorer/public/tx/2de11b9ef918a73637fa70e4635da7071cca5b7618ce0178e7f53cbf4ecc0427,no sign against a refund
+2026-12-18T08:54:06Z,MEXC,XLM,120.4663003,https://stellar.expert/explorer/public/tx/fb309542e0d21fbe0e73fdf34e6b9027ba1b41ad1e85be0c5a9a07367c8b88e0,sender looks shared
+2026-12-18T09:09:31Z,Binance,XLM,184307.8354281,https://stellar.expert/explorer/public/tx/a30f6ed837319f0d386bf9c9e4af9b3ce3f7b2b6981b6ce9b285f98ec89550e5,sender looks shared
+2026-12-18T09:29:16Z,Bitpanda,XLM,350.2172993,https://stellar.expert/explorer/public/tx/5ab86a12afdc917521e9abbbcf48df4c5f8b80d3fdeb2f06eb1b569d05806fa6,no sign against a refund
+2026-12-18T09:41:36Z,Bitpanda,XLM,1050.6519779,https://stellar.expert/explorer/public/tx/2d5394537a8b8bae5147d60db474628bde4725b10aa1fc257f79d0e760193e18,no sign against a refund
+2026-12-18T09:53:31Z,MEXC,XLM,1203.3374669,https://stellar.expert/explorer/public/tx/f68ff79813fb26187878f824e164547270d41f342ce7d97c2f2d2ad73123e99d,sender looks shared
+2026-12-18T10:49:02Z,Binance,XLM,1084.2177293,https://stellar.expert/explorer/public/tx/9fce771962de74b419f7ba1e94c0e631b54eab5d96ad135587dd3a211050d6f8,sender looks shared
+2026-12-18T11:16:38Z,Kraken,XLM,4416.645,https://stellar.expert/explorer/public/tx/4943032a44869b17713b650ebb56dab1efcdc9f96e2794ed32498f9dbdfb4a31,sender too busy to read
+2026-12-18T11:40:23Z,Binance,XLM,3.539,https://stellar.expert/explorer/public/tx/2c328345406a4edcd66002153f7348b29b8a50349705e60fe9a20357aed1a504,sender looks shared
+2026-12-18T11:54:48Z,Kraken,XLM,16.118,https://stellar.expert/explorer/public/tx/6fb3b498652bf105303839b0fdbbbb18b5678b3bd6a6852a6c341773e5fcbf17,sender listed as an exchange
+2026-12-18T11:57:23Z,GateIO,XLM,2255.2965584,https://stellar.expert/explorer/public/tx/830d88977d3e52e30f00c06ff8903900b4ecc0ae8e709a8e30a89f35d9d30a39,sender looks shared
+2026-12-18T13:52:10Z,Coinbase,XLM,35535.0884417,https://stellar.expert/explorer/public/tx/83ebf6f3a68ca6aae537bcb9a576f4880ae714069bfe36338050ffbe67145116,no sign against a refund
+2026-12-18T14:10:25Z,Kraken,XLM,25,https://stellar.expert/explorer/public/tx/7f91669611113eb2697f11956b2365684048d2d3015dd1a66d4e483af3a8bbf3,later payment looks like a return
+2026-12-18T14:37:36Z,Binance,XLM,198007.8,https://stellar.expert/explorer/public/tx/5c1e134234e4f715b38d3e9b62b512c8f4ad2fe5427beebf65cb582b4f430c62,sender looks shared
+2026-12-18T14:39:01Z,Binance,USDC,278.19,https://stellar.expert/explorer/public/tx/4c9d91433d06eb40bae18bd747b9d3dfc4a59d94aa4917118ffe5303f50327fc,sender looks shared
+2026-12-18T14:42:01Z,Coinbase,XLM,33.0107221,https://stellar.expert/explorer/public/tx/c61f3ed6a6fba050b8cbfa52f7ecf6a216b71e6a553f0a51bffd828750a78611,no sign against a refund
+2026-12-18T15:13:27Z,Binance,XLM,7000,https://stellar.expert/explorer/public/tx/cd9c7de8e7c17398b6aabd519f701b324f585fdea7c82687f5c082946e03285e,sender looks shared
+2026-12-18T15:26:22Z,Binance,USDC,122.71371,https://stellar.expert/explorer/public/tx/ce81ccf4fbd354c61c8b7adbb0646c5874c635815256d4124adb291b73e30a1d,sender looks shared
+2026-12-18T15:33:52Z,SideShift,USDC,15.776233,https://stellar.expert/explorer/public/tx/4d35d36b99d2d09bcf0998b873149e0bcd9480362cf5e5021e03c49954ab1312,no sign against a refund
+2026-12-18T16:03:48Z,Binance,XLM,5000,https://stellar.expert/explorer/public/tx/caa6f6305abda973e42f254470f6a07a0004f01ac1f03ac3e93eee3ed1ddbf5b,sender looks shared
+2026-12-18T17:42:15Z,Binance,XLM,263.3973445,https://stellar.expert/explorer/public/tx/854600e4f599d2604908b29277cc33aae39925380e23b0e234cb3a621fdb5b81,sender looks shared
+2026-12-18T19:44:51Z,Kraken,XLM,10268.21999,https://stellar.expert/explorer/public/tx/9c3eb8d1651ccbd97e57b5c0af436f64e6421ff55a0bea11a0566738b4353509,sender looks shared
+2026-12-18T19:51:01Z,Binance,XLM,4646.2699,https://stellar.expert/explorer/public/tx/85e908d1d35c3dbd588e70947949ba39f5b05b52cd9e57339c91b083aaaf1513,sender looks shared
+2026-12-18T20:33:47Z,Kraken,XLM,284.328,https://stellar.expert/explorer/public/tx/52c1e505c91da899d5586cc0ce07ff8c8c1dfc0c0724265591c42502a082a284,sender listed as an exchange
+2026-12-18T20:50:07Z,Binance,USDC,317.43,https://stellar.expert/explorer/public/tx/aaec475f8d3392a05149d2c87ce147e4130f9ed8403b9756089a5ae1d8452106,sender looks shared
+2026-12-18T22:12:47Z,Binance,XLM,12140.1525,https://stellar.expert/explorer/public/tx/9fe78b9808a3d5b54b01a88e17ac7cb22250503f96387e0347ee52a03f841b38,sender looks shared
+2026-12-18T22:46:13Z,Binance,XLM,151482.573,https://stellar.expert/explorer/public/tx/d1395d3b4e82f1bbaf11dd34ef0fa5a241c98c9708bf251de1efcda44bbc9a52,sender listed as an exchange
+2026-12-18T23:12:08Z,Bitpanda,XLM,30,https://stellar.expert/explorer/public/tx/97621327030dac2a8190b3cf35c626ec5916d28627cfc7b1f20c2259e2cc8325,no sign against a refund
+2026-12-19T02:15:01Z,Coinbase,XLM,247.481872,https://stellar.expert/explorer/public/tx/9a98257a12d23496fd94d4419716bc73a7de913cc972a2172f6b7cb66422a004,no sign against a refund
+2026-12-19T02:36:11Z,Kraken,XLM,2896.996,https://stellar.expert/explorer/public/tx/5c21d323bb54e310cb1db794bb925ee73ccd2fa4923799767dc0df79f2431268,sender listed as an exchange
+2026-12-19T03:34:32Z,Binance,XLM,10.9784788,https://stellar.expert/explorer/public/tx/cd6c14754c1264a265d971d6d8499e15b5e99c5c174056af1be40642fee4ffb6,no sign against a refund
+2026-12-19T05:30:32Z,Coinbase,XLM,96.6589326,https://stellar.expert/explorer/public/tx/7b05f076c6b8ea1cf2927a0ff1055b8de6a1070577a191084cea27abc2a6554a,sender looks shared
+2026-12-19T06:09:02Z,Binance,XLM,119.996,https://stellar.expert/explorer/public/tx/9db401008c8e8ed005b52bc60f4b709bffece9dbb7a684d78ae50c81c18ff238,sender looks shared
+2026-12-19T11:42:30Z,Kraken,XLM,11.996,https://stellar.expert/explorer/public/tx/22b8a6503aaab1e6b8d6d2f5de0c539bb1ee49433ffa070ee968385aa8750363,sender listed as an exchange
+2026-12-19T12:34:05Z,Binance,XLM,66104.8134136,https://stellar.expert/explorer/public/tx/0c27998e2ea310b939f0d45e83120822a6d638a62f8b72d0c22b887500daebfc,sender looks shared
+2026-12-19T14:27:31Z,Binance,XLM,12848.7199,https://stellar.expert/explorer/public/tx/8ef9a6bed7dfd2a84cdaab77ced59d6a50ef95bc05910e1f3a7bbb57e39f3581,sender looks shared
+2026-12-19T14:30:46Z,Binance,XLM,2896.0841672,https://stellar.expert/explorer/public/tx/c6b7fcc6eaf945f525e44afd60a7131815c57264a0c35e965946de6b80664e8a,no sign against a refund
+2026-12-19T16:29:37Z,Binance,USDC,1188,https://stellar.expert/explorer/public/tx/5346e6704c70827e9f04ebebdffca8f1c0875ddc24fa1652b44d90819e56954c,sender looks shared
+2026-12-19T16:57:08Z,Bitstamp,USDC,3469.1667673,https://stellar.expert/explorer/public/tx/67cec69af7470d96fc2af1d01204a7bfcb75c233e5a60e248f7f4763fda1653d,sender listed as an exchange
+2026-12-19T19:49:04Z,Binance,XLM,24.43,https://stellar.expert/explorer/public/tx/b60d83ba99eb1d0969742cf383eb360cd5d252e9612b82feb90b1e1d9e482b49,later payment looks like a return
+2026-12-19T20:06:54Z,Binance,XLM,18.6758,https://stellar.expert/explorer/public/tx/c95fe982ba164ae92aa4bcf5f6efbdfe068d390327ce284852855672edbc823b,sender listed as an exchange
+2026-12-19T23:09:55Z,Kraken,XLM,290.6201464,https://stellar.expert/explorer/public/tx/53837dba801453f07804d6db61aecc4294970790ec07e53ebb8371a64e82d65a,sender looks shared
+2026-12-19T23:18:50Z,Bitpanda,XLM,100.895,https://stellar.expert/explorer/public/tx/05374af936ff4cc5a6f0e891f1a3a782bf226e74fcca121cd42ab18317f4502c,sender listed as an exchange
+2026-12-20T00:52:05Z,Binance,XLM,217.435,https://stellar.expert/explorer/public/tx/0ee0df48a8b2f6b9edcf4e4ddb5dda5d9bfccb3871cbf05d6e2b62f75f2ab701,later payment looks like a return
+2026-12-20T02:27:42Z,Binance,XLM,336.6575757,https://stellar.expert/explorer/public/tx/e5948b52cbb84976b95a6a3609d78ee7f4904b47b5731b11ec61946a66c8c05c,sender looks shared
+2026-12-20T03:30:02Z,GateIO,XLM,16.7891789,https://stellar.expert/explorer/public/tx/6ff1ce1b8df6828742b62b6c262d21c4de769337d3dd9184b0012f084cb6ec37,no sign against a refund
+2026-12-20T04:40:13Z,MEXC,XLM,467.3135419,https://stellar.expert/explorer/public/tx/7fc97ac8a75a3fad38860be29fd345647bb4c23e98f0afd7085a8462ca7086d2,sender listed as an exchange
+2026-12-20T04:43:08Z,Kraken,XLM,4626.713,https://stellar.expert/explorer/public/tx/3159767462847f7fe327d556899741fdf7c5c153856e4a22f3aedc1ba0da2d58,sender too busy to read
+2026-12-20T06:03:43Z,Binance,XLM,53437.98,https://stellar.expert/explorer/public/tx/a57b9dbd2e90360c87172a044631434a861005c90ec07ee5e03815eaad320e2b,sender looks shared
+2026-12-20T08:55:54Z,Binance,XLM,79.6342328,https://stellar.expert/explorer/public/tx/0115aedc08f85dafb774f6b891322e382f134fdd8f3f67f9db9064ef99a7ec4c,sender listed as an exchange
+2026-12-20T09:20:39Z,Binance,XLM,169.9637426,https://stellar.expert/explorer/public/tx/db3f72d6656882d2c75409e5f4ac48dbd8929b0cecf5fc93e8e3c0405730dbb3,sender looks shared
+2026-12-20T12:14:55Z,Binance,USDC,1449.78,https://stellar.expert/explorer/public/tx/8881ebb9d33a1c23cefcb931f8d64a8af3116e6518a777c0957ef8f251b5e698,sender looks shared
+2026-12-20T12:18:30Z,Bitpanda,XLM,423.3771952,https://stellar.expert/explorer/public/tx/7886b12a6980030987f49f594b4dc82783e08a1f5ffb771180d715784edaa4bf,no sign against a refund
+2026-12-20T12:43:50Z,Coinbase,XLM,287.2085,https://stellar.expert/explorer/public/tx/5a16fa182b2bb6586362199131b6de0f1996f054bb49aa2770f1cc26fd827ce2,sender listed as an exchange
+2026-12-20T12:59:16Z,Bitpanda,XLM,5274.7027805,https://stellar.expert/explorer/public/tx/982d56feb06b0ea49652dfa735a3e60bc500bc89da59ee1ef92c95364f5b63e1,sender looks shared
+2026-12-20T13:21:01Z,Bitpanda,XLM,11143.841,https://stellar.expert/explorer/public/tx/ecbfd8db0712c02d984f9451de20e7299ef70b9c7d840f08f5dfcd5a945cdbed,sender listed as an exchange
+2026-12-20T14:04:06Z,Coinbase,XLM,162.565381,https://stellar.expert/explorer/public/tx/2d98b0709f03e101586eef679d2fded85dfc1b51522a7bb7df0c8d54dedda342,sender looks shared
+2026-12-20T14:06:26Z,Binance,XLM,2451.98,https://stellar.expert/explorer/public/tx/9fc3b7f1e055faf9885dce2920c3010a32fd6deb2ad1847fcc90b073488463e8,sender looks shared
+2026-12-20T16:11:07Z,Kraken,XLM,25,https://stellar.expert/explorer/public/tx/4317b27deb7436ba264b23839f2f2ea50f18b88fa00f85f5546e5bcdbd4e9ee0,later payment looks like a return
+2026-12-20T16:40:38Z,Binance,USDC,47.02,https://stellar.expert/explorer/public/tx/94ac530c12048ce2ae96e563abaebaebba30345632a5918b3ad0415b3c2ba016,sender looks shared
+2026-12-20T16:46:28Z,Binance,XLM,1500,https://stellar.expert/explorer/public/tx/0fc3f037770552b7ff18c1f0287e392f270fde837c78a16aa75e9d0167d6d4a7,sender looks shared
+2026-12-20T17:52:48Z,Coinbase,XLM,38.9726469,https://stellar.expert/explorer/public/tx/9d132723195ef01175e529f56157977e9d541da569eee160f89968bac884e9ac,sender listed as an exchange
+2026-12-20T19:19:29Z,Binance,XLM,2320.98,https://stellar.expert/explorer/public/tx/4f6110b9f1323df17fabfc4d48dfda21e8007a885d5dc509c4abebd1e1a61133,sender looks shared
+2026-12-20T20:10:39Z,Kraken,XLM,99.996,https://stellar.expert/explorer/public/tx/af99cdd4fe87ddf70f8cb0001e4726c663ac28c7270bd92fc90ea8110674dd79,sender listed as an exchange
+2026-12-20T20:21:49Z,Kraken,XLM,3247.2854079,https://stellar.expert/explorer/public/tx/74f4bf487fab87c138fabdd58a3bdcaa9f5b846d6a3f1187acfb3c0dea4bd1ab,sender listed as an exchange
+2026-12-20T22:01:41Z,Kraken,XLM,99.996,https://stellar.expert/explorer/public/tx/1675d9aa4d458b1e29be409767db32cb31659f2f7cc32b15e2edef5e66bf7b30,sender listed as an exchange
+2026-12-21T01:38:57Z,Bitpanda,XLM,39.0334926,https://stellar.expert/explorer/public/tx/0e91fb799b198477c217dea73ff9035c588ec79e942b9c6b0d3a9b46280473c3,sender listed as an exchange
+2026-12-21T05:18:09Z,Binance,XLM,824104,https://stellar.expert/explorer/public/tx/a4729556a706d0df7751db116f6422eaeee5817148dc9dd9c45ae3e0afe3c28e,sender looks shared
+2026-12-21T08:16:10Z,Binance,USDC,190.93,https://stellar.expert/explorer/public/tx/e75a92f10bf8e3734ca51b5b6e68a9178cf6f72446c509ffb051cc1533a3a58b,sender looks shared
+2026-12-21T08:31:00Z,Binance,XLM,125506.7643379,https://stellar.expert/explorer/public/tx/a3cedf566cb3983572a50a904dfdf9c87d970efdb7b84bcfb2c9bc4e87d29241,sender looks shared
+2026-12-21T09:00:50Z,Kraken,XLM,158.0421,https://stellar.expert/explorer/public/tx/a5e209b543a2e8f3a086b2f16b8c5b78acb98d252371e72d811e491169362443,sender listed as an exchange
+2026-12-21T13:56:57Z,Binance,XLM,1100,https://stellar.expert/explorer/public/tx/12cd1c9dee3fbd84086feefd7fa962eb625844d04b462a62aa7a9bd2ee91055b,sender looks shared
+2026-12-21T14:00:22Z,Binance,XLM,22923.98,https://stellar.expert/explorer/public/tx/0446d90c4766d23cc5a8c5538d8bfc354a4ad575a3d9f076bdacaf2a2b9c327f,sender looks shared
+2026-12-21T14:18:12Z,Coinbase,XLM,83.426372,https://stellar.expert/explorer/public/tx/f6309f12e007a421e1a382528c4cebbead7d48cbcadaa36b72be5a5b71f323f9,sender looks shared
+2026-12-21T14:42:18Z,Binance,XLM,48796.45105,https://stellar.expert/explorer/public/tx/fa07d39b39644a7ad286a74908f73301d6da339d8eaa2fab73b957c81be5abb3,sender looks shared
+2026-12-21T14:44:23Z,Binance,XLM,30682.98,https://stellar.expert/explorer/public/tx/a92a1a3987560bbc676e5bd00ef81df9bdf5e8cb1a11c10d584647d95d8b0b99,sender looks shared
+2026-12-21T14:48:08Z,Bitpanda,XLM,1176.2601,https://stellar.expert/explorer/public/tx/f9e46f25179edae1495ed844aaf2e77eafbe7de71eff154fd7ae4df0835e6696,no sign against a refund
+2026-12-21T14:58:03Z,Binance,XLM,1000,https://stellar.expert/explorer/public/tx/7a1e2be4e9d49b411ac8701421bd6743169f537fe9ee8deb24b5cfb586e269f6,no sign against a refund
+2026-12-21T15:09:03Z,Coinbase,XLM,9635.4605384,https://stellar.expert/explorer/public/tx/99c02be1e2ae14ac6824b28213c02da651f784d32fd258e594730c23328263bb,no sign against a refund
+2026-12-21T17:18:45Z,Binance,XLM,1326.9759655,https://stellar.expert/explorer/public/tx/0469f0eea40ae96bc4ff97a539e6106b6185966cca868e570a71efd668c4d641,sender listed as an exchange
+2026-12-21T17:28:45Z,Kraken,XLM,25,https://stellar.expert/explorer/public/tx/a7bd2ea0dc4cbc143753555f44472dc1528669cf1d95c78d03c48526f97e8efc,later payment looks like a return
+2026-12-21T17:48:00Z,Binance,USDC,595.8,https://stellar.expert/explorer/public/tx/c6180f7d44b8f9be8db38d9b32e6a6c2d3d367ac2d929cf0b87f150c942c8376,later payment looks like a return
+2026-12-21T18:02:05Z,Coinbase,XLM,802.6547208,https://stellar.expert/explorer/public/tx/4dae168730ff3eb703bb6dd88ce9f801cb5bbe41a939a36178d8d8b20a71adca,no sign against a refund
+2026-12-21T21:57:37Z,Binance,XLM,1436.0311537,https://stellar.expert/explorer/public/tx/c2d84a493a073bac9fa52d1cac2d971866adfe8c5ddcbfadc0b4573377750b07,sender looks shared
+2026-12-22T04:21:24Z,Binance,XLM,13000.00099,https://stellar.expert/explorer/public/tx/8ffedd51c9f17a559216f4395f9f04e01123d1333624f461d9d1b44c903486a6,later payment looks like a return
+2026-12-22T05:26:19Z,Binance,XLM,386.9753138,https://stellar.expert/explorer/public/tx/bdef93318298a7547a2e1a7a533f2efade1e7f676536ea48ec65a2e4146ef7db,sender looks shared
+2026-12-22T05:52:55Z,Binance,USDC,106.97,https://stellar.expert/explorer/public/tx/a0bdc91dd4f5ec4c6bf1c182ea5435f717b1c4bd7617337c367acf3447cba1bc,sender looks shared
+2026-12-22T06:14:40Z,Coinbase,XLM,13628.3982235,https://stellar.expert/explorer/public/tx/999bf3c1d8601b676e99ffc943f01e47061eb0ca2bc6f80b309aa402d386614c,sender looks shared
+2026-12-22T07:14:05Z,Binance,XLM,42.75009,https://stellar.expert/explorer/public/tx/7798db4ce60beb01ed943fe3972058f3af3843a776b2bbb3bd63220fa230d0ca,no sign against a refund
+2026-12-22T08:29:06Z,Coinbase,XLM,393.2645,https://stellar.expert/explorer/public/tx/f47a568003614345a22fb18f271fb7c42cd6cd3e3ebf8321f286b99c7c1f111e,no sign against a refund
+2026-12-22T09:16:37Z,Coinbase,XLM,762.1091956,https://stellar.expert/explorer/public/tx/089fac8bdf58a8763c46a3b1ac75a782c095a6a5a3fbb699d30a4ab8d7e9f596,sender listed as an exchange
+2026-12-22T09:37:07Z,Binance,XLM,262.0505073,https://stellar.expert/explorer/public/tx/69a17548874db4265675da32e2a646fc5a794d58e0edea0560feb12c3fd9583b,sender looks shared
+2026-12-22T11:31:23Z,Binance,USDC,39.72,https://stellar.expert/explorer/public/tx/bf92205e82e6272c0f9b37f9544fad4162370f0dd6f2d0381bc9f649117afb32,sender looks shared
+2026-12-22T13:27:44Z,Binance,XLM,10000,https://stellar.expert/explorer/public/tx/b6647494b285712b0ec0fcaf1c19d670914bc144d07211d0a351c45fc73bea0e,no sign against a refund
+2026-12-22T20:04:51Z,MEXC,XLM,1229.5898,https://stellar.expert/explorer/public/tx/11020d6df426b923293b5b256204a273e0efab2a005bd97c5734bcb23bbfa9b5,sender looks shared
+2026-12-22T20:26:31Z,Binance,XLM,903.2405372,https://stellar.expert/explorer/public/tx/00b47d134b63098e011429f9e0d7f08bde90bdd68ffc746f12f9bdbb2de325f5,sender listed as an exchange
+2026-12-22T20:42:02Z,Binance,XLM,41784,https://stellar.expert/explorer/public/tx/b986f0050d200f9d7b2bee2181e4fcd966e1b24222f7fc909d75b7a0f2d4672e,sender looks shared
+2026-12-22T20:44:12Z,Binance,USDC,21,https://stellar.expert/explorer/public/tx/a39d1ae233e2f78be9025819c538ae91bafc292a152351611167c8be12852e42,later payment looks like a return
+2026-12-22T22:31:23Z,Coinbase,XLM,441.7939388,https://stellar.expert/explorer/public/tx/122bd46b5998714d18f8c436e1083cc0ff267eb74f6527824d19dd610bc6f2e6,sender looks shared
+2026-12-22T22:39:00Z,Coinbase,XLM,300,https://stellar.expert/explorer/public/tx/da39fe0c3aab8141200ceadb6cc5406d7371a3898564f4a52b95287d7d471f75,no sign against a refund
