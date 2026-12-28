@@ -1,7 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:best-practices", ":semanticCommits"],
-  "timezone": "Europe/Zurich",
   "schedule": ["before 6am on monday"],
   "dependencyDashboard": {
     "enabled": true,
