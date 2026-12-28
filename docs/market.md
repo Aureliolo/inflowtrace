@@ -21,7 +21,7 @@ What you can use today:
 | The customer, in fees | 5% at [Binance.US](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). 50 USDT or USDC at [Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits). In our trace, returns were 1 USDC or 0.004 XLM short |
 | The customer, in time | A median of 67 hours for the [66 returns we traced](#what-happens-to-such-a-deposit). [Bitget](https://www.bitgetapp.com/support/articles/12560603811939) gives a typical 10 business days |
 | The business, in staff work | [MEXC](https://www.mexc.com/support/articles/15441726005529) says recovery "requires substantial manual review and processing". No public source gives the cost in money or hours |
-| The business, paying twice | In our week, 42 of 114 deposits with no memo may already have been sent back ([below](#how-often-it-happens-on-mainnet)). Some are chance matches |
+| The business, paying twice | In our week, a later payment looked like a return for 42 of 114 deposits with no memo. They share 27 such payments, so counting each once, at most 27 can have been sent back ([below](#how-often-it-happens-on-mainnet)) |
 
 Some depositors pay a recovery fee, as the table shows, so a business may already recover part of its cost. What it would gain here is less staff time and fewer wrong refunds. We have measured neither.
 
@@ -53,7 +53,7 @@ Inflowtrace starts from the ledger instead, without waiting for a request:
 
 - It lists the deposits with no memo.
 - It names a likely or possible owner where the sender's earlier payments give one. That is rare: 14 of the 114 in [our week](#how-often-it-happens-on-mainnet).
-- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 the money may already be back, so a second refund would pay twice. They point at 27 later payments, so some are chance matches. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
+- It [checks a refund](reference.md#check-a-refund) before it is sent. It advises against a plain refund of 80 of the 114, holding 5,720 USDC and 92,830 XLM. For 42 a later payment looks like a return, and if it is one, a second refund would pay twice. They share 27 such payments, so counting each once, at most 27 can be real returns. 30 have a listed exchange sender, 7 a shared sender and 1 may be an own transfer. This is advice, not proof.
 
 An exchange also holds its own records, which we do not see. It may match better than we can.
 
@@ -117,7 +117,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 
 - 27 of the 114 left an account labelled as Binance's own and went to another exchange, so even a withdrawal from a large exchange arrives without a memo.
 - 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
-- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because the money may already be back. They point at 27 later payments, so some are chance matches. It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain data entry that asks for a memo (SEP-29).
+- Sending the money straight back would often go wrong. On 26 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2). The check stopped 42 because a later payment looks like a return. They share 27 such payments, so counting each once, at most 27 can be real returns. How often the check stops a refund wrongly is not measured yet. It also stopped 30 for a listed sender, 7 for a sender that looks shared and 1 as a possible transfer between an exchange's own accounts. The other 34, with 14,704 USDC and 29,510 XLM, showed no such sign, which is not proof. The check now catches all 12 of the 114 that [our own list](returned-deposits.csv) shows as sent back. None of the senders sets the on-chain data entry that asks for a memo (SEP-29).
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. This count does not show whether the exchange found the owner another way. Some deposits came back, [as counted below](#what-happens-to-such-a-deposit).
