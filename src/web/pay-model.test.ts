@@ -770,6 +770,20 @@ describe('sessions', () => {
     base: 500_000n,
   };
 
+  it('keeps a requested payment for an hour from the request', () => {
+    const s = fakeStorage(new Map<string, string>());
+    const prompted = { network: 'base-sepolia' as const, units: 20_000_000n, at: 50 * 60_000 };
+    saveSession(s, 'k', { ...session, prompted });
+    expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS)?.prompted).toEqual(prompted);
+    expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS + 1)).toBeUndefined();
+  });
+
+  it('loads a session stored before requests were kept', () => {
+    const stored = { ledger: 100, openedAt: 5, held: '0', base: '0', network: 'base-sepolia' };
+    const old = { getItem: () => JSON.stringify(stored) };
+    expect(loadSession(old, 'k', 6)).toEqual({ ...stored, held: 0n, base: 0n });
+  });
+
   it('keeps a session per link through a reload', () => {
     const s = store();
     const key = sessionKey('CT', '7', '2');

@@ -275,6 +275,21 @@ describe('sendBurn', () => {
     expect(chain.methods).toContain('eth_sendTransaction');
   });
 
+  it('says when the wallet is about to be asked for the burn, after the approval', async () => {
+    const chain = fakeChain(0n);
+    const asked: number[] = [];
+    const sends = () => chain.methods.filter((m) => m === 'eth_sendTransaction').length;
+    await submitBurn(call, '0x9eF2513068b57e791e193D9bB176216cA7182Fc6', {
+      transport: chain.transport,
+      pollMs: 0,
+      onBurnRequest: () => {
+        asked.push(sends());
+      },
+    });
+    expect(asked).toEqual([1]);
+    expect(sends()).toBe(2);
+  });
+
   it('skips the approval when the allowance covers the burn', async () => {
     const chain = fakeChain(call.amount);
     await sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport });

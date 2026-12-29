@@ -34,6 +34,7 @@ import {
   withInvoiceAmount,
   type NetworkId,
   type Progress,
+  type Prompted,
   type Sent,
   type Session,
 } from './pay-model.ts';
@@ -73,6 +74,7 @@ function start(customerId: string, amount: string): void {
   const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
+  let unanswered = sent ? undefined : session?.prompted;
   const current = (): Session => session ?? { openedAt: Date.now(), held: 0n, base: 0n };
   let network: NetworkId = session?.network ?? sent?.network ?? session?.baseNetwork ?? 'ethereum-sepolia';
   const preferred = (on: NetworkId): Method =>
@@ -136,6 +138,7 @@ function start(customerId: string, amount: string): void {
       progress,
       ...(checking && { checking }),
       ...(alreadyPaid && !sent && !paymentOpen && { paid: { ...alreadyPaid, ...(anyway && { anyway }) } }),
+      ...(unanswered && !sent && !paymentOpen && { prompted: unanswered }),
       openedAt: session?.openedAt ?? Date.now(),
       ...(sent && {
         sourceTx: sent.tx,
@@ -198,7 +201,21 @@ function start(customerId: string, amount: string): void {
 
   const save = (): void => {
     adopt();
-    if (session) saveSession(localStorage, key, { ...session, sent });
+    if (!session) return;
+    const prompted = loadSession(localStorage, key, Date.now())?.prompted;
+    saveSession(localStorage, key, { ...session, sent, prompted });
+  };
+
+  const setPrompted = (prompted: Prompted | undefined, ledger?: number): void => {
+    adopt();
+    const base = current();
+    session = {
+      ...base,
+      ...(base.ledger === undefined && ledger !== undefined && { ledger }),
+      ...(prompted && { network: prompted.network }),
+      prompted,
+    };
+    saveSession(localStorage, key, { ...session, sent });
   };
 
   const remember = (next: Omit<Sent, 'at'> | undefined, dropped?: 'failed' | 'unfound', ledger?: number): void => {
@@ -206,7 +223,12 @@ function start(customerId: string, amount: string): void {
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
     const base = current();
-    session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
+    session = {
+      ...base,
+      ...(base.ledger === undefined && ledger !== undefined && { ledger }),
+      sent,
+      prompted: undefined,
+    };
     if (next || had) saveSession(localStorage, key, session);
     else save();
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
@@ -284,6 +306,7 @@ function start(customerId: string, amount: string): void {
         session = { ...polled.session, sent };
         save();
         if (polled.progress && sentNow()?.tx === askedTx) progress = polled.progress;
+        if (progress.stage === 'credited' || progress.stage === 'overpaid') setPrompted(undefined);
       }
     }
     if (wallet.account && wallet.balance !== undefined && wallet.balance < payUnits()) void loadBalance(wallet.account);
@@ -338,6 +361,7 @@ function start(customerId: string, amount: string): void {
       render();
       return;
     }
+    const request = { asked: false };
     try {
       await useChain(ethereum, paidOn);
       await submitBurn(plan.call, evmAccount, {
@@ -348,9 +372,14 @@ function start(customerId: string, amount: string): void {
             render();
           }
         },
+        onBurnRequest: () => {
+          request.asked = true;
+          setPrompted({ network: paidOn, units: paying, at: Date.now() }, startLedger);
+        },
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
+            unanswered = undefined;
             remember(
               { tx: hash, network: paidOn, units: paying, ...(evmAccount && { from: evmAccount }) },
               undefined,
@@ -365,6 +394,7 @@ function start(customerId: string, amount: string): void {
     } catch (error) {
       closeRequest();
       if (burnFailureShown(error, sent !== undefined)) {
+        if (request.asked) setPrompted(undefined);
         remember(undefined);
         fail(error, 'Pay');
       } else void poll();
@@ -566,6 +596,10 @@ function start(customerId: string, amount: string): void {
       void changeWallet();
     } else if (act === 'anyway') {
       anyway = true;
+      if (unanswered) {
+        unanswered = undefined;
+        setPrompted(undefined);
+      }
       render();
     } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
       const base = session?.base ?? 0n;

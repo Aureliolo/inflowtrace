@@ -304,7 +304,14 @@ export interface Session {
   baseNetwork?: NetworkId;
   bases?: Partial<Record<NetworkId, bigint>>;
   sent?: Sent | undefined;
+  prompted?: Prompted | undefined;
   after?: number;
+}
+
+export interface Prompted {
+  network: NetworkId;
+  units: bigint;
+  at: number;
 }
 
 export interface Sent {
@@ -375,6 +382,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
       baseNetwork?: unknown;
       bases?: unknown;
       after?: unknown;
+      prompted?: { network?: unknown; units?: unknown; at?: unknown };
       sent?: {
         tx?: unknown;
         network?: unknown;
@@ -410,8 +418,17 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
           }
         : undefined;
     if (sent && sent.at > now) return undefined;
-    if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent))
-      return undefined;
+    const prompted =
+      raw.prompted &&
+      isNetwork(raw.prompted.network) &&
+      typeof raw.prompted.units === 'string' &&
+      digits.test(raw.prompted.units) &&
+      typeof raw.prompted.at === 'number' &&
+      raw.prompted.at <= now
+        ? { network: raw.prompted.network, units: BigInt(raw.prompted.units), at: raw.prompted.at }
+        : undefined;
+    const since = sent?.at ?? prompted?.at ?? raw.openedAt;
+    if (now - since > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent && !prompted)) return undefined;
     if (
       typeof raw.held !== 'string' ||
       !digits.test(raw.held) ||
@@ -436,6 +453,7 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
           ),
         }),
       ...(sent && { sent }),
+      ...(prompted && { prompted }),
       ...(typeof raw.after === 'number' && { after: raw.after }),
     };
   } catch {
@@ -454,6 +472,7 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
         bases: Object.fromEntries(Object.entries(session.bases).map(([network, units]) => [network, units.toString()])),
       }),
       ...(session.sent && { sent: { ...session.sent, units: session.sent.units.toString() } }),
+      ...(session.prompted && { prompted: { ...session.prompted, units: session.prompted.units.toString() } }),
     }),
   );
 };

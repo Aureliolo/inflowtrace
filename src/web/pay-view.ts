@@ -28,6 +28,7 @@ import {
   toStellarUnits,
   type NetworkId,
   type Progress,
+  type Prompted,
   type ScanTarget,
   type StepView,
 } from './pay-model.ts';
@@ -76,6 +77,7 @@ export interface PayView {
   feeBps?: number;
   feeCap?: true;
   paid?: AlreadyPaid & { anyway?: true };
+  prompted?: Prompted;
   checking?: true;
 }
 
@@ -256,7 +258,7 @@ function summary(v: PayView): string {
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}` +
     `${paid ? row('Date', new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' })) : ''}</dl></details>
 ` +
-    (p.stage !== 'waiting' || (v.paid !== undefined && !v.paid.anyway)
+    (p.stage !== 'waiting' || v.prompted !== undefined || (v.paid !== undefined && !v.paid.anyway)
       ? ''
       : `<div class="next"><span class="label">What happens next</span><ol><li>` +
         (v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`) +
@@ -445,7 +447,19 @@ function lostNote(v: PayView): string {
       : '';
 }
 
+const ANYWAY = '<div class="acts"><button class="btn" type="button" data-act="anyway">Pay anyway</button></div>';
+
+const promptedNotice = ({ network, units }: Prompted): string =>
+  alertNote(
+    'warn',
+    'alert',
+    `<b>A payment of ${exactText(units)} USDC on ${networkLabel(network)} was already requested in your wallet.</b> ` +
+      'Check your wallet first. The request may still be open there, or the payment may already be on its way.',
+    'note',
+  );
+
 function rest(v: PayView, remaining: bigint): string {
+  if (v.prompted) return `${lostNote(v)}${promptedNotice(v.prompted)}${ANYWAY}`;
   const units = restToPay(remaining, v.config.treasury.minAmount, v.network);
   const target = scanTarget(v.network, v.customerId, units, v.config);
   const due: PayView = {
@@ -485,11 +499,8 @@ const elsewhereNote = ({ progress: p }: PayView): string =>
 
 function picker(v: PayView, target: ScanTarget): string {
   const { method, paid } = v;
-  if (paid && !paid.anyway)
-    return (
-      `${lostNote(v)}${paidNotice(paid)}` +
-      '<div class="acts"><button class="btn" type="button" data-act="anyway">Pay anyway</button></div>'
-    );
+  if (v.prompted) return `${lostNote(v)}${promptedNotice(v.prompted)}${ANYWAY}`;
+  if (paid && !paid.anyway) return `${lostNote(v)}${paidNotice(paid)}${ANYWAY}`;
   if (v.checking) return `${lostNote(v)}<p class="hint" role="status">Checking this invoice.</p>`;
   const open = v.wallet.paying === true;
   const nets = NETWORKS.map(
@@ -563,7 +574,8 @@ function notes(v: PayView, unfound: boolean): string {
   if (p.stage === 'overpaid')
     return (
       `<div class="res info">${icon('info')}<span>` +
-      `<b>You sent ${exactText(p.received)} USDC and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
+      `<b>${exactText(p.received)} USDC has arrived for this customer since this link was opened, ` +
+      `and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
       `amount${network === 'stellar' ? '' : ', less the transfer fee,'} is credited.</span></div>`
     );
   return '';

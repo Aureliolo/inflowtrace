@@ -72,6 +72,17 @@ describe('an invoice that is already paid', () => {
     expect(payHtml(view({ paid: { ...paid, anyway: true } }))).toContain('What happens next');
   });
 
+  it('asks for the same second press after an unanswered wallet request, also for the rest of a payment', () => {
+    const prompted = { network: 'base-sepolia' as const, units: toStellarUnits('1.1'), at: 0 };
+    const underpaid: Progress = { stage: 'underpaid', received: 1n, remaining: toStellarUnits('1.1') };
+    for (const html of [payHtml(view({ prompted })), payHtml(view({ prompted, progress: underpaid }))]) {
+      expect(html).toContain('1.10 USDC on Base Sepolia was already requested in your wallet.');
+      expect(html).toContain('data-act="anyway">Pay anyway');
+      expect(html).not.toContain('data-method=');
+      expect(html).not.toContain('What happens next');
+    }
+  });
+
   it('names the invoice instead of a top-up', () => {
     const html = payHtml(view({ customerId: '43', amount: '1.100022' }));
     expect(html).toContain(`Invoice INV-4301 from ${MERCHANT_NAME}</h1>`);
@@ -437,7 +448,8 @@ describe('following the money', () => {
     );
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain(
-      '<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the transfer fee, is credited.',
+      '<b>3.50 USDC has arrived for this customer since this link was opened, and 2.00 USDC was requested.</b> ' +
+        'The whole amount, less the transfer fee, is credited.',
     );
   });
 
@@ -917,7 +929,10 @@ describe('a payment that arrives for this customer', () => {
     const html = payHtml(
       view({ progress: credited({ stage: 'overpaid', received: toStellarUnits('3.5'), credited: 34_989_980n }) }),
     );
-    expect(html).toContain('You sent 3.50 USDC and 2.00 USDC was requested.');
+    expect(html).toContain(
+      '3.50 USDC has arrived for this customer since this link was opened, and 2.00 USDC was requested.',
+    );
+    expect(html).not.toContain('You sent');
     expect(html).not.toContain('did not send');
   });
 

@@ -4,7 +4,13 @@ import { FakeElement as BaseElement, config, fakeStorage } from './testing.ts';
 const hold = vi.hoisted(() => ({
   requests: [] as string[],
   burn: undefined as
-    { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined,
+    | {
+        onStep?: (step: 'approve' | 'burn', hash: string) => void;
+        onAllowance?: (enough: boolean) => void;
+        onBurnRequest?: () => void;
+      }
+    | undefined,
+  refuseBurn: undefined as ((error: unknown) => void) | undefined,
   signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined,
   offline: false,
   offlineOn: undefined as string | undefined,
@@ -51,7 +57,9 @@ vi.mock('../burn/send.ts', async (original) => ({
   submitBurn: (_call: unknown, _account: unknown, options: typeof hold.burn) => {
     hold.requests.push('burn');
     hold.burn = options;
-    return new Promise(() => undefined);
+    return new Promise((_ok, no) => {
+      hold.refuseBurn = no;
+    });
   },
 }));
 vi.mock('./pay-stellar.ts', async (original) => ({
@@ -776,6 +784,71 @@ describe('pay page wallet button focus', () => {
     hold.offline = true;
     await page.wait(10_000);
     expect(focus).toHaveBeenCalled();
+  });
+});
+
+describe('pay page reloaded while the wallet prompt is open', () => {
+  const NOTICE = 'USDC on Ethereum Sepolia was already requested in your wallet.';
+  const saved = (): Record<string, unknown> => {
+    const [entry] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:'));
+    return JSON.parse(entry?.[1] ?? '{}') as Record<string, unknown>;
+  };
+  const prompted = async (): Promise<Tab> => {
+    const page = await openEvmRequest();
+    hold.burn?.onBurnRequest?.();
+    return page;
+  };
+
+  it('says so and holds every way to pay back until a second press', async () => {
+    await prompted();
+    const reloaded = await boot();
+    expect(reloaded.page()).toContain(`2.00 ${NOTICE}`);
+    expect(reloaded.page()).toContain('data-act="anyway">Pay anyway');
+    expect(reloaded.page()).not.toContain('data-net=');
+    await reloaded.wait(10_000);
+    expect(reloaded.page()).toContain(NOTICE);
+    await reloaded.press({ act: 'anyway' });
+    expect(reloaded.page()).toContain('data-net=');
+    expect(reloaded.page()).not.toContain(NOTICE);
+    expect(saved()).not.toHaveProperty('prompted');
+    expect((await boot()).page()).not.toContain(NOTICE);
+  });
+
+  it('says nothing after an approval request alone', async () => {
+    await openEvmRequest();
+    expect((await boot()).page()).not.toContain(NOTICE);
+  });
+
+  it('forgets the request when the wallet refuses it', async () => {
+    const page = await prompted();
+    expect(saved()).toHaveProperty('prompted');
+    hold.refuseBurn?.(new Error('User rejected the request.'));
+    await page.wait(0);
+    expect(saved()).not.toHaveProperty('prompted');
+  });
+
+  it('keeps the hash instead of the request once the wallet returns it', async () => {
+    const page = await prompted();
+    expect(saved()).toHaveProperty('prompted');
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(0);
+    expect(saved()).toMatchObject({ sent: { tx: 'ab'.repeat(32) } });
+    expect(saved()).not.toHaveProperty('prompted');
+  });
+
+  it('keeps the request when a tab opened before it polls', async () => {
+    const other = await boot();
+    await prompted();
+    await other.wait(10_000);
+    expect(saved()).toHaveProperty('prompted');
+  });
+
+  it('forgets the request once the payment is credited', async () => {
+    await prompted();
+    expect(saved()).toHaveProperty('prompted');
+    hold.progress = { stage: 'credited', received: 20_000_000n, credited: 20_000_000n, at: 0, txHash: 'stellartx' };
+    await boot();
+    expect(saved()).not.toHaveProperty('prompted');
   });
 });
 

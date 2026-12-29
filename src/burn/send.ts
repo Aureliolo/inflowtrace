@@ -64,6 +64,7 @@ export interface SubmitOptions {
   approveAmount?: bigint | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
   onAllowance?: ((enough: boolean) => void) | undefined;
+  onBurnRequest?: (() => void) | undefined;
   sent?: (() => Promise<void>) | undefined;
 }
 
@@ -153,6 +154,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     let walletAsked = false;
     try {
       const { request } = await publicClient.simulateContract({ account, address: chain.tokenMessenger, ...burn });
+      options.onBurnRequest?.();
       if (!local) {
         walletAsked = true;
         hash = await wallet.writeContract(request);

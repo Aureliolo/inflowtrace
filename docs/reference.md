@@ -295,7 +295,7 @@ Open the printed address for the desk, `/pay.html` for the pay page and `/deposi
 
 A pay link is `pay.html?id=<customer ID>&amount=<USDC>`, with `&invoice=<reference>` to name an invoice. `deposit.html?tx=<transaction hash>` opens Find a deposit on that payment.
 
-A pay page opened for an invoice that is already paid says so, and asks for a second press ("Pay anyway") before it shows a way to pay.
+A pay page opened for an invoice that is already paid says so, and asks for a second press ("Pay anyway") before it shows a way to pay. So does a pay page reloaded within an hour of asking an EVM wallet for a payment whose transaction hash it never learned.
 
 A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice. Several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
 
