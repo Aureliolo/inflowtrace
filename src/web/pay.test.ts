@@ -822,9 +822,50 @@ describe('pay page reloaded while the wallet prompt is open', () => {
   it('forgets the request when the wallet refuses it', async () => {
     const page = await prompted();
     expect(saved()).toHaveProperty('prompted');
-    hold.refuseBurn?.(new Error('User rejected the request.'));
+    hold.refuseBurn?.(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
     await page.wait(0);
     expect(saved()).not.toHaveProperty('prompted');
+  });
+
+  it('keeps the request when the wallet fails without refusing it', async () => {
+    const page = await prompted();
+    hold.refuseBurn?.(new Error('Request timed out'));
+    await page.wait(0);
+    expect((await boot()).page()).toContain(NOTICE);
+  });
+
+  it('asks the wallet and shows a refusal when the store cannot be written', async () => {
+    const page = await connected();
+    vi.stubGlobal('localStorage', {
+      ...fakeStorage(store),
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+    expect(() => hold.burn?.onBurnRequest?.()).not.toThrow();
+    hold.refuseBurn?.(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
+    await page.wait(0);
+    expect(page.page()).toContain('The wallet refused the request.');
+  });
+
+  it('dismisses one notice with each press when the invoice is paid too', async () => {
+    const first = await boot('?id=43&amount=1.100022');
+    await first.press({ method: 'wallet' });
+    await first.press({ act: 'connect' });
+    await first.press({ act: 'pay' });
+    hold.burn?.onBurnRequest?.();
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    expect(page.page()).toContain(NOTICE);
+    await page.press({ act: 'anyway' });
+    expect(page.page()).not.toContain(NOTICE);
+    expect(page.page()).toContain('Invoice INV-4301 is already paid.');
+    expect(page.page()).toContain('data-act="anyway">Pay anyway');
+    expect(page.page()).not.toContain('data-net=');
+    await page.press({ act: 'anyway' });
+    expect(page.page()).toContain('data-net=');
   });
 
   it('keeps the hash instead of the request once the wallet returns it', async () => {
@@ -838,7 +879,9 @@ describe('pay page reloaded while the wallet prompt is open', () => {
 
   it('keeps the request when a tab opened before it polls', async () => {
     const other = await boot();
-    await prompted();
+    const [[name, raw] = ['', '']] = [...store.entries()].filter(([key]) => key.startsWith('inflowtrace-pay:'));
+    const request = { network: 'ethereum-sepolia', units: '20000000', at: Date.now() };
+    store.set(name, JSON.stringify({ ...(JSON.parse(raw) as object), prompted: request }));
     await other.wait(10_000);
     expect(saved()).toHaveProperty('prompted');
   });

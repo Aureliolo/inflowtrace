@@ -574,7 +574,7 @@ function notes(v: PayView, unfound: boolean): string {
   if (p.stage === 'overpaid')
     return (
       `<div class="res info">${icon('info')}<span>` +
-      `<b>${exactText(p.received)} USDC has arrived for this customer since this link was opened, ` +
+      `<b>${exactText(p.received)} USDC has arrived for this customer, ` +
       `and ${amountView(v.amount).text} USDC was requested.</b> The whole ` +
       `amount${network === 'stellar' ? '' : ', less the transfer fee,'} is credited.</span></div>`
     );

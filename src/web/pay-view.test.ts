@@ -448,7 +448,7 @@ describe('following the money', () => {
     );
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain(
-      '<b>3.50 USDC has arrived for this customer since this link was opened, and 2.00 USDC was requested.</b> ' +
+      '<b>3.50 USDC has arrived for this customer, and 2.00 USDC was requested.</b> ' +
         'The whole amount, less the transfer fee, is credited.',
     );
   });
@@ -929,9 +929,7 @@ describe('a payment that arrives for this customer', () => {
     const html = payHtml(
       view({ progress: credited({ stage: 'overpaid', received: toStellarUnits('3.5'), credited: 34_989_980n }) }),
     );
-    expect(html).toContain(
-      '3.50 USDC has arrived for this customer since this link was opened, and 2.00 USDC was requested.',
-    );
+    expect(html).toContain('3.50 USDC has arrived for this customer, and 2.00 USDC was requested.');
     expect(html).not.toContain('You sent');
     expect(html).not.toContain('did not send');
   });

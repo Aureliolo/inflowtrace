@@ -31,6 +31,7 @@ import {
   sourceMatches,
   toStellarUnits,
   walletAdvice,
+  walletRefused,
   withInvoiceAmount,
   type NetworkId,
   type Progress,
@@ -394,7 +395,7 @@ function start(customerId: string, amount: string): void {
     } catch (error) {
       closeRequest();
       if (burnFailureShown(error, sent !== undefined)) {
-        if (request.asked) setPrompted(undefined);
+        if (request.asked && walletRefused(error)) setPrompted(undefined);
         remember(undefined);
         fail(error, 'Pay');
       } else void poll();
@@ -595,11 +596,10 @@ function start(customerId: string, amount: string): void {
       event.preventDefault();
       void changeWallet();
     } else if (act === 'anyway') {
-      anyway = true;
       if (unanswered) {
         unanswered = undefined;
         setPrompted(undefined);
-      }
+      } else anyway = true;
       render();
     } else if (act === 'again' && (progress.stage === 'credited' || progress.stage === 'overpaid')) {
       const base = session?.base ?? 0n;

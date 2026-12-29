@@ -12,6 +12,7 @@ import { BURN_TO_STELLAR } from '../scan/message.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import type { Invoice } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
+import { cachePut } from './cache.ts';
 import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
 import { grouped } from './shared.ts';
 import { DELAYED_AFTER } from './transit.ts';
@@ -462,7 +463,8 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
 }
 
 export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, session: Session): void => {
-  store.setItem(
+  cachePut(
+    store,
     key,
     JSON.stringify({
       ...session,
@@ -707,13 +709,17 @@ export function refusalAdvice(code: string | undefined): string {
   }
 }
 
-export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string {
+export function walletRefused(error: unknown): boolean {
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
     seen.add(e);
-    if (asRecord(e).code === 4001 || asRecord(e).name === 'UserRejectedRequestError')
-      return `The wallet refused the request. Press ${retry} to try again.`;
+    if (asRecord(e).code === 4001 || asRecord(e).name === 'UserRejectedRequestError') return true;
   }
+  return false;
+}
+
+export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string {
+  if (walletRefused(error)) return `The wallet refused the request. Press ${retry} to try again.`;
   const { shortMessage } = error as { shortMessage?: unknown };
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
   if (text.includes('Error(Contract, #13)')) return NO_TRUSTLINE;
